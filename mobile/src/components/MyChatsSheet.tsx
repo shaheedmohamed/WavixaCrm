@@ -14,7 +14,6 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ChatAvatar } from './ChatAvatar';
-import { SlideToConfirm } from './SlideToConfirm';
 import {
   SwipeableConversationRow,
   type ConvSwipeAction,
@@ -295,14 +294,18 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
 
             {resolvableCount > 0 && (
               <View style={styles.footer}>
-                <SlideToConfirm
-                  key={resolvableCount}
-                  label={`اسحب لإنهاء الكل (${resolvableCount})`}
-                  onConfirm={handleResolveAll}
+                <TouchableOpacity
+                  style={styles.resolveAllBtn}
+                  onPress={handleResolveAll}
                   disabled={resolvingAll}
-                  loading={resolvingAll}
-                  height={46}
-                />
+                  activeOpacity={0.8}
+                >
+                  {resolvingAll ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.resolveAllText}>إنهاء الكل ({resolvableCount})</Text>
+                  )}
+                </TouchableOpacity>
               </View>
             )}
           </View>
@@ -453,5 +456,17 @@ const styles = StyleSheet.create({
   },
   footer: {
     marginTop: 10,
+  },
+  resolveAllBtn: {
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: '#059669',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resolveAllText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 14,
   },
 });

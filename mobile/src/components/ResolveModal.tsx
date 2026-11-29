@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   View,
   Text,
@@ -8,9 +9,7 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardSafeView } from './KeyboardSafeView';
-import { SlideToConfirm } from './SlideToConfirm';
 import { chatService } from '../services/chatService';
 
 interface ResolveModalProps {
@@ -52,9 +51,6 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      {/* Modals live in their own view hierarchy on Android — gestures inside
-          need a local root view or they never fire. */}
-      <GestureHandlerRootView style={styles.gestureRoot}>
       <KeyboardSafeView style={styles.overlay}>
         <View style={styles.card}>
           <Text style={styles.title}>إنهاء وتوثيق المحادثة</Text>
@@ -96,8 +92,7 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
             textAlign="right"
           />
 
-          {/* Actions — the confirm is a deliberate drag so a stray tap can't
-              close out a customer's ticket. */}
+          {/* Actions */}
           <View style={styles.actions}>
             <TouchableOpacity
               style={styles.cancelBtn}
@@ -107,28 +102,26 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
               <Text style={styles.cancelText}>إلغاء</Text>
             </TouchableOpacity>
 
-            <View style={styles.slideWrap}>
-              <SlideToConfirm
-                key={visible ? 'open' : 'closed'}
-                label="اسحب للإنهاء"
-                onConfirm={handleResolve}
-                disabled={submitting}
-                loading={submitting}
-                height={48}
-              />
-            </View>
+            <TouchableOpacity
+              style={styles.confirmBtn}
+              onPress={handleResolve}
+              disabled={submitting}
+              activeOpacity={0.8}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.confirmText}>إنهاء المحادثة</Text>
+              )}
+            </TouchableOpacity>
           </View>
         </View>
       </KeyboardSafeView>
-      </GestureHandlerRootView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  gestureRoot: {
-    flex: 1,
-  },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -216,7 +209,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 13,
   },
-  slideWrap: {
+  confirmBtn: {
     flex: 2,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#059669',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 14,
   },
 });

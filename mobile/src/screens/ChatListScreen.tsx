@@ -17,11 +17,12 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import * as Notifications from 'expo-notifications';
 import { Header } from '../components/Header';
 import { SearchBar } from '../components/SearchBar';
 import { FilterBar, buildFilterItems } from '../components/FilterBar';
-import { ChatListItem, CHAT_LIST_ITEM_HEIGHT } from '../components/ChatListItem';
+import { ChatListItem, CHAT_LIST_ITEM_HEIGHT, type ChatListTag } from '../components/ChatListItem';
 import {
   SwipeableConversationRow,
   ConvSwipeAction,
@@ -80,6 +81,98 @@ const sortConversations = (list: Conversation[]): Conversation[] =>
     const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
     return tb - ta;
   });
+
+type ConvTag = ChatListTag;
+const EMPTY_TAGS: ConvTag[] = [];
+
+/** Fields the row actually renders — used for structural sharing so a poll
+ *  that changed nothing visible keeps the old object identity, letting the
+ *  memoized row skip the re-render entirely. */
+const convRowChanged = (a: Conversation, b: Conversation): boolean =>
+  a.id !== b.id ||
+  a.unread_count !== b.unread_count ||
+  a.last_message_at !== b.last_message_at ||
+  a.last_message !== b.last_message ||
+  a.last_message_status !== b.last_message_status ||
+  a.last_message_direction !== b.last_message_direction ||
+  a.last_message_type !== b.last_message_type ||
+  a.is_pinned !== b.is_pinned ||
+  a.archived_at !== b.archived_at ||
+  a.resolved_at !== b.resolved_at ||
+  a.snoozed_until !== b.snoozed_until ||
+  a.contact_name !== b.contact_name ||
+  a.contact_phone !== b.contact_phone ||
+  a.assigned_agent_id !== b.assigned_agent_id ||
+  a.assigned_agent?.name !== b.assigned_agent?.name ||
+  Boolean(a.typing) !== Boolean(b.typing) ||
+  a.typing?.by !== b.typing?.by;
+
+interface ConversationRowProps {
+  item: Conversation;
+  currentUserId?: number;
+  isMuted: boolean;
+  isFavorite: boolean;
+  isMarkedUnread: boolean;
+  listTags: ConvTag[];
+  selectionMode: boolean;
+  isSelected: boolean;
+  swipeLock: SharedValue<number>;
+  buildSwipeActions: (item: Conversation) => {
+    leftActions: ConvSwipeAction[];
+    rightActions: ConvSwipeAction[];
+  };
+  onPress: (conv: Conversation) => void;
+  onPressIn: (conv: Conversation) => void;
+  onLongPress: (conv: Conversation) => void;
+  onAvatarPress: (conv: Conversation) => void;
+}
+
+/** One chat-list row, memoized — the 6.5s silent poll only repaints rows
+ *  whose underlying conversation object actually changed. */
+const ConversationRow = React.memo<ConversationRowProps>(function ConversationRow(
+  {
+    item,
+    currentUserId,
+    isMuted,
+    isFavorite,
+    isMarkedUnread,
+    listTags,
+    selectionMode,
+    isSelected,
+    swipeLock,
+    buildSwipeActions,
+    onPress,
+    onPressIn,
+    onLongPress,
+    onAvatarPress,
+  }
+) {
+    const { leftActions, rightActions } = buildSwipeActions(item);
+    return (
+      <SwipeableConversationRow
+        leftActions={leftActions}
+        rightActions={rightActions}
+        disabled={selectionMode}
+        swipeLock={swipeLock}
+      >
+        <ChatListItem
+          conversation={item}
+          currentUserId={currentUserId}
+          isMuted={isMuted}
+          isFavorite={isFavorite}
+          isMarkedUnread={isMarkedUnread}
+          listTags={listTags}
+          selectionMode={selectionMode}
+          isSelected={isSelected}
+          onPress={() => onPress(item)}
+          onPressIn={() => onPressIn(item)}
+          onLongPress={() => onLongPress(item)}
+          onAvatarPress={() => onAvatarPress(item)}
+        />
+      </SwipeableConversationRow>
+    );
+  }
+);
 
 export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   activeConversationId,
@@ -341,27 +434,25 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           chatCache.prefetchConversations(res.conversations.slice(0, 15).map((c) => c.id));
 
           setConversations((prev) => {
-            if (prev.length !== res.conversations.length) return res.conversations;
-            for (let i = 0; i < res.conversations.length; i++) {
-              const a = prev[i];
-              const b = res.conversations[i];
-              if (
-                a?.id !== b?.id ||
-                a?.unread_count !== b?.unread_count ||
-                a?.last_message_at !== b?.last_message_at ||
-                a?.last_message !== b?.last_message ||
-                a?.last_message_status !== b?.last_message_status ||
-                a?.is_pinned !== b?.is_pinned ||
-                a?.archived_at !== b?.archived_at ||
-                a?.contact_name !== b?.contact_name ||
-                a?.assigned_agent_id !== b?.assigned_agent_id ||
-                Boolean(a?.typing) !== Boolean(b?.typing) ||
-                a?.typing?.by !== b?.typing?.by
-              ) {
-                return res.conversations;
+            // Structural sharing: keep the previous object for every row that
+            // didn't visibly change so React.memo rows skip re-rendering on
+            // the 6.5s silent poll — only the changed row(s) repaint.
+            const prevById = new Map(prev.map((c) => [c.id, c]));
+            let changed = prev.length !== res.conversations.length;
+            const next = res.conversations.map((b, i) => {
+              if (prev[i]?.id !== b.id) changed = true;
+              const a = prevById.get(b.id);
+              if (!a) {
+                changed = true;
+                return b;
               }
-            }
-            return prev;
+              if (convRowChanged(a, b)) {
+                changed = true;
+                return b;
+              }
+              return a;
+            });
+            return changed ? next : prev;
           });
         }
       } catch (err) {
@@ -1056,44 +1147,39 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     [displayedConversations, handlePressItem, onOpenStarred, onOpenGestures, markGuideSeen]
   );
 
+  const handlePrefetch = useCallback((conv: Conversation) => {
+    chatCache.prefetchThread(conv.id);
+  }, []);
+
   const renderItem = useCallback(
-    ({ item }: { item: Conversation }) => {
-      void prefsTick;
-      const { leftActions, rightActions } = buildSwipeActions(item);
-      return (
-        <SwipeableConversationRow
-          leftActions={leftActions}
-          rightActions={rightActions}
-          disabled={selectionMode}
-          swipeLock={rowSwipeLock}
-        >
-          <ChatListItem
-            conversation={item}
-            currentUserId={user?.id}
-            isMuted={chatPrefs.isMuted(item.id)}
-            isFavorite={chatPrefs.isFavorite(item.id)}
-            isMarkedUnread={chatPrefs.isMarkedUnread(item.id)}
-            listTags={listTagsByConvId.get(item.id) || []}
-            selectionMode={selectionMode}
-            isSelected={selectedIds.has(item.id)}
-            onPress={() => handlePressItem(item)}
-            onPressIn={() => chatCache.prefetchThread(item.id)}
-            onLongPress={() => handleLongPressItem(item)}
-            onAvatarPress={() => setPeekConv(item)}
-          />
-        </SwipeableConversationRow>
-      );
-    },
+    ({ item }: { item: Conversation }) => (
+      <ConversationRow
+        item={item}
+        currentUserId={user?.id}
+        isMuted={chatPrefs.isMuted(item.id)}
+        isFavorite={chatPrefs.isFavorite(item.id)}
+        isMarkedUnread={chatPrefs.isMarkedUnread(item.id)}
+        listTags={listTagsByConvId.get(item.id) || EMPTY_TAGS}
+        selectionMode={selectionMode}
+        isSelected={selectedIds.has(item.id)}
+        swipeLock={rowSwipeLock}
+        buildSwipeActions={buildSwipeActions}
+        onPress={handlePressItem}
+        onPressIn={handlePrefetch}
+        onLongPress={handleLongPressItem}
+        onAvatarPress={setPeekConv}
+      />
+    ),
     [
       user?.id,
       listTagsByConvId,
       selectionMode,
       selectedIds,
       handlePressItem,
+      handlePrefetch,
       handleLongPressItem,
       buildSwipeActions,
       rowSwipeLock,
-      prefsTick,
     ]
   );
 

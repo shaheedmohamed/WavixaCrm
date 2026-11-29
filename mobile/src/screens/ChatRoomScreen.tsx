@@ -171,6 +171,11 @@ const replySenderColor = (m: Message): string => {
   return REPLY_COLORS[hash % REPLY_COLORS.length];
 };
 
+/** Deep-enough equality for a server row refresh — false positives just cost
+ *  one extra repaint; the memo'd bubble protects the hot poll path. */
+const msgSame = (a: Message, b: Message): boolean =>
+  a === b || JSON.stringify(a) === JSON.stringify(b);
+
 const mergeChronologicalMessages = (
   existing: Message[],
   incomingServer: Message[],
@@ -205,7 +210,15 @@ const mergeChronologicalMessages = (
     }
     for (const m of incomingServer) {
       const prev = byId.get(m.id);
-      byId.set(m.id, prev?.local_uri && !prev.edit_spec ? { ...m, local_uri: prev.local_uri } : m);
+      if (prev && msgSame(prev, m)) {
+        // Unchanged row — reuse the previous object so the memoized bubble
+        // skips repainting on every poll.
+        byId.set(m.id, prev);
+      } else if (prev?.local_uri && !prev.edit_spec) {
+        byId.set(m.id, { ...m, local_uri: prev.local_uri });
+      } else {
+        byId.set(m.id, m);
+      }
     }
     base = Array.from(byId.values());
   }
