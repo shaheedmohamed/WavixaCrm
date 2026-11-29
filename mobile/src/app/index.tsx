@@ -10,7 +10,6 @@ import {
   Easing,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { InAppBanner } from '../components/InAppBanner';
 import { realtime } from '../services/realtime';
 import { appEvents } from '../services/appEvents';
 import {
@@ -308,13 +307,6 @@ export default function IndexPage() {
             ) : null)}
         </Animated.View>
       )}
-
-      <InAppBanner
-        activeConversationId={
-          overlayView === 'chat-room' ? selectedConversation?.id ?? null : null
-        }
-        onOpen={openConversationById}
-      />
     </View>
   );
 }

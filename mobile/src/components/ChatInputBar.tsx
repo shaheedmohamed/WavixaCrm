@@ -8,6 +8,7 @@ import React, {
 import {
   Alert,
   I18nManager,
+  Keyboard,
   StyleSheet,
   Text,
   TextInput,
@@ -28,6 +29,7 @@ import {
 import { Colors } from '../constants/theme';
 import { drafts } from '../services/drafts';
 import { chatService } from '../services/chatService';
+import { EmojiPanel } from './EmojiPanel';
 import { GroupMember, MentionRef } from '../types/crm';
 
 export interface ChatInputBarHandle {
@@ -81,6 +83,9 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     ref
   ) {
     const [text, setText] = useState('');
+    const [emojiOpen, setEmojiOpen] = useState(false);
+    // Caret position — emoji taps insert here, not always at the end.
+    const selRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
     // 'off' = idle | 'hold' = finger still down, release sends | 'lock' =
     // hands-free (swipe-up or a plain tap) with trash + send buttons.
     const [recMode, setRecModeState] = useState<RecMode>('off');
@@ -235,6 +240,33 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       const m = Math.floor(sec / 60);
       const s = sec % 60;
       return `${m}:${s < 10 ? '0' : ''}${s}`;
+    };
+
+    const toggleEmoji = () => {
+      if (emojiOpen) {
+        setEmojiOpen(false);
+        inputRef.current?.focus();
+      } else {
+        Keyboard.dismiss();
+        inputRef.current?.blur();
+        setEmojiOpen(true);
+      }
+    };
+
+    const insertEmoji = (emoji: string) => {
+      const { start, end } = selRef.current;
+      setText((prev) => {
+        const s = Math.max(0, Math.min(start, prev.length));
+        const en = Math.max(s, Math.min(end, prev.length));
+        const cursor = s + emoji.length;
+        selRef.current = { start: cursor, end: cursor };
+        setTimeout(() => {
+          inputRef.current?.setNativeProps?.({
+            selection: { start: cursor, end: cursor },
+          });
+        }, 30);
+        return prev.slice(0, s) + emoji + prev.slice(en);
+      });
     };
 
     const handlePressSend = () => {
@@ -545,6 +577,18 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         <View style={styles.composerPill}>
           <View style={styles.leftInsideIcons}>
             <TouchableOpacity
+              onPress={toggleEmoji}
+              style={styles.insideIconBtn}
+              hitSlop={6}
+            >
+              <MaterialCommunityIcons
+                name={emojiOpen ? 'keyboard-outline' : 'emoticon-happy-outline'}
+                size={23}
+                color="#667781"
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
               onPress={onOpenAttach}
               style={styles.insideIconBtn}
               hitSlop={6}
@@ -575,6 +619,12 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
             placeholderTextColor="#8696A0"
             value={text}
             onChangeText={setText}
+            onSelectionChange={(e) => {
+              selRef.current = e.nativeEvent.selection;
+            }}
+            onFocus={() => {
+              if (emojiOpen) setEmojiOpen(false);
+            }}
             multiline
             textAlign="right"
           />
@@ -589,6 +639,7 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         </View>
         )}
       </View>
+      {emojiOpen && <EmojiPanel height={300} onPick={insertEmoji} />}
       </View>
     );
   }

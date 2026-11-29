@@ -42,7 +42,6 @@ import { chatCache } from '../services/chatCache';
 import { chatPrefs, FAVORITES_LIST_NAME } from '../services/chatPrefs';
 import { drafts } from '../services/drafts';
 import { BatteryOptimizationPrompt } from '../components/BatteryOptimizationPrompt';
-import { playIncomingMessage } from '../services/notifySound';
 import { initNotifications } from '../services/notifications';
 import { realtime } from '../services/realtime';
 import { appEvents } from '../services/appEvents';
@@ -54,8 +53,9 @@ import { ContactInfoModal } from '../components/ContactInfoModal';
 import { MyChatsSheet } from '../components/MyChatsSheet';
 import { TransferModal } from '../components/TransferModal';
 import { ResolveModal } from '../components/ResolveModal';
+import { DeviceFilterSheet } from '../components/DeviceFilterSheet';
 import { avatarSrc, mediaSrc } from '../services/media';
-import { ChatList, Conversation, FilterScope, Message, StarredMessageItem } from '../types/crm';
+import { ChatList, Conversation, FilterScope, Message, SessionDevice, StarredMessageItem } from '../types/crm';
 import { Colors } from '../constants/theme';
 
 interface ChatListScreenProps {
@@ -208,6 +208,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [msgResults, setMsgResults] = useState<StarredMessageItem[]>([]);
   const msgSearchSeq = useRef(0);
   const [selectedScope, setSelectedScope] = useState<FilterScope>('chats');
+  // Device filter — null = «كل الأجهزة» like the web toolbar select.
+  const [devices, setDevices] = useState<SessionDevice[]>([]);
+  const [deviceFilter, setDeviceFilter] = useState<number | null>(null);
+  const [devicePickerVisible, setDevicePickerVisible] = useState(false);
   const [activeTab, setActiveTab] = useState<BottomTabType>('chats');
   const [prefsTick, setPrefsTick] = useState(0);
   const [groupsInChats, setGroupsInChats] = useState(() => chatPrefs.isGroupsInChats());
@@ -238,9 +242,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [snoozedSheetConvId, setSnoozedSheetConvId] = useState<number | null>(null);
 
   const reqSeq = useRef(0);
-  const lastSeenIncoming = useRef<Map<number, string>>(new Map());
-  const firstSyncDone = useRef(false);
-  const activeConvIdRef = useRef<number | null>(activeConversationId ?? null);
 
   // Onboarding hint over the shortcuts tab — floats on every app entry until
   // the guide has been opened once, then never shows again.
@@ -266,10 +267,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const rowSwipeLock = useSharedValue(0);
   const tabSwipeStartX = useSharedValue(0);
   const tabSwipeStartY = useSharedValue(0);
-
-  useEffect(() => {
-    activeConvIdRef.current = activeConversationId ?? null;
-  }, [activeConversationId]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -344,6 +341,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     Promise.resolve().then(() => {
       loadChatLists();
     });
+    chatService
+      .getDevices()
+      .then((r) => {
+        if (r?.success && Array.isArray(r.devices)) setDevices(r.devices);
+      })
+      .catch((e) => console.warn('devices load failed:', e));
     initNotifications().catch(() => {});
     prewarmMediaPermissions().catch(() => {});
     return () => {
@@ -353,7 +356,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   }, [loadChatLists]);
 
   const buildScopeCacheKey = useCallback(
-    (scope: FilterScope, q: string) => `${scope}|${q}`,
+    (scope: FilterScope, q: string, deviceId: number | null) =>
+      `${scope}|${q}|${deviceId ?? 'all'}`,
     []
   );
 
@@ -363,7 +367,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       const isCustomList = String(selectedScope).startsWith('list:');
       const isFavoritesScope = selectedScope === 'favorites';
       const backendScopeKey = isCustomList || isFavoritesScope ? 'all' : selectedScope;
-      const cacheKey = buildScopeCacheKey(backendScopeKey as FilterScope, debouncedSearch);
+      const cacheKey = buildScopeCacheKey(backendScopeKey as FilterScope, debouncedSearch, deviceFilter);
 
       if (mode === 'pull') {
         setRefreshing(true);
@@ -400,36 +404,24 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         if (selectedScope === 'chats' && groupsInChats) {
           params.include_groups = true;
         }
+        if (deviceFilter != null) {
+          params.session_id = deviceFilter;
+        }
 
         const res = await chatService.getConversations(params);
         if (curSeq === reqSeq.current && res.success && res.conversations) {
           // Manager waiting-room counter — one tiny page-1 request rides each
           // refresh cycle; the banner only shows for owner/admin.
           if (!isAgent) {
-            chatService.getConversations({ scope: 'waiting', per_page: 1, include_groups: true })
+            chatService.getConversations({
+              scope: 'waiting',
+              per_page: 1,
+              include_groups: true,
+              session_id: deviceFilter ?? undefined,
+            })
               .then((w) => setWaitingCount(w.pagination?.total ?? 0))
               .catch(() => {});
           }
-          if (firstSyncDone.current) {
-            for (const c of res.conversations) {
-              if (c.last_message_direction !== 'incoming' || !c.last_message_at) continue;
-              const prev = lastSeenIncoming.current.get(c.id);
-              if (prev && prev !== c.last_message_at) {
-                if (!chatPrefs.isMuted(c.id) && activeConvIdRef.current !== c.id) {
-                  // Sound only — the tray/banner notification comes from
-                  // FCM itself, so a local copy here would alert twice.
-                  playIncomingMessage();
-                }
-              }
-            }
-          }
-          for (const c of res.conversations) {
-            if (c.last_message_direction === 'incoming' && c.last_message_at) {
-              lastSeenIncoming.current.set(c.id, c.last_message_at);
-            }
-          }
-          firstSyncDone.current = true;
-
           chatCache.setConversations(cacheKey, res.conversations);
           chatCache.prefetchConversations(res.conversations.slice(0, 15).map((c) => c.id));
 
@@ -466,7 +458,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
       }
     },
-    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent]
+    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter]
   );
 
   useEffect(() => {
@@ -528,13 +520,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (ev.type === 'message.new') {
         if (!d.conversation_id) return;
         const patchConv = d.conversation;
-        // The banner already alerted for this message — seeding the
-        // conversation's last_message_at (same value/format the poll
-        // compares) keeps the poll-diff below from dinging a second time.
-        const m0 = d.message || {};
-        if (m0.direction === 'incoming' && patchConv?.last_message_at) {
-          lastSeenIncoming.current.set(d.conversation_id, patchConv.last_message_at);
-        }
         const found = conversationsRef.current.some((c) => c.id === d.conversation_id);
         setConversations((prev) => {
           if (!found) return prev;
@@ -1367,11 +1352,42 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onOpenMyChats={() => setMyChatsVisible(true)}
       />
 
-      <SearchBar
-        value={searchQuery}
-        onChangeText={setSearchQuery}
-        onClear={() => setSearchQuery('')}
-      />
+      <View style={styles.searchRow}>
+        <View style={styles.searchGrow}>
+          <SearchBar
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onClear={() => setSearchQuery('')}
+          />
+        </View>
+        {(!isAgent || devices.length > 1) && (
+          <TouchableOpacity
+            style={[styles.deviceChip, deviceFilter != null && styles.deviceChipActive]}
+            onPress={() => setDevicePickerVisible(true)}
+            activeOpacity={0.75}
+          >
+            <Ionicons
+              name="phone-portrait-outline"
+              size={13}
+              color={deviceFilter != null ? '#FFFFFF' : '#667781'}
+            />
+            <Text
+              style={[styles.deviceChipText, deviceFilter != null && styles.deviceChipTextActive]}
+              numberOfLines={1}
+            >
+              {deviceFilter != null
+                ? devices.find((d) => d.id === deviceFilter)?.device_name ||
+                  `جهاز ${deviceFilter}`
+                : 'كل الأجهزة'}
+            </Text>
+            <Ionicons
+              name="chevron-down"
+              size={12}
+              color={deviceFilter != null ? '#FFFFFF' : '#8696A0'}
+            />
+          </TouchableOpacity>
+        )}
+      </View>
 
       <FilterBar
         selectedScope={selectedScope}
@@ -1699,6 +1715,14 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           }}
         />
       ) : null}
+
+      <DeviceFilterSheet
+        visible={devicePickerVisible}
+        devices={devices}
+        selected={deviceFilter}
+        onSelect={setDeviceFilter}
+        onClose={() => setDevicePickerVisible(false)}
+      />
     </View>
   );
 };
@@ -1707,6 +1731,40 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+  searchRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    paddingLeft: 12,
+  },
+  searchGrow: {
+    flex: 1,
+  },
+  deviceChip: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 5,
+    maxWidth: 132,
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: '#F0F2F5',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  deviceChipActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  deviceChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#54656F',
+    flexShrink: 1,
+  },
+  deviceChipTextActive: {
+    color: '#FFFFFF',
   },
   waitingBanner: {
     flexDirection: 'row-reverse',
