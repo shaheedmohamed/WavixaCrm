@@ -10,6 +10,8 @@ interface StoredPrefs {
   groupsInChats: boolean;
   /** Unread count on the app icon — on by default, toggleable in settings. */
   appBadge: boolean;
+  /** Manager waiting-room banner on the chat list — on by default. */
+  waitingBanner: boolean;
 }
 
 let state: StoredPrefs = {
@@ -18,6 +20,7 @@ let state: StoredPrefs = {
   favoriteIds: [],
   groupsInChats: false,
   appBadge: true,
+  waitingBanner: true,
 };
 
 let loaded = false;
@@ -48,6 +51,7 @@ export const chatPrefs = {
           favoriteIds: Array.isArray(parsed.favoriteIds) ? parsed.favoriteIds : [],
           groupsInChats: parsed.groupsInChats === true,
           appBadge: parsed.appBadge !== false,
+          waitingBanner: parsed.waitingBanner !== false,
         };
       }
     } catch {
@@ -110,6 +114,17 @@ export const chatPrefs = {
   setAppBadge(enabled: boolean) {
     if (state.appBadge === enabled) return;
     state.appBadge = enabled;
+    persist();
+    emit();
+  },
+
+  isWaitingBannerEnabled(): boolean {
+    return state.waitingBanner !== false;
+  },
+
+  setWaitingBanner(enabled: boolean) {
+    if (state.waitingBanner === enabled) return;
+    state.waitingBanner = enabled;
     persist();
     emit();
   },

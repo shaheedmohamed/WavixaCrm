@@ -1,0 +1,346 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  AgentPayload,
+  CrmGroup,
+  ManagerAgent,
+  ManagerDevice,
+  createAgent,
+  deleteAgent,
+  getAgents,
+  getDevices,
+  getGroups,
+  updateAgent,
+} from '../../services/managerService';
+import { EmptyState, LoadingCenter, ManagerHeader } from './managerUi';
+import { Colors } from '../../constants/theme';
+
+interface AgentsScreenProps {
+  onBack: () => void;
+}
+
+const emptyForm: AgentPayload = { name: '', email: '', password: '', assigned_sessions: [], group_id: null, max_active_chats: null };
+
+export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
+  const [agents, setAgents] = useState<ManagerAgent[]>([]);
+  const [groups, setGroups] = useState<CrmGroup[]>([]);
+  const [devices, setDevices] = useState<ManagerDevice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [editing, setEditing] = useState<ManagerAgent | 'new' | null>(null);
+  const [form, setForm] = useState<AgentPayload>(emptyForm);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
+    if (mode === 'refresh') setRefreshing(true);
+    else setLoading(true);
+    try {
+      const [a, g, d] = await Promise.all([getAgents(), getGroups(), getDevices()]);
+      setAgents(a);
+      setGroups(g);
+      setDevices(d);
+    } catch {
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(() => load('initial'));
+  }, [load]);
+
+  const openEdit = useCallback((agent: ManagerAgent | 'new') => {
+    setEditing(agent);
+    setForm(
+      agent === 'new'
+        ? { ...emptyForm }
+        : {
+            name: agent.name,
+            email: agent.email,
+            password: '',
+            assigned_sessions: agent.assigned_sessions ?? [],
+            group_id: agent.group_id ?? null,
+            status: agent.status ?? 'active',
+            max_active_chats: agent.max_active_chats ?? null,
+          }
+    );
+  }, []);
+
+  const save = useCallback(async () => {
+    if (!form.name.trim() || !form.email.trim()) {
+      Alert.alert('بيانات ناقصة', 'الاسم والإيميل مطلوبين');
+      return;
+    }
+    if (editing === 'new' && !(form.password ?? '').trim()) {
+      Alert.alert('بيانات ناقصة', 'الباسورد مطلوب للعضو الجديد');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload: AgentPayload = {
+        ...form,
+        password: form.password?.trim() ? form.password : undefined,
+        max_active_chats: form.max_active_chats || null,
+      };
+      if (editing === 'new') await createAgent(payload);
+      else if (editing) await updateAgent(editing.id, payload);
+      setEditing(null);
+      load('refresh');
+    } catch {
+      Alert.alert('خطأ', 'الحفظ فشل — اتأكد من البيانات (الإيميل ممكن يكون متاخد)');
+    } finally {
+      setSaving(false);
+    }
+  }, [editing, form, load]);
+
+  const doDelete = useCallback((agent: ManagerAgent) => {
+    Alert.alert('حذف العضو', `هتشيل ${agent.name} خالص وترجع محادثاته للانتظار. متأكد؟`, [
+      { text: 'إلغاء', style: 'cancel' },
+      {
+        text: 'حذف',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteAgent(agent.id);
+            load('refresh');
+          } catch {
+            Alert.alert('خطأ', 'الحذف فشل');
+          }
+        },
+      },
+    ]);
+  }, [load]);
+
+  const toggleSession = useCallback((id: number) => {
+    setForm((f) => {
+      const cur = f.assigned_sessions ?? [];
+      return { ...f, assigned_sessions: cur.includes(id) ? cur.filter((s) => s !== id) : [...cur, id] };
+    });
+  }, []);
+
+  const renderAgent = useCallback(({ item }: { item: ManagerAgent }) => (
+    <View style={styles.card}>
+      <View style={styles.avatar}>
+        <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
+      </View>
+      <View style={styles.cardBody}>
+        <Text style={styles.agentName} numberOfLines={1}>{item.name}</Text>
+        <Text style={styles.agentMeta} numberOfLines={1}>{item.email}</Text>
+        <Text style={styles.agentMeta} numberOfLines={1}>
+          {item.group_name || 'من غير جروب'} • {item.active_chats ?? 0}/{item.max_active_chats ?? '∞'} محادثة
+          {item.status === 'inactive' ? ' • موقوف' : ''}
+        </Text>
+      </View>
+      <TouchableOpacity style={styles.iconBtn} onPress={() => openEdit(item)} hitSlop={8}>
+        <Ionicons name="create-outline" size={19} color={Colors.primary} />
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.iconBtn} onPress={() => doDelete(item)} hitSlop={8}>
+        <Ionicons name="trash-outline" size={19} color="#DC2626" />
+      </TouchableOpacity>
+    </View>
+  ), [openEdit, doDelete]);
+
+  return (
+    <View style={styles.safeArea}>
+      <ManagerHeader
+        title="الموظفون"
+        sub={`${agents.length} عضو في الفريق`}
+        onBack={onBack}
+        icon="people"
+        iconColor="#93C5FD"
+        right={
+          <TouchableOpacity style={styles.addBtn} onPress={() => openEdit('new')} hitSlop={8}>
+            <Ionicons name="add" size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+        }
+      />
+
+      {loading ? (
+        <LoadingCenter label="جاري تحميل الفريق..." />
+      ) : agents.length === 0 ? (
+        <EmptyState icon="people-outline" title="مفيش موظفين لسه" sub="اضغط + فوق عشان تضيف أول عضو" />
+      ) : (
+        <FlatList
+          data={agents}
+          keyExtractor={(a) => String(a.id)}
+          renderItem={renderAgent}
+          contentContainerStyle={styles.listContent}
+          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load('refresh')} colors={[Colors.primary]} tintColor={Colors.primary} />}
+        />
+      )}
+
+      <Modal visible={!!editing} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
+        <KeyboardAvoidingView style={styles.modalWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{editing === 'new' ? 'عضو جديد' : 'تعديل العضو'}</Text>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 460 }}>
+              <Text style={styles.fieldLabel}>الاسم</Text>
+              <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم الموظف" textAlign="right" />
+              <Text style={styles.fieldLabel}>الإيميل</Text>
+              <TextInput style={styles.input} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="email@example.com" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
+              <Text style={styles.fieldLabel}>{editing === 'new' ? 'الباسورد' : 'باسورد جديد (اتركه فاضي لو مش هتغيره)'}</Text>
+              <TextInput style={styles.input} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="••••••" secureTextEntry textAlign="right" />
+              <Text style={styles.fieldLabel}>حد المحادثات المفتوحة</Text>
+              <TextInput
+                style={styles.input}
+                value={form.max_active_chats != null ? String(form.max_active_chats) : ''}
+                onChangeText={(t) => setForm((f) => ({ ...f, max_active_chats: t ? parseInt(t, 10) || null : null }))}
+                placeholder="5 (الافتراضي)"
+                keyboardType="number-pad"
+                textAlign="right"
+              />
+              <Text style={styles.fieldLabel}>الجروب</Text>
+              <View style={styles.chipsWrap}>
+                <TouchableOpacity
+                  style={[styles.chip, form.group_id == null && styles.chipActive]}
+                  onPress={() => setForm((f) => ({ ...f, group_id: null }))}
+                >
+                  <Text style={[styles.chipText, form.group_id == null && styles.chipTextActive]}>من غير جروب</Text>
+                </TouchableOpacity>
+                {groups.map((g) => (
+                  <TouchableOpacity
+                    key={g.id}
+                    style={[styles.chip, form.group_id === g.id && styles.chipActive]}
+                    onPress={() => setForm((f) => ({ ...f, group_id: g.id }))}
+                  >
+                    <Text style={[styles.chipText, form.group_id === g.id && styles.chipTextActive]}>{g.name}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={styles.fieldLabel}>الأجهزة المسموح بيها</Text>
+              <View style={styles.chipsWrap}>
+                {devices.map((d) => {
+                  const on = (form.assigned_sessions ?? []).includes(d.id);
+                  return (
+                    <TouchableOpacity key={d.id} style={[styles.chip, on && styles.chipActive]} onPress={() => toggleSession(d.id)}>
+                      <Text style={[styles.chipText, on && styles.chipTextActive]}>
+                        {d.device_name || d.phone_number || `جهاز ${d.id}`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {devices.length === 0 ? <Text style={styles.agentMeta}>مفيش أجهزة</Text> : null}
+              </View>
+              {editing !== 'new' && editing ? (
+                <TouchableOpacity
+                  style={[styles.chip, form.status === 'inactive' && styles.chipDanger, { alignSelf: 'flex-end', marginTop: 10 }]}
+                  onPress={() => setForm((f) => ({ ...f, status: f.status === 'inactive' ? 'active' : 'inactive' }))}
+                >
+                  <Text style={[styles.chipText, form.status === 'inactive' && { color: '#FFFFFF' }]}>
+                    {form.status === 'inactive' ? 'موقوف — اضغط للتفعيل' : 'شغال — اضغط للإيقاف'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </ScrollView>
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={save}>
+                <Text style={styles.saveBtnText}>{saving ? 'جاري الحفظ...' : 'حفظ'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setEditing(null)}>
+                <Text style={styles.cancelBtnText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
+  addBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listContent: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 24 },
+  card: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#DBEAFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 15, fontWeight: '800', color: '#1D4ED8' },
+  cardBody: { flex: 1, gap: 2 },
+  agentName: { fontSize: 15, fontWeight: '800', color: '#111B21', textAlign: 'right' },
+  agentMeta: { fontSize: 11.5, color: '#8696A0', textAlign: 'right' },
+  iconBtn: { padding: 6 },
+  modalWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 18,
+    gap: 4,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: '#111B21', textAlign: 'right', marginBottom: 8 },
+  fieldLabel: { fontSize: 12, fontWeight: '700', color: '#54656F', textAlign: 'right', marginTop: 10, marginBottom: 5 },
+  input: {
+    backgroundColor: '#F4F6F7',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111B21',
+  },
+  chipsWrap: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 6 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: '#F4F6F7',
+    borderWidth: 1,
+    borderColor: '#E2E8EA',
+  },
+  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  chipDanger: { backgroundColor: '#DC2626', borderColor: '#DC2626' },
+  chipText: { fontSize: 12, fontWeight: '700', color: '#54656F' },
+  chipTextActive: { color: '#FFFFFF' },
+  modalActions: { flexDirection: 'row-reverse', gap: 10, marginTop: 14 },
+  saveBtn: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  saveBtnText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
+  cancelBtn: {
+    flex: 1,
+    backgroundColor: '#F4F6F7',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  cancelBtnText: { color: '#54656F', fontSize: 14.5, fontWeight: '700' },
+});

@@ -1620,7 +1620,8 @@ class CrmController extends Controller
                         'mine' => $query->where('assigned_agent_id', $user->id),
                         'unassigned' => $query->whereNull('assigned_agent_id'),
                         'unread' => $query->where('unread_count', '>', 0),
-                        'waiting' => $query->where('last_message_direction', 'incoming'),
+                        'waiting' => $query->where('last_message_direction', 'incoming')
+                            ->where('last_message_at', '>=', now()->subHours(24)),
                         'snoozed' => $query->where('snoozed_until', '>', now()),
                         default => null,
                     };
@@ -1650,9 +1651,11 @@ class CrmController extends Controller
                 'resolved' => $query->whereNotNull('resolved_at'),
                 // SLA view: chats whose last word is the customer's, oldest
                 // wait first — the ones burning the longest answer first.
+                // Capped at 24h: anything older is stale history, not work.
                 'waiting' => $query->whereNull('resolved_at')
                     ->where('last_message_direction', 'incoming')
-                    ->whereNotNull('last_message_at'),
+                    ->whereNotNull('last_message_at')
+                    ->where('last_message_at', '>=', now()->subHours(24)),
                 'snoozed' => $query->where('snoozed_until', '>', now()),
                 default => null,
             };
@@ -5218,6 +5221,172 @@ class CrmController extends Controller
                 'body' => $row->body,
                 'send_at' => $row->send_at->toIso8601String(),
                 'status' => $row->status,
+            ],
+        ]);
+    }
+
+    // ---- Manager alerts -----------------------------------------------------
+
+    /** Alert preferences for the owner's account — defaults when unset. */
+    public function getAlertPrefs(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $pref = \App\Models\CrmAlertPref::where('owner_id', $owner->id)->first();
+        return response()->json([
+            'success' => true,
+            'prefs' => [
+                'enabled' => $pref?->enabled ?? true,
+                'alert_wait' => $pref?->alert_wait ?? true,
+                'wait_minutes' => $pref?->wait_minutes ?? 10,
+                'alert_device_down' => $pref?->alert_device_down ?? true,
+                'alert_agent_cap' => $pref?->alert_agent_cap ?? true,
+                'keywords' => $pref?->keywords ?? [],
+                'daily_report_at' => $pref?->daily_report_at,
+            ],
+        ]);
+    }
+
+    public function updateAlertPrefs(Request $request)
+    {
+        $data = $request->validate([
+            'enabled' => 'nullable|boolean',
+            'alert_wait' => 'nullable|boolean',
+            'wait_minutes' => 'nullable|integer|min:1|max:1440',
+            'alert_device_down' => 'nullable|boolean',
+            'alert_agent_cap' => 'nullable|boolean',
+            'keywords' => 'nullable|array|max:20',
+            'keywords.*' => 'string|max:80',
+            'daily_report_at' => 'nullable|date_format:H:i',
+        ]);
+        $owner = $this->resolveOwner();
+        $pref = \App\Models\CrmAlertPref::updateOrCreate(
+            ['owner_id' => $owner->id],
+            collect($data)->only([
+                'enabled', 'alert_wait', 'wait_minutes', 'alert_device_down',
+                'alert_agent_cap', 'keywords', 'daily_report_at',
+            ])->toArray()
+        );
+        return response()->json(['success' => true, 'prefs' => $pref]);
+    }
+
+    /** Alerts inbox — newest first, with the unread count for the badge. */
+    public function listAlerts(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $rows = \App\Models\CrmAlert::where('owner_id', $owner->id)
+            ->orderByDesc('id')
+            ->paginate(40);
+        $unread = \App\Models\CrmAlert::where('owner_id', $owner->id)
+            ->whereNull('read_at')->count();
+        return response()->json([
+            'success' => true,
+            'alerts' => $rows->items(),
+            'unread' => $unread,
+            'pagination' => [
+                'current_page' => $rows->currentPage(),
+                'last_page' => $rows->lastPage(),
+                'total' => $rows->total(),
+            ],
+        ]);
+    }
+
+    /** Mark alerts read — one id or everything when omitted. */
+    public function markAlertsRead(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $q = \App\Models\CrmAlert::where('owner_id', $owner->id)->whereNull('read_at');
+        if ($request->filled('id')) {
+            $q->where('id', (int) $request->input('id'));
+        }
+        $q->update(['read_at' => now()]);
+        return response()->json(['success' => true]);
+    }
+
+    /** Owner-scoped audit trail — who did what, on which conversation. */
+    public function auditLogs(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $query = \DB::table('crm_audit_logs')->where('owner_id', $owner->id)->orderByDesc('id');
+        if ($request->filled('action')) {
+            $query->where('action', $request->input('action'));
+        }
+        if ($q = trim((string) $request->input('q'))) {
+            $query->where('actor_name', 'like', "%{$q}%");
+        }
+        $rows = $query->paginate(40);
+        return response()->json([
+            'success' => true,
+            'logs' => $rows->items(),
+            'actions' => \DB::table('crm_audit_logs')->where('owner_id', $owner->id)
+                ->distinct()->orderBy('action')->pluck('action'),
+            'pagination' => [
+                'current_page' => $rows->currentPage(),
+                'last_page' => $rows->lastPage(),
+                'total' => $rows->total(),
+            ],
+        ]);
+    }
+
+    /** End-of-day snapshot: volume, resolutions, per-agent ranking, peak hour. */
+    public function dailyReport(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $allowed = $this->getAllowedSessionIds();
+        $date = $request->input('date') ?: now()->toDateString();
+        try {
+            $day = \Carbon\Carbon::parse($date)->startOfDay();
+        } catch (\Throwable $e) {
+            $day = now()->startOfDay();
+        }
+        $end = (clone $day)->endOfDay();
+
+        $base = fn () => WhatsAppMessage::whereIn('session_id', $allowed)
+            ->whereBetween('created_at', [$day, $end]);
+        $sent = $base()->where('direction', 'outgoing')->count();
+        $received = $base()->where('direction', 'incoming')->count();
+
+        // Peak hour by combined volume.
+        $peak = $base()
+            ->selectRaw('HOUR(created_at) AS h, COUNT(*) AS c')
+            ->groupBy('h')->orderByDesc('c')->first();
+
+        $resolvedRows = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->whereNotNull('resolved_at')
+            ->whereBetween('resolved_at', [$day, $end])
+            ->get(['resolved_by', 'handle_seconds']);
+        $resolved = $resolvedRows->count();
+
+        // Per-agent ranking by messages sent (audit log tracks actors).
+        $memberIds = User::where('crm_parent_id', $owner->id)->pluck('id')->push($owner->id);
+        $sends = \DB::table('crm_audit_logs')
+            ->where('owner_id', $owner->id)
+            ->whereIn('action', ['message.send', 'message.forward'])
+            ->whereIn('actor_id', $memberIds)
+            ->whereBetween('created_at', [$day, $end])
+            ->selectRaw('actor_id, COUNT(*) AS c')
+            ->groupBy('actor_id')
+            ->pluck('c', 'actor_id');
+        $resolvedCounts = $resolvedRows->groupBy('resolved_by')->map->count();
+        $names = User::whereIn('id', $memberIds)->pluck('name', 'id');
+        $ranking = $memberIds->map(fn ($id) => [
+            'id' => $id,
+            'name' => $names[$id] ?? '—',
+            'messages_sent' => (int) ($sends[$id] ?? 0),
+            'resolved' => (int) ($resolvedCounts[$id] ?? 0),
+        ])->sortByDesc('messages_sent')->values();
+
+        return response()->json([
+            'success' => true,
+            'report' => [
+                'date' => $day->toDateString(),
+                'sent' => $sent,
+                'received' => $received,
+                'resolved' => $resolved,
+                'open' => WhatsAppConversation::whereIn('session_id', $allowed)->whereNull('resolved_at')->count(),
+                'peak_hour' => $peak ? (int) $peak->h : null,
+                'avg_handle_seconds' => ($h = $resolvedRows->whereNotNull('handle_seconds'))->isNotEmpty()
+                    ? (int) round($h->avg('handle_seconds')) : null,
+                'ranking' => $ranking,
             ],
         ]);
     }

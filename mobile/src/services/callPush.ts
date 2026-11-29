@@ -176,6 +176,40 @@ const showMessageNotification = async (d: any) => {
 
 const MSG_NOTIF_ID = (convId: string | number) => `${MSG_NOTIF_PREFIX}${convId}`;
 
+// ── Manager watchdog alerts ────────────────────────────────────────
+// crm:check-alerts fires type=manager.alert {alert_id, alert_type, title,
+// body, conversation_id}. Separate channel so managers can tune it; shown
+// even in-foreground — there is no in-app banner for these.
+const MANAGER_CHANNEL_ID = 'wavixa_manager';
+const MANAGER_NOTIF_PREFIX = 'mgr_';
+
+const showManagerAlert = async (d: any) => {
+  if (!notifee) return;
+  try {
+    await notifee.createChannel({
+      id: MANAGER_CHANNEL_ID,
+      name: 'تنبيهات المدير',
+      importance: AndroidImportance.HIGH,
+      vibration: true,
+    });
+    await notifee.displayNotification({
+      id: `${MANAGER_NOTIF_PREFIX}${d?.alert_id || Date.now()}`,
+      title: String(d?.title || 'تنبيه مدير'),
+      body: String(d?.body || ''),
+      data: { type: 'manager.alert', conversation_id: String(d?.conversation_id ?? '') },
+      android: {
+        channelId: MANAGER_CHANNEL_ID,
+        smallIcon: 'notification_icon',
+        color: '#B45309',
+        autoCancel: true,
+        timestamp: Date.now(),
+        showTimestamp: true,
+        pressAction: { id: 'default', launchActivity: 'default' },
+      },
+    });
+  } catch {}
+};
+
 const handleMessagePushData = async (d: any) => {
   // Foreground: the realtime channel + in-app banner already cover this —
   // don't paint a tray card while the agent is staring at the app.
@@ -188,6 +222,7 @@ const handleCallPushData = async (d: any) => {
   if (d?.type === 'call.incoming') await showIncomingCall(d);
   else if (d?.type === 'call.end') await dismissCallNotification();
   else if (d?.type === 'msg.incoming') await handleMessagePushData(d);
+  else if (d?.type === 'manager.alert') await showManagerAlert(d);
 };
 
 // Data-only FCM in background/killed state lands in this expo-notifications
@@ -251,6 +286,13 @@ if (notifee) {
         return;
       }
 
+      // ── Manager alert tap → open the flagged conversation ──
+      if (data?.type === 'manager.alert') {
+        const convId = String(data?.conversation_id ?? '');
+        if (type === EventType?.PRESS && convId) requestOpenConversation(convId);
+        return;
+      }
+
       // ── Call notification actions ──
       if (type !== EventType?.ACTION_PRESS) return;
       const action = detail?.pressAction?.id;
@@ -269,8 +311,10 @@ if (notifee) {
   try {
     notifee.onForegroundEvent(({ type, detail }: any) => {
       const data = detail?.notification?.data;
-      if (data?.type !== 'msg.incoming') return;
-      if (type === EventType?.PRESS) {
+      if (type !== EventType?.PRESS) return;
+      if (data?.type === 'msg.incoming') {
+        requestOpenConversation(data?.conversation_id);
+      } else if (data?.type === 'manager.alert' && data?.conversation_id) {
         requestOpenConversation(data?.conversation_id);
       }
     });
@@ -290,6 +334,10 @@ export const handleInitialCallNotification = async () => {
     // a call card → hydrate the call UI.
     if (data?.type === 'msg.incoming') {
       requestOpenConversation(data?.conversation_id);
+      return;
+    }
+    if (data?.type === 'manager.alert') {
+      if (data?.conversation_id) requestOpenConversation(data?.conversation_id);
       return;
     }
     if (data?.type !== 'call.incoming') return;

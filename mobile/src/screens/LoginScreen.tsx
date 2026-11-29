@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { CareBotLogo } from '../components/CareBotLogo';
 import { KeyboardSafeView } from '../components/KeyboardSafeView';
+import { SupportModal } from '../components/SupportModal';
 import { Colors } from '../constants/theme';
 
 interface LoginScreenProps {
@@ -27,6 +28,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [supportVisible, setSupportVisible] = useState(false);
 
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
@@ -129,6 +131,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               )}
             </TouchableOpacity>
 
+            <TouchableOpacity
+              style={styles.supportRow}
+              onPress={() => setSupportVisible(true)}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="headset-outline" size={16} color="#25D366" />
+              <Text style={styles.supportText}>مش قادر تدخل؟ تواصل مع دعم التطبيق</Text>
+            </TouchableOpacity>
+
             <View style={styles.footerInfo}>
               <Ionicons name="shield-checkmark" size={16} color={Colors.primary} />
               <Text style={styles.footerText}>اتصال آمن ومباشر مع CareBot</Text>
@@ -136,6 +147,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           </View>
         </ScrollView>
       </KeyboardSafeView>
+
+      <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
     </View>
   );
 };
@@ -255,6 +268,18 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
+  },
+  supportRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 22,
+    gap: 6,
+  },
+  supportText: {
+    color: '#0E7C45',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   footerInfo: {
     flexDirection: 'row-reverse',

@@ -26,6 +26,7 @@ import { StarredMessagesScreen } from '../screens/StarredMessagesScreen';
 import { ScheduledMessagesScreen } from '../screens/ScheduledMessagesScreen';
 import { MediaLibraryScreen } from '../screens/MediaLibraryScreen';
 import { WaRegisterScreen } from '../screens/WaRegisterScreen';
+import { ManagerHubScreen } from '../screens/manager/ManagerHubScreen';
 import { StatusesScreen } from '../screens/StatusesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { StatsScreen } from '../screens/StatsScreen';
@@ -45,6 +46,7 @@ type OverlayView =
   | 'statuses'
   | 'gestures'
   | 'media-library'
+  | 'manager'
   | 'wa-register';
 
 export default function IndexPage() {
@@ -53,6 +55,7 @@ export default function IndexPage() {
   const [overlayMounted, setOverlayMounted] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [focusMessageId, setFocusMessageId] = useState<number | string | null>(null);
+  const [managerInitialRoute, setManagerInitialRoute] = useState<'waiting' | null>(null);
 
   const [slideAnim] = useState(() => new Animated.Value(0));
   const screenWidth = Dimensions.get('window').width;
@@ -178,6 +181,16 @@ export default function IndexPage() {
     openOverlay('wa-register');
   }, [openOverlay]);
 
+  const handleOpenManager = useCallback(() => {
+    setManagerInitialRoute(null);
+    openOverlay('manager');
+  }, [openOverlay]);
+
+  const handleOpenWaitingRoom = useCallback(() => {
+    setManagerInitialRoute('waiting');
+    openOverlay('manager');
+  }, [openOverlay]);
+
   if (isLoading) {
     return (
       <View style={styles.splashContainer}>
@@ -235,6 +248,8 @@ export default function IndexPage() {
           onOpenGestures={handleOpenGestures}
           onOpenMediaLibrary={handleOpenMediaLibrary}
           onOpenWaRegister={handleOpenWaRegister}
+          onOpenManager={handleOpenManager}
+          onOpenWaitingRoom={handleOpenWaitingRoom}
         />
       </View>
 
@@ -281,6 +296,13 @@ export default function IndexPage() {
               />
             ) : overlayView === 'gestures' ? (
               <GesturesGuideScreen onBack={closeOverlay} />
+            ) : overlayView === 'manager' ? (
+              <ManagerHubScreen
+                key={managerInitialRoute ?? 'hub'}
+                onBack={closeOverlay}
+                onOpenConversation={(conv) => handleOpenConversation(conv)}
+                initialRoute={managerInitialRoute ?? undefined}
+              />
             ) : overlayView === 'wa-register' ? (
               <WaRegisterScreen onBack={closeOverlay} />
             ) : null)}

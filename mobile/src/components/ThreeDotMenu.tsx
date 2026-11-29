@@ -24,6 +24,9 @@ interface ThreeDotMenuProps {
   onOpenMediaLibrary?: () => void;
   onOpenWaRegister?: () => void;
   onOpenStats?: () => void;
+  onOpenManager?: () => void;
+  onOpenWaitingRoom?: () => void;
+  onOpenSupport?: () => void;
 }
 
 export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
@@ -39,6 +42,9 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
   onOpenMediaLibrary,
   onOpenWaRegister,
   onOpenStats,
+  onOpenManager,
+  onOpenWaitingRoom,
+  onOpenSupport,
 }) => {
   const { user, logout, isAgent } = useAuth();
 
@@ -86,6 +92,26 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                 >
                   <MaterialCommunityIcons name="chat-plus-outline" size={20} color="#111B21" />
                   <Text style={styles.menuItemText}>محادثة جديدة</Text>
+                </TouchableOpacity>
+              )}
+
+              {onOpenManager && !isAgent && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => handleAction(onOpenManager)}
+                >
+                  <MaterialCommunityIcons name="briefcase-outline" size={20} color="#B45309" />
+                  <Text style={[styles.menuItemText, { color: '#B45309', fontWeight: '700' }]}>لوحة المدير</Text>
+                </TouchableOpacity>
+              )}
+
+              {onOpenWaitingRoom && !isAgent && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => handleAction(onOpenWaitingRoom)}
+                >
+                  <Ionicons name="hourglass-outline" size={20} color="#B91C1C" />
+                  <Text style={styles.menuItemText}>المحادثات المستنية</Text>
                 </TouchableOpacity>
               )}
 
@@ -176,6 +202,16 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                 >
                   <Ionicons name="person-outline" size={20} color="#111B21" />
                   <Text style={styles.menuItemText}>الملف الشخصي</Text>
+                </TouchableOpacity>
+              )}
+
+              {onOpenSupport && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => handleAction(onOpenSupport)}
+                >
+                  <Ionicons name="headset-outline" size={20} color="#25D366" />
+                  <Text style={styles.menuItemText}>دعم التطبيق</Text>
                 </TouchableOpacity>
               )}
 

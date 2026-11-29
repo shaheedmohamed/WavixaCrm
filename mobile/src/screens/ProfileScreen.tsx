@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { Colors } from '../constants/theme';
 import { Config } from '../constants/config';
 import { chatPrefs } from '../services/chatPrefs';
+import { SupportModal } from '../components/SupportModal';
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -25,6 +26,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
   const insets = useSafeAreaInsets();
   const [groupsInChats, setGroupsInChats] = useState(() => chatPrefs.isGroupsInChats());
   const [appBadge, setAppBadge] = useState(() => chatPrefs.isAppBadgeEnabled());
+  const [waitingBanner, setWaitingBanner] = useState(() => chatPrefs.isWaitingBannerEnabled());
+  const [supportVisible, setSupportVisible] = useState(false);
 
   const handleLogout = () => {
     Alert.alert('تسجيل الخروج', 'هل تريد بالتأكيد تسجيل الخروج من التطبيق؟', [
@@ -145,10 +148,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
           <Text style={styles.settingHint}>
             لما يتفعل، عدد الرسايل الغير مقروءة يظهر على أيقونة التطبيق من بره
           </Text>
+
+          {!isAgent && (
+            <>
+              <View style={styles.actionRow}>
+                <Switch
+                  value={waitingBanner}
+                  onValueChange={(v) => {
+                    setWaitingBanner(v);
+                    chatPrefs.setWaitingBanner(v);
+                  }}
+                  trackColor={{ false: '#D1D5DB', true: Colors.primary }}
+                  thumbColor="#FFFFFF"
+                />
+                <View style={styles.actionRight}>
+                  <Text style={styles.actionText}>شريط المحادثات المستنية</Text>
+                  <Ionicons name="hourglass-outline" size={20} color={Colors.primary} />
+                </View>
+              </View>
+              <Text style={styles.settingHint}>
+                لما يتفعل، شريط أحمر فوق قايمة الشاتات يعد المحادثات اللي مستنية رد
+              </Text>
+            </>
+          )}
         </View>
 
         {/* Action Buttons */}
         <View style={styles.section}>
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={() => setSupportVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="chevron-back" size={18} color="#8696A0" />
+            <View style={styles.actionRight}>
+              <Text style={[styles.actionText, { color: '#0E7C45' }]}>تواصل مع دعم التطبيق</Text>
+              <Ionicons name="headset-outline" size={20} color="#25D366" />
+            </View>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={styles.actionRow}
             onPress={() => Alert.alert('CareBot', 'تطبيق خدمة العملاء وإدارة المحادثات — CareBot')}
@@ -174,6 +212,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
     </View>
   );
 };

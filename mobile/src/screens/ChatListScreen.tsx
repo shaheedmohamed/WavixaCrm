@@ -33,6 +33,7 @@ import { QuickReplyModal } from '../components/QuickReplyModal';
 import { ChatContextMenuModal } from '../components/ChatContextMenuModal';
 import { AddToListModal } from '../components/AddToListModal';
 import { SnoozeModal } from '../components/SnoozeModal';
+import { SupportModal } from '../components/SupportModal';
 import { ConversationNotesModal } from '../components/ConversationNotesModal';
 import { prewarmMediaPermissions } from './ChatRoomScreen';
 import { chatService } from '../services/chatService';
@@ -67,6 +68,8 @@ interface ChatListScreenProps {
   onOpenMediaLibrary?: () => void;
   onOpenWaRegister?: () => void;
   onOpenScheduled?: () => void;
+  onOpenManager?: () => void;
+  onOpenWaitingRoom?: () => void;
 }
 
 const sortConversations = (list: Conversation[]): Conversation[] =>
@@ -89,6 +92,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   onOpenMediaLibrary,
   onOpenWaRegister,
   onOpenScheduled,
+  onOpenManager,
+  onOpenWaitingRoom,
 }) => {
   const { user, token, refreshUser } = useAuth();
   const isStatusViewerAccount = (user?.email ?? '').trim().toLowerCase() === 'demo@crm.com';
@@ -115,6 +120,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [groupsInChats, setGroupsInChats] = useState(() => chatPrefs.isGroupsInChats());
 
   const [menuVisible, setMenuVisible] = useState(false);
+  const [supportVisible, setSupportVisible] = useState(false);
+  const [waitingCount, setWaitingCount] = useState(0);
   const [newChatVisible, setNewChatVisible] = useState(false);
   const [quickRepliesVisible, setQuickRepliesVisible] = useState(false);
   const [contextConv, setContextConv] = useState<Conversation | null>(null);
@@ -303,6 +310,13 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
         const res = await chatService.getConversations(params);
         if (curSeq === reqSeq.current && res.success && res.conversations) {
+          // Manager waiting-room counter — one tiny page-1 request rides each
+          // refresh cycle; the banner only shows for owner/admin.
+          if (!isAgent) {
+            chatService.getConversations({ scope: 'waiting', per_page: 1, include_groups: true })
+              .then((w) => setWaitingCount(w.pagination?.total ?? 0))
+              .catch(() => {});
+          }
           if (firstSyncDone.current) {
             for (const c of res.conversations) {
               if (c.last_message_direction !== 'incoming' || !c.last_message_at) continue;
@@ -361,7 +375,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
       }
     },
-    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats]
+    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent]
   );
 
   useEffect(() => {
@@ -1299,6 +1313,16 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }}
       />
 
+      {!isAgent && waitingCount > 0 && onOpenWaitingRoom && chatPrefs.isWaitingBannerEnabled() ? (
+        <TouchableOpacity style={styles.waitingBanner} activeOpacity={0.8} onPress={onOpenWaitingRoom}>
+          <Ionicons name="hourglass" size={14} color="#FFFFFF" />
+          <Text style={styles.waitingBannerText}>
+            {waitingCount} محادثة مستنية رد — اضغط لصالة الانتظار
+          </Text>
+          <Ionicons name="chevron-back" size={14} color="rgba(255,255,255,0.8)" />
+        </TouchableOpacity>
+      ) : null}
+
       <GestureDetector gesture={tabSwipeGesture}>
         <View style={styles.listContainer} collapsable={false}>
         {initialLoading && displayedConversations.length === 0 ? (
@@ -1426,10 +1450,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onOpenScheduled={onOpenScheduled}
         onOpenMediaLibrary={onOpenMediaLibrary}
         onOpenWaRegister={onOpenWaRegister}
+        onOpenManager={onOpenManager}
+        onOpenWaitingRoom={onOpenWaitingRoom}
         onOpenStats={onOpenStats}
         onOpenArchived={!isAgent ? () => setSelectedScope('archived') : undefined}
         onOpenProfile={onOpenProfile}
+        onOpenSupport={() => setSupportVisible(true)}
       />
+
+      <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
 
       <NewChatModal
         visible={newChatVisible}
@@ -1592,6 +1621,22 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+  waitingBanner: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#DC2626',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  waitingBannerText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+    textAlign: 'right',
   },
   listContainer: {
     flex: 1,

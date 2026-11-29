@@ -1,0 +1,253 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  Modal,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  AdminCustomer,
+  AdminOverview,
+  adminCreateCustomer,
+  adminCustomers,
+  adminOverview,
+} from '../../services/managerService';
+import { EmptyState, LoadingCenter, ManagerHeader, StatChip, formatDayTime } from './managerUi';
+import { Colors } from '../../constants/theme';
+
+interface AdminConsoleScreenProps {
+  onBack: () => void;
+}
+
+export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }) => {
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [customers, setCustomers] = useState<AdminCustomer[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial', q = search) => {
+    if (mode === 'refresh') setRefreshing(true);
+    else setLoading(true);
+    try {
+      const [o, c] = await Promise.all([adminOverview(), adminCustomers({ q: q || undefined })]);
+      setOverview(o);
+      setCustomers(c.customers);
+    } catch {
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [search]);
+
+  useEffect(() => {
+    Promise.resolve().then(() => load('initial', ''));
+  }, [load]);
+
+  const doCreate = useCallback(async () => {
+    if (!form.name.trim() || !form.email.trim() || !form.password.trim()) {
+      Alert.alert('بيانات ناقصة', 'الاسم والإيميل والباسورد مطلوبين');
+      return;
+    }
+    setSaving(true);
+    try {
+      await adminCreateCustomer({ name: form.name.trim(), email: form.email.trim(), password: form.password });
+      setAdding(false);
+      setForm({ name: '', email: '', password: '' });
+      load('refresh');
+    } catch {
+      Alert.alert('خطأ', 'إنشاء العميل فشل — الإيميل ممكن يكون متاخد');
+    } finally {
+      setSaving(false);
+    }
+  }, [form, load]);
+
+  const renderCustomer = useCallback(({ item }: { item: AdminCustomer }) => (
+    <View style={styles.card}>
+      <View style={styles.avatar}>
+        <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
+      </View>
+      <View style={styles.cardBody}>
+        <Text style={styles.customerName} numberOfLines={1}>{item.name}</Text>
+        <Text style={styles.customerMeta} numberOfLines={1}>{item.email}</Text>
+        <Text style={styles.customerMeta} numberOfLines={1}>
+          {item.conversations_count ?? 0} محادثة • {item.devices_count ?? 0} جهاز • {item.agents_count ?? 0} موظف
+        </Text>
+      </View>
+      <Text style={styles.customerDate}>{item.created_at ? formatDayTime(item.created_at) : ''}</Text>
+    </View>
+  ), []);
+
+  return (
+    <View style={styles.safeArea}>
+      <ManagerHeader
+        title="كونسول المنصة"
+        sub="نظرة كاملة على كل العملاء"
+        onBack={onBack}
+        icon="grid"
+        iconColor="#FDBA74"
+        right={
+          <TouchableOpacity style={styles.addBtn} onPress={() => setAdding(true)} hitSlop={8}>
+            <Ionicons name="add" size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+        }
+      />
+
+      {overview ? (
+        <View style={styles.statsRow}>
+          <StatChip label="عملاء" value={overview.customers} color={Colors.primary} />
+          <StatChip label="موظفين" value={overview.agents} />
+          <StatChip label="محادثات" value={overview.conversations} color="#1D4ED8" />
+          <StatChip label="أجهزة" value={overview.devices ?? 0} />
+          <StatChip label="رسايل اليوم" value={overview.messages_today ?? 0} color="#7C3AED" />
+        </View>
+      ) : null}
+
+      <View style={styles.searchWrap}>
+        <TextInput
+          style={styles.searchInput}
+          value={search}
+          onChangeText={setSearch}
+          onSubmitEditing={() => load('initial')}
+          placeholder="دوّر على عميل بالاسم أو الإيميل"
+          textAlign="right"
+          returnKeyType="search"
+        />
+        <TouchableOpacity style={styles.searchBtn} onPress={() => load('initial')}>
+          <Ionicons name="search" size={18} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <LoadingCenter label="جاري تحميل العملاء..." />
+      ) : customers.length === 0 ? (
+        <EmptyState icon="business-outline" title="مفيش عملاء" sub={search ? 'مفيش نتايج للبحث ده' : 'اضغط + فوق عشان تضيف أول عميل'} />
+      ) : (
+        <FlatList
+          data={customers}
+          keyExtractor={(c) => String(c.id)}
+          renderItem={renderCustomer}
+          contentContainerStyle={styles.listContent}
+          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load('refresh')} colors={[Colors.primary]} tintColor={Colors.primary} />}
+        />
+      )}
+
+      <Modal visible={adding} transparent animationType="slide" onRequestClose={() => setAdding(false)}>
+        <View style={styles.modalWrap}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>عميل جديد</Text>
+            <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم العميل / الشركة" textAlign="right" />
+            <TextInput style={styles.input} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="الإيميل" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
+            <TextInput style={styles.input} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="الباسورد" secureTextEntry textAlign="right" />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={doCreate}>
+                <Text style={styles.saveBtnText}>{saving ? 'جاري الإنشاء...' : 'إنشاء'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setAdding(false)}>
+                <Text style={styles.cancelBtnText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
+  addBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statsRow: { flexDirection: 'row-reverse', gap: 6, paddingHorizontal: 14, paddingTop: 12 },
+  searchWrap: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  searchInput: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13.5,
+    color: '#111B21',
+    borderWidth: 1,
+    borderColor: '#E2E8EA',
+  },
+  searchBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    width: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listContent: { paddingHorizontal: 12, paddingBottom: 24 },
+  card: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFEDD5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 15, fontWeight: '800', color: '#7C2D12' },
+  cardBody: { flex: 1, gap: 2 },
+  customerName: { fontSize: 15, fontWeight: '800', color: '#111B21', textAlign: 'right' },
+  customerMeta: { fontSize: 11.5, color: '#8696A0', textAlign: 'right' },
+  customerDate: { fontSize: 10.5, color: '#8696A0' },
+  modalWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 18,
+    gap: 10,
+  },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: '#111B21', textAlign: 'right' },
+  input: {
+    backgroundColor: '#F4F6F7',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+    color: '#111B21',
+  },
+  modalActions: { flexDirection: 'row-reverse', gap: 10, marginTop: 6 },
+  saveBtn: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  saveBtnText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
+  cancelBtn: {
+    flex: 1,
+    backgroundColor: '#F4F6F7',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  cancelBtnText: { color: '#54656F', fontSize: 14.5, fontWeight: '700' },
+});

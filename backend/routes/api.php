@@ -268,6 +268,14 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/conversations/open-member', [\App\Http\Controllers\Api\CrmController::class, 'openMemberConversation']);
         Route::get('/translate', [\App\Http\Controllers\Api\CrmController::class, 'translate']);
 
+        // Manager alerts — prefs, inbox, read markers, owner audit trail, daily report
+        Route::get('/alert-prefs', [\App\Http\Controllers\Api\CrmController::class, 'getAlertPrefs']);
+        Route::put('/alert-prefs', [\App\Http\Controllers\Api\CrmController::class, 'updateAlertPrefs']);
+        Route::get('/alerts', [\App\Http\Controllers\Api\CrmController::class, 'listAlerts']);
+        Route::post('/alerts/read', [\App\Http\Controllers\Api\CrmController::class, 'markAlertsRead']);
+        Route::get('/audit-logs', [\App\Http\Controllers\Api\CrmController::class, 'auditLogs']);
+        Route::get('/daily-report', [\App\Http\Controllers\Api\CrmController::class, 'dailyReport']);
+
         // WhatsApp statuses (stories) — captured from status@broadcast traffic
         Route::get('/statuses', [\App\Http\Controllers\Api\CrmController::class, 'getStatuses']);
         Route::get('/statuses/items', [\App\Http\Controllers\Api\CrmController::class, 'getStatusItems']);
