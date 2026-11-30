@@ -16,15 +16,17 @@ import { Colors } from '../constants/theme';
 import { Config } from '../constants/config';
 import { chatPrefs } from '../services/chatPrefs';
 import { SupportModal } from '../components/SupportModal';
+import type { ManagerRoute } from './manager/ManagerHubScreen';
 
 interface ProfileScreenProps {
   onBack: () => void;
+  onOpenManager?: (route: ManagerRoute) => void;
 }
 
-type SettingsPage = 'hub' | 'account' | 'display' | 'support';
+type SettingsPage = 'hub' | 'account' | 'display' | 'support' | 'manage';
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
-  const { user, logout, isAgent } = useAuth();
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenManager }) => {
+  const { user, logout, isAgent, isAdmin } = useAuth();
   const insets = useSafeAreaInsets();
   const [page, setPage] = useState<SettingsPage>('hub');
   const [groupsInChats, setGroupsInChats] = useState(() => chatPrefs.isGroupsInChats());
@@ -45,6 +47,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
     account: 'بيانات الحساب',
     display: 'تفضيلات العرض',
     support: 'الدعم والمساعدة',
+    manage: 'إدارة النظام',
   };
 
   const renderNavRow = (o: { icon: string; color: string; bg: string; label: string; sub?: string; onPress: () => void; danger?: boolean; last?: boolean }) => { const { icon, color, bg, label, sub, onPress, danger, last } = o; return (
@@ -121,6 +124,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
             <View style={styles.navCard}>
               {renderNavRow({ icon: 'person-circle', color: '#1D4ED8', bg: '#DBEAFE', label: 'بيانات الحساب', sub: 'المعرّف والصلاحيات والمجموعة', onPress: () => setPage('account') })}
               {renderNavRow({ icon: 'color-palette', color: '#6D28D9', bg: '#EDE9FE', label: 'تفضيلات العرض', sub: 'المجموعات، العداد، الأشرطة', onPress: () => setPage('display') })}
+              {!isAgent && onOpenManager ? renderNavRow({ icon: 'briefcase', color: '#B45309', bg: '#FEF3C7', label: 'إدارة النظام', sub: 'الأجهزة، الموظفين، الباقات والمزيد', onPress: () => setPage('manage') }) : null}
               {renderNavRow({ icon: 'help-buoy', color: '#0E7C45', bg: '#DCFCE7', label: 'الدعم والمساعدة', sub: 'تواصل معنا + عن التطبيق', onPress: () => setPage('support'), last: true })}
             </View>
 
@@ -183,6 +187,42 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack }) => {
             <View style={styles.pageCard}>
               {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: 'تسجيل الخروج', onPress: handleLogout, danger: true, last: true })}
             </View>
+          </>
+        )}
+
+        {page === 'manage' && onOpenManager && (
+          <>
+            <Text style={styles.pageSectionTitle}>فريق العمل</Text>
+            <View style={styles.pageCard}>
+              {renderNavRow({ icon: 'pulse', color: '#0F766E', bg: '#CCFBF1', label: 'مراقبة الفريق', sub: 'أداء مباشر + توزيع', onPress: () => onOpenManager('team') })}
+              {renderNavRow({ icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2', label: 'صالة الانتظار', sub: 'كل المستني + توزيع تلقائي', onPress: () => onOpenManager('waiting') })}
+              {renderNavRow({ icon: 'people', color: '#1D4ED8', bg: '#DBEAFE', label: 'الموظفون', sub: 'إضافة وتعديل وحذف', onPress: () => onOpenManager('agents') })}
+              {renderNavRow({ icon: 'notifications', color: '#B45309', bg: '#FEF3C7', label: 'إشعارات المدير', sub: 'تنبيهات استباقية', onPress: () => onOpenManager('alerts') })}
+              {renderNavRow({ icon: 'bar-chart', color: '#6D28D9', bg: '#EDE9FE', label: 'تقرير اليوم', sub: 'ملخص الأداء اليومي', onPress: () => onOpenManager('report') })}
+              {renderNavRow({ icon: 'star', color: '#B45309', bg: '#FEF3C7', label: 'تقييمات الموظفين', sub: 'ترتيب حسب النجوم', onPress: () => onOpenManager('ratings'), last: true })}
+            </View>
+
+            <Text style={styles.pageSectionTitle}>النظام</Text>
+            <View style={styles.pageCard}>
+              {renderNavRow({ icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5', label: 'أجهزة الواتساب', sub: 'حالة وإعادة اتصال', onPress: () => onOpenManager('devices') })}
+              {renderNavRow({ icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE', label: 'ربط رقم جديد', sub: 'QR أو كود تليفون', onPress: () => onOpenManager('link') })}
+              {renderNavRow({ icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE', label: 'الرد التلقائي', sub: 'البوت والقواعد', onPress: () => onOpenManager('autoreply') })}
+              {renderNavRow({ icon: 'book', color: '#9F1239', bg: '#FFE4E6', label: 'جهات الاتصال', sub: 'دليل العملاء', onPress: () => onOpenManager('contacts') })}
+              {renderNavRow({ icon: 'earth', color: '#374151', bg: '#E5E7EB', label: 'خريطة العملاء', sub: 'توزيع جغرافي', onPress: () => onOpenManager('origins') })}
+              {renderNavRow({ icon: 'key', color: '#4F46E5', bg: '#E0E7FF', label: 'مفاتيح API', sub: 'تكامل خارجي', onPress: () => onOpenManager('apikeys') })}
+              {renderNavRow({ icon: 'diamond', color: '#9333EA', bg: '#F3E8FF', label: 'الباقات والاشتراك', sub: 'الخطة والإضافات', onPress: () => onOpenManager('plans'), last: true })}
+            </View>
+
+            {isAdmin ? (
+              <>
+                <Text style={styles.pageSectionTitle}>المنصة</Text>
+                <View style={styles.pageCard}>
+                  {renderNavRow({ icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', label: 'كونسول المنصة', sub: 'العملاء والأجهزة', onPress: () => onOpenManager('admin') })}
+                  {renderNavRow({ icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', label: 'سجل التدقيق', sub: 'مين عمل إيه', onPress: () => onOpenManager('audit') })}
+                  {renderNavRow({ icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', label: 'سجل الدخول', sub: 'أمان الحسابات', onPress: () => onOpenManager('logins'), last: true })}
+                </View>
+              </>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -263,6 +303,7 @@ const styles = StyleSheet.create({
   navLabel: { fontSize: 14, fontWeight: '700', color: '#111B21' },
   navSub: { fontSize: 11, color: '#8696A0' },
   version: { textAlign: 'center', fontSize: 11.5, color: '#8696A0', marginTop: 4 },
+  pageSectionTitle: { fontSize: 12.5, fontWeight: '800', color: '#54656F', textAlign: 'right', marginHorizontal: 16, marginTop: 6, marginBottom: 8 },
   // Sub-page cards
   pageCard: {
     backgroundColor: '#FFFFFF',

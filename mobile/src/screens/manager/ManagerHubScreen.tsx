@@ -32,7 +32,7 @@ import { Conversation } from '../../types/crm';
 import { SupportModal } from '../../components/SupportModal';
 import { getDevices, getWaitingConversations, listAlerts } from '../../services/managerService';
 
-type ManagerRoute =
+export type ManagerRoute =
   | 'hub'
   | 'team'
   | 'waiting'
@@ -93,28 +93,34 @@ const ADMIN_TILES: Tile[] = [
   { route: 'logins', label: 'سجل الدخول', sub: 'أمان الحسابات', icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', adminOnly: true },
 ];
 
-const TileCard: React.FC<{ tile: Tile; badge?: number; onPress: () => void }> = ({ tile, badge, onPress }) => (
-  <TouchableOpacity style={styles.tile} activeOpacity={0.7} onPress={onPress}>
-    <View style={[styles.tileIcon, { backgroundColor: tile.bg }]}>
-      <Ionicons name={tile.icon} size={24} color={tile.color} />
+const renderRow = (tile: Tile, badge: number | undefined, last: boolean, onPress: () => void) => (
+  <TouchableOpacity
+    key={tile.route}
+    style={[styles.row, last && styles.rowLast]}
+    activeOpacity={0.7}
+    onPress={onPress}
+  >
+    <Ionicons name="chevron-back" size={18} color="#C2C9CE" />
+    <View style={styles.rowBody}>
+      <Text style={styles.rowLabel} numberOfLines={1}>{tile.label}</Text>
+      <Text style={styles.rowSub} numberOfLines={1}>{tile.sub}</Text>
+    </View>
+    <View style={[styles.rowIcon, { backgroundColor: tile.bg }]}>
+      <Ionicons name={tile.icon} size={20} color={tile.color} />
       {badge ? (
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{badge > 99 ? '99+' : badge}</Text>
         </View>
       ) : null}
     </View>
-    <Text style={styles.tileLabel} numberOfLines={1}>{tile.label}</Text>
-    <Text style={styles.tileSub} numberOfLines={1}>{tile.sub}</Text>
   </TouchableOpacity>
 );
 
-const TileSection: React.FC<{ title: string; tiles: Tile[]; badges?: Partial<Record<ManagerRoute, number>>; onPress: (r: ManagerRoute) => void }> = ({ title, tiles, badges, onPress }) => (
-  <View style={styles.section}>
+const renderSection = (title: string, tiles: Tile[], badges: Partial<Record<ManagerRoute, number>> | undefined, onPress: (r: ManagerRoute) => void) => (
+  <View key={title}>
     <Text style={styles.sectionTitle}>{title}</Text>
-    <View style={styles.grid}>
-      {tiles.map((t) => (
-        <TileCard key={t.route} tile={t} badge={badges?.[t.route]} onPress={() => onPress(t.route)} />
-      ))}
+    <View style={styles.card}>
+      {tiles.map((t, i) => renderRow(t, badges?.[t.route], i === tiles.length - 1, () => onPress(t.route)))}
     </View>
   </View>
 );
@@ -178,13 +184,13 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        <TileSection title="فريق العمل" tiles={TEAM_TILES} badges={{ waiting: badges.waiting, alerts: badges.alerts }} onPress={setRoute} />
-        <TileSection title="النظام" tiles={SYSTEM_TILES} badges={{ devices: badges.devices }} onPress={setRoute} />
-        {isAdmin ? <TileSection title="المنصة" tiles={ADMIN_TILES} onPress={setRoute} /> : null}
+        {renderSection('فريق العمل', TEAM_TILES, { waiting: badges.waiting, alerts: badges.alerts }, setRoute)}
+        {renderSection('النظام', SYSTEM_TILES, { devices: badges.devices }, setRoute)}
+        {isAdmin ? renderSection('المنصة', ADMIN_TILES, undefined, setRoute) : null}
 
         <TouchableOpacity style={styles.supportCard} activeOpacity={0.75} onPress={() => setSupportVisible(true)}>
           <View style={styles.supportIcon}>
-            <Ionicons name="headset" size={20} color="#25D366" />
+            <Ionicons name="headset" size={20} color="#0E7C45" />
           </View>
           <View style={styles.supportBody}>
             <Text style={styles.supportTitle}>دعم التطبيق</Text>
@@ -222,38 +228,41 @@ const styles = StyleSheet.create({
   headerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', textAlign: 'right' },
   headerSub: { color: 'rgba(255,255,255,0.72)', fontSize: 11.5, marginTop: 2 },
   headerIcon: { marginLeft: 2 },
-  body: { paddingHorizontal: 14, paddingTop: 14 },
-  section: { marginBottom: 20 },
+  body: { paddingHorizontal: 14, paddingTop: 10 },
   sectionTitle: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#54656F',
     textAlign: 'right',
-    marginBottom: 10,
+    marginHorizontal: 4,
+    marginTop: 8,
+    marginBottom: 8,
   },
-  grid: {
-    flexDirection: 'row-reverse',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  tile: {
-    width: '48%',
-    flexGrow: 1,
+  card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 14,
-    alignItems: 'flex-end',
-    gap: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    borderWidth: 1,
+    borderColor: '#E6EAEE',
+    overflow: 'hidden',
+    marginBottom: 6,
   },
-  tileIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 12,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#F0F2F5',
+  },
+  rowLast: { borderBottomWidth: 0 },
+  rowBody: { flex: 1, alignItems: 'flex-end', gap: 2 },
+  rowLabel: { fontSize: 14, fontWeight: '700', color: '#111B21' },
+  rowSub: { fontSize: 11, color: '#8696A0' },
+  rowIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -272,8 +281,6 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
-  tileLabel: { fontSize: 14.5, fontWeight: '800', color: '#111B21', textAlign: 'right' },
-  tileSub: { fontSize: 11, color: '#8696A0', textAlign: 'right' },
   supportCard: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -283,11 +290,12 @@ const styles = StyleSheet.create({
     gap: 12,
     borderWidth: 1,
     borderColor: '#BBF7D0',
+    marginTop: 6,
   },
   supportIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 38,
+    height: 38,
+    borderRadius: 10,
     backgroundColor: '#DCFCE7',
     alignItems: 'center',
     justifyContent: 'center',

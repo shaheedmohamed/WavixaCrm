@@ -25,7 +25,7 @@ import { StarredMessagesScreen } from '../screens/StarredMessagesScreen';
 import { ScheduledMessagesScreen } from '../screens/ScheduledMessagesScreen';
 import { MediaLibraryScreen } from '../screens/MediaLibraryScreen';
 import { WaRegisterScreen } from '../screens/WaRegisterScreen';
-import { ManagerHubScreen } from '../screens/manager/ManagerHubScreen';
+import { ManagerHubScreen, type ManagerRoute } from '../screens/manager/ManagerHubScreen';
 import { StatusesScreen } from '../screens/StatusesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { StatsScreen } from '../screens/StatsScreen';
@@ -54,7 +54,7 @@ export default function IndexPage() {
   const [overlayMounted, setOverlayMounted] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [focusMessageId, setFocusMessageId] = useState<number | string | null>(null);
-  const [managerInitialRoute, setManagerInitialRoute] = useState<'waiting' | null>(null);
+  const [managerInitialRoute, setManagerInitialRoute] = useState<ManagerRoute | null>(null);
 
   const [slideAnim] = useState(() => new Animated.Value(0));
   const screenWidth = Dimensions.get('window').width;
@@ -281,7 +281,13 @@ export default function IndexPage() {
                 onOpenConversation={(conv) => handleOpenConversation(conv)}
               />
             ) : overlayView === 'profile' ? (
-              <ProfileScreen onBack={closeOverlay} />
+              <ProfileScreen
+                onBack={closeOverlay}
+                onOpenManager={(r) => {
+                  setManagerInitialRoute(r);
+                  setOverlayView('manager');
+                }}
+              />
             ) : overlayView === 'stats' ? (
               <StatsScreen onBack={closeOverlay} />
             ) : overlayView === 'statuses' ? (
