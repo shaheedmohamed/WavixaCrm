@@ -1,0 +1,213 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import { Colors } from '../../constants/theme';
+import { ManagerHeader } from './managerUi';
+import { getDeviceStatus, initDevice, LinkedDeviceInit } from '../../services/managerService';
+
+type Phase = 'form' | 'linking' | 'connected';
+
+export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const [phase, setPhase] = useState<Phase>('form');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [device, setDevice] = useState<LinkedDeviceInit | null>(null);
+  const [status, setStatus] = useState('pending');
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (timer.current) { clearInterval(timer.current); timer.current = null; }
+  }, []);
+
+  useEffect(() => stopPolling, [stopPolling]);
+
+  const start = async (usePhone: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await initDevice({
+        device_name: name.trim() || undefined,
+        phone_number: usePhone && phone.trim() ? phone.trim() : undefined,
+      });
+      if (!res.device) {
+        Alert.alert('تعذر إنشاء الجهاز', res.message || 'حاول مرة أخرى');
+        return;
+      }
+      setDevice(res.device);
+      setStatus(res.device.status || 'pending');
+      setPhase('linking');
+      timer.current = setInterval(async () => {
+        try {
+          const s = await getDeviceStatus(res.device!.id);
+          setStatus(s.status);
+          if (s.qr || s.pairingCode) {
+            setDevice((prev) => prev ? { ...prev, qr: s.qr ?? prev.qr, pairingCode: s.pairingCode ?? prev.pairingCode } : prev);
+          }
+          if (s.status === 'connected') {
+            stopPolling();
+            setPhase('connected');
+          }
+        } catch { /* keep polling */ }
+      }, 3000);
+    } catch (e) {
+      Alert.alert('خطأ', e instanceof Error ? e.message : 'تعذر الاتصال بالسيرفر');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const qrUri = device?.qr
+    ? (device.qr.startsWith('data:') ? device.qr : `data:image/png;base64,${device.qr}`)
+    : null;
+
+  return (
+    <View style={s.safeArea}>
+      <ManagerHeader title="ربط رقم واتساب" sub={phase === 'linking' ? 'امسح الكود من تليفونك' : 'إضافة جهاز جديد'} icon="qr-code" onBack={() => { stopPolling(); onBack(); }} />
+      <ScrollView contentContainerStyle={s.wrap}>
+
+        {phase === 'form' && (
+          <View style={s.card}>
+            <Text style={s.label}>اسم الجهاز (اختياري)</Text>
+            <TextInput
+              style={s.input}
+              value={name}
+              onChangeText={setName}
+              placeholder="مثال: جهاز المبيعات"
+              placeholderTextColor="#9AA5AB"
+              textAlign="right"
+            />
+            <Text style={[s.label, { marginTop: 14 }]}>رقم التليفون (لكود الربط — اختياري)</Text>
+            <TextInput
+              style={s.input}
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="201xxxxxxxxx"
+              placeholderTextColor="#9AA5AB"
+              keyboardType="phone-pad"
+              textAlign="right"
+            />
+            <TouchableOpacity style={[s.primaryBtn, busy && { opacity: 0.6 }]} onPress={() => start(false)} disabled={busy}>
+              {busy ? <ActivityIndicator color="#FFF" /> : <Text style={s.primaryBtnText}>إنشاء QR للربط</Text>}
+            </TouchableOpacity>
+            {phone.trim().length >= 8 ? (
+              <TouchableOpacity style={s.altBtn} onPress={() => start(true)} disabled={busy}>
+                <Text style={s.altBtnText}>الربط بكود تليفون بدلًا من QR</Text>
+              </TouchableOpacity>
+            ) : null}
+            <Text style={s.hint}>هيتم إنشاء جهاز جديد وعرض كود الربط — امسحه من واتساب {`<`} الأجهزة المرتبطة</Text>
+          </View>
+        )}
+
+        {phase === 'linking' && device && (
+          <View style={s.card}>
+            <View style={s.statusRow}>
+              <Text style={s.statusText}>{status === 'pending' ? 'في انتظار المسح...' : status}</Text>
+              <ActivityIndicator size="small" color={Colors.primary} />
+            </View>
+            {device.pairingCode ? (
+              <View style={s.codeBox}>
+                <Text style={s.codeLabel}>كود الربط — أدخله في واتساب</Text>
+                <Text style={s.codeValue}>{device.pairingCode}</Text>
+                <TouchableOpacity
+                  style={s.copyBtn}
+                  onPress={() => { void Clipboard.setStringAsync(device.pairingCode!); Alert.alert('تم النسخ'); }}
+                >
+                  <Ionicons name="copy-outline" size={16} color={Colors.primary} />
+                  <Text style={s.copyText}>نسخ الكود</Text>
+                </TouchableOpacity>
+              </View>
+            ) : qrUri ? (
+              <View style={s.qrBox}>
+                <Image source={{ uri: qrUri }} style={s.qr} resizeMode="contain" />
+                <Text style={s.qrHint}>واتساب ← الأجهزة المرتبطة ← ربط جهاز ← امسح الكود</Text>
+              </View>
+            ) : (
+              <View style={s.qrBox}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+                <Text style={s.qrHint}>جاري تجهيز كود الربط...</Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={s.altBtn}
+              onPress={() => { stopPolling(); setPhase('form'); setDevice(null); }}
+            >
+              <Text style={s.altBtnText}>إلغاء والرجوع</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {phase === 'connected' && device && (
+          <View style={[s.card, { alignItems: 'center' }]}>
+            <View style={s.doneIcon}>
+              <Ionicons name="checkmark" size={40} color="#FFF" />
+            </View>
+            <Text style={s.doneTitle}>تم الربط بنجاح</Text>
+            <Text style={s.doneSub}>{device.device_name} — الجهاز متصل وبيجهّز المحادثات</Text>
+            <TouchableOpacity style={s.primaryBtn} onPress={() => { stopPolling(); onBack(); }}>
+              <Text style={s.primaryBtnText}>العودة للأجهزة</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+};
+
+const s = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E6EAEE',
+  },
+  primaryBtn: {
+    marginTop: 14,
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  primaryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
+  wrap: { padding: 14, gap: 12 },
+  label: { fontSize: 12.5, fontWeight: '700', color: '#54656F', textAlign: 'right', marginBottom: 6 },
+  input: {
+    backgroundColor: '#F4F6F7',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8EA',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111B21',
+  },
+  hint: { fontSize: 11.5, color: '#8696A0', textAlign: 'center', marginTop: 12, lineHeight: 17 },
+  altBtn: { marginTop: 10, paddingVertical: 11, alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: '#E2E8EA' },
+  altBtnText: { fontSize: 13, fontWeight: '700', color: '#54656F' },
+  statusRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
+  statusText: { fontSize: 13, fontWeight: '700', color: '#54656F' },
+  qrBox: { alignItems: 'center', paddingVertical: 10, gap: 12 },
+  qr: { width: 240, height: 240, borderRadius: 12, backgroundColor: '#FFF' },
+  qrHint: { fontSize: 12, color: '#8696A0', textAlign: 'center', lineHeight: 18 },
+  codeBox: { alignItems: 'center', paddingVertical: 16, gap: 10 },
+  codeLabel: { fontSize: 12.5, color: '#667781', fontWeight: '600' },
+  codeValue: { fontSize: 30, fontWeight: '800', color: '#111B21', letterSpacing: 2 },
+  copyBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 16, borderRadius: 18, backgroundColor: '#E8F5F0' },
+  copyText: { fontSize: 12.5, fontWeight: '700', color: Colors.primary },
+  doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#25D366', alignItems: 'center', justifyContent: 'center', marginVertical: 10 },
+  doneTitle: { fontSize: 17, fontWeight: '800', color: '#111B21' },
+  doneSub: { fontSize: 12.5, color: '#667781', marginTop: 6, marginBottom: 16, textAlign: 'center' },
+});

@@ -20,6 +20,7 @@ import {
   updateDevice,
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, formatDayTime } from './managerUi';
+import { DeviceLinkScreen } from './DeviceLinkScreen';
 import { Colors } from '../../constants/theme';
 
 interface DevicesScreenProps {
@@ -39,6 +40,7 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameText, setRenameText] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [linking, setLinking] = useState(false);
 
   const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
     if (mode === 'refresh') setRefreshing(true);
@@ -146,6 +148,8 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
     );
   }, [busyId, renamingId, renameText, act, doDelete, saveRename]);
 
+  if (linking) return <DeviceLinkScreen onBack={() => { setLinking(false); void load('refresh'); }} />;
+
   return (
     <View style={styles.safeArea}>
       <ManagerHeader
@@ -154,11 +158,16 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
         onBack={onBack}
         icon="phone-portrait"
         iconColor="#6EE7B7"
+        right={
+          <TouchableOpacity onPress={() => setLinking(true)} hitSlop={8} style={styles.addBtn}>
+            <Ionicons name="add" size={26} color="#FFF" />
+          </TouchableOpacity>
+        }
       />
       {loading ? (
         <LoadingCenter label="جاري تحميل الأجهزة..." />
       ) : devices.length === 0 ? (
-        <EmptyState icon="phone-portrait-outline" title="مفيش أجهزة" sub="اربط جهاز واتساب من شاشة الإعدادات الأول" />
+        <EmptyState icon="phone-portrait-outline" title="مفيش أجهزة" sub="اضغط + لربط أول جهاز واتساب" />
       ) : (
         <FlatList
           data={devices}
@@ -176,6 +185,7 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   listContent: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 24 },
+  addBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,

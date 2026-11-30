@@ -24,6 +24,10 @@ import { AuditLogScreen } from './AuditLogScreen';
 import { LoginHistoryScreen } from './LoginHistoryScreen';
 import { OriginsScreen } from './OriginsScreen';
 import { ContactsScreen } from './ContactsScreen';
+import { DeviceLinkScreen } from './DeviceLinkScreen';
+import { ApiKeysScreen } from './ApiKeysScreen';
+import { PlansScreen } from './PlansScreen';
+import { RatingsScreen } from './RatingsScreen';
 import { Conversation } from '../../types/crm';
 import { SupportModal } from '../../components/SupportModal';
 import { getDevices, getWaitingConversations, listAlerts } from '../../services/managerService';
@@ -41,7 +45,11 @@ type ManagerRoute =
   | 'audit'
   | 'logins'
   | 'origins'
-  | 'contacts';
+  | 'contacts'
+  | 'link'
+  | 'apikeys'
+  | 'plans'
+  | 'ratings';
 
 interface ManagerHubScreenProps {
   onBack: () => void;
@@ -66,6 +74,7 @@ const TEAM_TILES: Tile[] = [
   { route: 'agents', label: 'الموظفون', sub: 'إضافة وتعديل وحذف', icon: 'people', color: '#1D4ED8', bg: '#DBEAFE' },
   { route: 'alerts', label: 'إشعارات المدير', sub: 'تنبيهات استباقية', icon: 'notifications', color: '#B45309', bg: '#FEF3C7' },
   { route: 'report', label: 'تقرير اليوم', sub: 'ملخص الأداء اليومي', icon: 'bar-chart', color: '#6D28D9', bg: '#EDE9FE' },
+  { route: 'ratings', label: 'تقييمات الموظفين', sub: 'ترتيب حسب النجوم', icon: 'star', color: '#B45309', bg: '#FEF3C7' },
 ];
 
 const SYSTEM_TILES: Tile[] = [
@@ -73,6 +82,9 @@ const SYSTEM_TILES: Tile[] = [
   { route: 'autoreply', label: 'الرد التلقائي', sub: 'البوت والقواعد', icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE' },
   { route: 'contacts', label: 'جهات الاتصال', sub: 'دليل العملاء', icon: 'book', color: '#9F1239', bg: '#FFE4E6' },
   { route: 'origins', label: 'خريطة العملاء', sub: 'توزيع جغرافي', icon: 'earth', color: '#374151', bg: '#E5E7EB' },
+  { route: 'link', label: 'ربط رقم جديد', sub: 'QR أو كود تليفون', icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE' },
+  { route: 'apikeys', label: 'مفاتيح API', sub: 'تكامل خارجي', icon: 'key', color: '#4F46E5', bg: '#E0E7FF' },
+  { route: 'plans', label: 'الباقات والاشتراك', sub: 'الخطة والإضافات', icon: 'diamond', color: '#9333EA', bg: '#F3E8FF' },
 ];
 
 const ADMIN_TILES: Tile[] = [
@@ -144,6 +156,10 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
   if (route === 'logins') return <LoginHistoryScreen onBack={backToHub} />;
   if (route === 'origins') return <OriginsScreen onBack={backToHub} />;
   if (route === 'contacts') return <ContactsScreen onBack={backToHub} />;
+  if (route === 'link') return <DeviceLinkScreen onBack={backToHub} />;
+  if (route === 'apikeys') return <ApiKeysScreen onBack={backToHub} />;
+  if (route === 'plans') return <PlansScreen onBack={backToHub} />;
+  if (route === 'ratings') return <RatingsScreen onBack={backToHub} />;
 
   return (
     <View style={styles.safeArea}>

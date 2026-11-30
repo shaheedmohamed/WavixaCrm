@@ -1,0 +1,100 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors } from '../../constants/theme';
+import { EmptyState, formatSeconds, LoadingCenter, ManagerHeader, Pill, StatChip } from './managerUi';
+import { AgentPerformance, AgentPerfMember, getAgentPerformance } from '../../services/managerService';
+
+type Period = 'today' | '7d' | '30d' | 'all';
+const PERIODS: { key: Period; label: string }[] = [
+  { key: 'today', label: 'اليوم' },
+  { key: '7d', label: '٧ أيام' },
+  { key: '30d', label: '٣٠ يوم' },
+  { key: 'all', label: 'الكل' },
+];
+
+const Stars: React.FC<{ value: number | null }> = ({ value }) => {
+  const v = value ?? 0;
+  return (
+    <View style={{ flexDirection: 'row', gap: 2 }}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Ionicons key={i} name={v >= i - 0.25 ? 'star' : v >= i - 0.75 ? 'star-half' : 'star-outline'} size={16} color="#F59E0B" />
+      ))}
+    </View>
+  );
+};
+
+const MemberCard: React.FC<{ m: AgentPerfMember; rank: number }> = ({ m, rank }) => (
+  <View style={st.card}>
+    <View style={st.cardHead}>
+      <View style={st.rankBadge}>
+        <Text style={st.rankText}>{rank}</Text>
+      </View>
+      <View style={{ flex: 1, alignItems: 'flex-end' }}>
+        <Text style={st.name} numberOfLines={1}>{m.name}</Text>
+        <Stars value={m.avg_rating} />
+      </View>
+      <Text style={st.score}>{m.avg_rating != null ? m.avg_rating.toFixed(1) : '—'}</Text>
+    </View>
+    <View style={st.chipsRow}>
+      <StatChip label="رسائل" value={m.messages_sent} />
+      <StatChip label="مفتوحة" value={m.conversations_open} />
+      <StatChip label="مستنية" value={m.awaiting_reply} color={m.awaiting_reply > 0 ? '#B91C1C' : '#111B21'} />
+      <StatChip label="متوسط الرد" value={formatSeconds(m.avg_response_seconds)} />
+    </View>
+  </View>
+);
+
+export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const [period, setPeriod] = useState<Period>('7d');
+  const [perf, setPerf] = useState<AgentPerformance | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async (p: Period, initial = false) => {
+    if (initial) setLoading(true);
+    try { setPerf(await getAgentPerformance(p)); } catch { /* keep old */ }
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(() => load(period, true));
+  }, [period, load]);
+
+  const members = [...(perf?.members ?? [])].sort((a, b) => (b.avg_rating ?? -1) - (a.avg_rating ?? -1));
+
+  return (
+    <View style={st.safeArea}>
+      <ManagerHeader title="تقييمات الموظفين" sub="ترتيب حسب متوسط التقييم" icon="star" onBack={onBack} />
+      <View style={st.periodRow}>
+        {PERIODS.map((p) => (
+          <Pill key={p.key} label={p.label} active={period === p.key} onPress={() => setPeriod(p.key)} />
+        ))}
+      </View>
+      {loading ? <LoadingCenter /> : (
+        <FlatList
+          data={members}
+          keyExtractor={(m) => String(m.id)}
+          renderItem={({ item, index }) => <MemberCard m={item} rank={index + 1} />}
+          contentContainerStyle={st.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(period); }} colors={[Colors.primary]} />}
+          ListEmptyComponent={<EmptyState icon="star-outline" title="لا توجد بيانات" sub="لسه مفيش تقييمات في الفترة دي" />}
+        />
+      )}
+    </View>
+  );
+};
+
+const st = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
+  periodRow: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  listContent: { paddingHorizontal: 14, gap: 10, paddingBottom: 24 },
+  card: { backgroundColor: '#FFF', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#E6EAEE' },
+  cardHead: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, marginBottom: 10 },
+  rankBadge: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
+  rankText: { fontSize: 13, fontWeight: '800', color: '#B45309' },
+  name: { fontSize: 14.5, fontWeight: '800', color: '#111B21', marginBottom: 3 },
+  score: { fontSize: 18, fontWeight: '800', color: '#F59E0B', minWidth: 34, textAlign: 'center' },
+  chipsRow: { flexDirection: 'row', gap: 6 },
+});
