@@ -499,3 +499,165 @@ export async function deleteContact(id: number) {
   const res = await apiClient.delete(`/crm/contacts/${id}`);
   return data<{ success: boolean; message?: string }>(res);
 }
+
+// ---- Device linking (ربط الأرقام) ---------------------------------------------
+
+export interface LinkedDeviceInit {
+  id: number;
+  session_token: string;
+  device_name: string;
+  status: string;
+  qr: string | null;
+  pairingCode: string | null;
+  mode: 'qr' | 'pairing' | string;
+}
+
+export async function initDevice(payload: { device_name?: string; phone_number?: string }): Promise<{ device: LinkedDeviceInit | null; message?: string }> {
+  const res = await apiClient.post<{ success: boolean; device?: LinkedDeviceInit; message?: string }>('/crm/devices/init', payload);
+  const d = data(res);
+  return { device: d.device ?? null, message: d.message };
+}
+
+export async function getDeviceStatus(id: number): Promise<{ status: string; qr?: string | null; pairingCode?: string | null; phone?: string | null }> {
+  const res = await apiClient.get<{ status?: string; qr?: string | null; pairingCode?: string | null; phone?: string | null; device?: { status?: string; qr?: string | null; pairingCode?: string | null; phone_number?: string } }>(`/crm/devices/${id}/status`);
+  const d = data(res);
+  return {
+    status: d.device?.status ?? d.status ?? 'pending',
+    qr: d.device?.qr ?? d.qr ?? null,
+    pairingCode: d.device?.pairingCode ?? d.pairingCode ?? null,
+    phone: d.device?.phone_number ?? d.phone ?? null,
+  };
+}
+
+// ---- API keys ------------------------------------------------------------------
+
+export interface CrmApiKey {
+  id: number;
+  name: string;
+  prefix: string;
+  is_active: boolean;
+  whatsapp_session_id: number | null;
+  permissions: string[] | null;
+  logs_count?: number;
+  last_used_at?: string | null;
+  created_at?: string;
+  whatsapp_session?: { id: number; device_name?: string; phone_number?: string } | null;
+}
+
+export const API_KEY_PERMS = [
+  { key: 'send_messages', label: 'إرسال رسائل' },
+  { key: 'read_message_status', label: 'حالة الرسائل' },
+  { key: 'read_sessions', label: 'قراءة الأجهزة' },
+  { key: 'read_balance', label: 'قراءة الرصيد' },
+  { key: 'use_webhooks', label: 'ويبهوكات' },
+] as const;
+
+export async function getApiKeys(): Promise<CrmApiKey[]> {
+  const res = await apiClient.get<{ data?: { data?: CrmApiKey[] } }>('/api-keys');
+  const d = data(res);
+  return d.data?.data ?? [];
+}
+
+export async function createApiKey(payload: { name: string; whatsapp_session_id?: number | null; permissions?: string[] }): Promise<{ key?: string; api_key?: CrmApiKey; message?: string }> {
+  const res = await apiClient.post<{ success: boolean; key?: string; api_key?: CrmApiKey; data?: { key?: string; api_key?: CrmApiKey }; message?: string }>('/api-keys', payload);
+  const d = data(res);
+  const inner = d.data ?? d;
+  return { key: inner.key, api_key: inner.api_key, message: d.message };
+}
+
+export async function updateApiKey(id: number, payload: { name?: string; is_active?: boolean; permissions?: string[]; whatsapp_session_id?: number | null }) {
+  const res = await apiClient.put(`/api-keys/${id}`, payload);
+  return data<{ success: boolean; message?: string }>(res);
+}
+
+export async function regenerateApiKey(id: number): Promise<{ key?: string; message?: string }> {
+  const res = await apiClient.post<{ success: boolean; key?: string; data?: { key?: string }; message?: string }>(`/api-keys/${id}/regenerate`);
+  const d = data(res);
+  return { key: d.key ?? d.data?.key, message: d.message };
+}
+
+export async function testApiKey(id: number) {
+  const res = await apiClient.post(`/api-keys/${id}/test`);
+  return data<{ success: boolean; message?: string }>(res);
+}
+
+export async function deleteApiKey(id: number) {
+  const res = await apiClient.delete(`/api-keys/${id}`);
+  return data<{ success: boolean; message?: string }>(res);
+}
+
+// ---- Plans & subscription (الباقات والاشتراك) -----------------------------------
+
+export interface CrmPlan {
+  id: number;
+  name: string;
+  name_ar?: string;
+  description?: string;
+  description_ar?: string;
+  price: number | string;
+  currency?: string;
+  billing_period?: string;
+  max_devices?: number;
+  max_agents?: number;
+  features?: string[] | Record<string, unknown> | null;
+  is_active?: boolean;
+  sort_order?: number;
+}
+
+export interface CrmAddon {
+  key?: string;
+  name?: string;
+  name_ar?: string;
+  price?: number | string;
+  description?: string;
+  description_ar?: string;
+  [k: string]: unknown;
+}
+
+export interface CrmLimits {
+  plan_name?: string;
+  max_devices?: number;
+  max_agents?: number;
+  devices_used?: number;
+  agents_used?: number;
+  [k: string]: unknown;
+}
+
+export interface PlansData {
+  plans: CrmPlan[];
+  monthly: CrmPlan[];
+  yearly: CrmPlan[];
+  addons: CrmAddon[] | Record<string, CrmAddon>;
+  current: CrmLimits | null;
+  whatsappUrl: string | null;
+}
+
+export async function getPlans(): Promise<PlansData> {
+  const res = await apiClient.get<{
+    plans?: CrmPlan[];
+    monthly_plans?: CrmPlan[];
+    yearly_plans?: CrmPlan[];
+    addons?: CrmAddon[] | Record<string, CrmAddon>;
+    current_user_subscription?: CrmLimits | null;
+    sales_contact?: { whatsapp_url?: string };
+  }>('/crm/plans');
+  const d = data(res);
+  return {
+    plans: d.plans ?? [],
+    monthly: d.monthly_plans ?? [],
+    yearly: d.yearly_plans ?? [],
+    addons: d.addons ?? [],
+    current: d.current_user_subscription ?? null,
+    whatsappUrl: d.sales_contact?.whatsapp_url ?? null,
+  };
+}
+
+export async function subscribePlan(payload: { plan_id: number; billing_period?: string }) {
+  const res = await apiClient.post('/crm/plans/subscribe', payload);
+  return data<{ success: boolean; message?: string }>(res);
+}
+
+export async function purchaseAddon(payload: { addon: string }) {
+  const res = await apiClient.post('/crm/plans/addons/purchase', payload);
+  return data<{ success: boolean; message?: string }>(res);
+}
