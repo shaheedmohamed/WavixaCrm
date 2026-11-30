@@ -1,5 +1,27 @@
 # WavixaCRM — Project Notes
 
+## Conversation search is global + digitless-JID guard (2026-11-30)
+
+- `GET /api/crm/conversations?search=…` ignores the active tab's scope for
+  BOTH roles: agents get 1:1 + group + resolved matches (still minus
+  archived and colleague-held via `applyAgentVisibility`); owners get every
+  matching thread — `session_id`, `unread_only` and `archived` stay honored.
+  The web `inScope()` in `CrmChat.vue` mirrors this: while `searchQuery` is
+  non-empty it local-matches the query instead of applying tab rules, so
+  realtime pushes can't evict or inject rows mid-search.
+- Agent "جروبات" tab lists EVERY open group — the old client-side
+  `unread_count > 0` gate contradicted the backend's collaborative-groups
+  contract and hid any group an agent had just forwarded into (forwards set
+  unread to 0). Web `doForward` also jumps to the groups tab when all
+  targets are groups the current tab would hide, plus shows a toast on
+  success (there was no confirmation at all before).
+- `startConversation` rejects `phone` with <8 digits — the new-chat field
+  doubles as a name search, and a bare name used to mint a conversation
+  with `contact_jid='@s.whatsapp.net'` whose sends got engine-acked yet
+  reached nobody (conv 8150 "dr marina" is the live example — dead row,
+  safe to delete). `sendMessage`/`forwardToConversation` likewise refuse
+  dest JIDs without a digits user part (`^\d+@`) with a 422/'عنوان غير صالح'.
+
 ## Global media library (2026-11-28) — mobile app
 
 WhatsApp's "Media, links and docs" sheet, but across ALL conversations.

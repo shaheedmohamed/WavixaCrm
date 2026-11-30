@@ -1575,15 +1575,10 @@ class CrmController extends Controller
             if ($request->boolean('archived')) {
                 $query->whereRaw('1 = 0');
             } elseif ($request->filled('search')) {
+                // Global search — spans open AND resolved threads, 1:1 and
+                // groups alike (groups are collaborative anyway): the active
+                // tab's scope must not hide a matching chat.
                 $query->whereNull('archived_at');
-                if ($scope === 'groups' || $request->boolean('groups_only')) {
-                    $query->where('contact_jid', 'like', '%@g.us');
-                } elseif (!$request->boolean('include_groups')) {
-                    $query->where(function ($q) {
-                        $q->whereNull('contact_jid')
-                          ->orWhere('contact_jid', 'not like', '%@g.us');
-                    });
-                }
             } elseif ($scope === 'resolved') {
                 // Chats this agent closed stay on their board until a fresh
                 // customer message throws them back into the shared pool.
@@ -1636,46 +1631,60 @@ class CrmController extends Controller
             }
         } else {
             // Owners and admins keep full visibility across all conversations and tabs.
-            match ($scope) {
-                'chats' => $query->when(
-                    !$request->boolean('include_groups'),
-                    fn ($q) => $q->where(function ($w) {
-                        $w->whereNull('contact_jid')
-                          ->orWhere('contact_jid', 'not like', '%@g.us');
-                    })
-                )->whereNull('resolved_at'),
-                'groups' => $query->where('contact_jid', 'like', '%@g.us'),
-                'unassigned', 'available' => $query->whereNull('assigned_agent_id')->whereNull('resolved_at'),
-                'mine' => $query->where('assigned_agent_id', $user->id)->whereNull('resolved_at'),
-                'unread' => $query->where('unread_count', '>', 0),
-                'resolved' => $query->whereNotNull('resolved_at'),
-                // SLA view: chats whose last word is the customer's, oldest
-                // wait first — the ones burning the longest answer first.
-                // Capped at 24h: anything older is stale history, not work.
-                'waiting' => $query->whereNull('resolved_at')
-                    ->where('last_message_direction', 'incoming')
-                    ->whereNotNull('last_message_at')
-                    ->where('last_message_at', '>=', now()->subHours(24)),
-                'snoozed' => $query->where('snoozed_until', '>', now()),
-                default => null,
-            };
+            if ($request->filled('search')) {
+                // Global search — the active tab's scope (chats/groups/
+                // resolved/lists…) must not hide a matching thread; only the
+                // explicit device/unread filters and the archive drawer apply.
+                if ($request->filled('session_id')) {
+                    $query->where('session_id', $request->session_id);
+                }
+                if ($request->boolean('unread_only')) {
+                    $query->where('unread_count', '>', 0);
+                }
+                $query->when($request->boolean('archived'), fn ($q) => $q->whereNotNull('archived_at'),
+                     fn ($q) => $q->whereNull('archived_at'));
+            } else {
+                match ($scope) {
+                    'chats' => $query->when(
+                        !$request->boolean('include_groups'),
+                        fn ($q) => $q->where(function ($w) {
+                            $w->whereNull('contact_jid')
+                              ->orWhere('contact_jid', 'not like', '%@g.us');
+                        })
+                    )->whereNull('resolved_at'),
+                    'groups' => $query->where('contact_jid', 'like', '%@g.us'),
+                    'unassigned', 'available' => $query->whereNull('assigned_agent_id')->whereNull('resolved_at'),
+                    'mine' => $query->where('assigned_agent_id', $user->id)->whereNull('resolved_at'),
+                    'unread' => $query->where('unread_count', '>', 0),
+                    'resolved' => $query->whereNotNull('resolved_at'),
+                    // SLA view: chats whose last word is the customer's, oldest
+                    // wait first — the ones burning the longest answer first.
+                    // Capped at 24h: anything older is stale history, not work.
+                    'waiting' => $query->whereNull('resolved_at')
+                        ->where('last_message_direction', 'incoming')
+                        ->whereNotNull('last_message_at')
+                        ->where('last_message_at', '>=', now()->subHours(24)),
+                    'snoozed' => $query->where('snoozed_until', '>', now()),
+                    default => null,
+                };
 
-            if ($request->filled('session_id')) {
-                $query->where('session_id', $request->session_id);
+                if ($request->filled('session_id')) {
+                    $query->where('session_id', $request->session_id);
+                }
+
+                if ($request->boolean('unread_only')) {
+                    $query->where('unread_count', '>', 0);
+                }
+
+                if ($request->boolean('groups_only')) {
+                    $query->where('contact_jid', 'like', '%@g.us');
+                }
+
+                // Archived chats live in their own drawer — hidden from every normal
+                // tab, listed alone under ?archived=1.
+                $query->when($request->boolean('archived'), fn ($q) => $q->whereNotNull('archived_at'),
+                     fn ($q) => $q->whereNull('archived_at'));
             }
-
-            if ($request->boolean('unread_only')) {
-                $query->where('unread_count', '>', 0);
-            }
-
-            if ($request->boolean('groups_only')) {
-                $query->where('contact_jid', 'like', '%@g.us');
-            }
-
-            // Archived chats live in their own drawer — hidden from every normal
-            // tab, listed alone under ?archived=1.
-            $query->when($request->boolean('archived'), fn ($q) => $q->whereNotNull('archived_at'),
-                 fn ($q) => $q->whereNull('archived_at'));
         }
 
         // Actively snoozed chats leave every normal tab until their timer
@@ -2380,6 +2389,15 @@ class CrmController extends Controller
         }
 
         $cleanPhone = preg_replace('/\D/', '', $request->phone);
+        // The picker doubles as a name search — typing "dr marina" into the
+        // phone box must not mint a conversation with an empty @s.whatsapp.net
+        // JID: messages sent to it get acked by the engine yet reach nobody.
+        if (strlen($cleanPhone) < 8) {
+            return response()->json([
+                'success' => false,
+                'message' => 'اكتب رقم واتساب صحيح بالصيغة الدولية أو اختر جهة من القائمة',
+            ], 422);
+        }
         $owner = $this->resolveOwner();
 
         // One chat per number, whatever shape it was typed/stored in. The same
@@ -2725,14 +2743,21 @@ class CrmController extends Controller
 
     public function sendMessage(Request $request)
     {
-        $request->validate([
+        try {
+            $request->validate([
             'conversation_id' => 'required|integer',
             'message' => 'required|string',
             'session_id' => 'nullable|integer',
-            'reply_to_id' => 'nullable|string',
+            // no |string — older app builds send the numeric row id here;
+            // findQuotedMessage() already resolves both id and message_id.
+            'reply_to_id' => 'nullable',
             'mentions' => 'nullable|array|max:50',
             'mentions.*' => 'string|max:64',
-        ]);
+            ]);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            Log::warning('sendMessage 422', ['errors' => $e->errors(), 'input' => $request->except(['file','media','content'])]);
+            throw $e;
+        }
 
         $allowedSessionIds = $this->getAllowedSessionIds();
         $conversation = WhatsAppConversation::whereIn('session_id', $allowedSessionIds)
@@ -2772,6 +2797,13 @@ class CrmController extends Controller
         $token = $session->session_token ?: (string) $session->id;
         // Prefer the raw chat JID — @lid contacts cannot be addressed by digits.
         $dest = $this->resolveDestJid($conversation);
+        // A JID with an empty user part ("@s.whatsapp.net") would get acked by
+        // the engine yet reach nobody — refuse instead of a phantom 'sent'.
+        // Group jids (NNNN-NNNN@g.us) have hyphens in the user part, so test
+        // for ANY non-empty user@ form, not digits only.
+        if (!preg_match('/^[^@]+@[^@]+$/', (string) $dest)) {
+            return response()->json(['success' => false, 'message' => 'عنوان المحادثة غير صالح — لا يمكن الإرسال'], 422);
+        }
         $text = trim($request->message);
         $mentions = $this->sanitizeMentionJids($request->input('mentions'));
 
@@ -2786,7 +2818,8 @@ class CrmController extends Controller
                 $payload['mentions'] = $mentions;
             }
 
-            $quoted = $this->findQuotedMessage($conversation, $request->reply_to_id);
+            $replyToId = is_scalar($request->reply_to_id) ? (string) $request->reply_to_id : null;
+            $quoted = $this->findQuotedMessage($conversation, $replyToId);
             if ($quoted && $quoted->message_id) {
                 $payload['replyTo'] = $this->buildReplyTo($quoted, $session, $conversation);
             }
@@ -2816,7 +2849,7 @@ class CrmController extends Controller
                 if ($msgRecord) {
                     $msgRecord->update(array_filter([
                         'conversation_id' => $msgRecord->conversation_id ?: $conversation->id,
-                        'reply_to_id' => $request->reply_to_id,
+                        'reply_to_id' => $replyToId,
                         'mentioned_jids' => $mentions ?: null,
                     ]));
                 } else {
@@ -2832,7 +2865,7 @@ class CrmController extends Controller
                         'message_id' => $messageId,
                         'direction' => 'outgoing',
                         'status' => 'sent',
-                        'reply_to_id' => $request->reply_to_id,
+                        'reply_to_id' => $replyToId,
                         'mentioned_jids' => !empty($payload['mentions']) ? array_values($payload['mentions']) : null,
                         'sent_at' => now(),
                         'timestamp' => now(),
@@ -2982,7 +3015,8 @@ class CrmController extends Controller
             'type' => 'required|string|in:image,video,audio,voice,document',
             'caption' => 'nullable|string',
             'session_id' => 'nullable|integer',
-            'reply_to_id' => 'nullable|string',
+            // no |string — older app builds send the numeric row id here.
+            'reply_to_id' => 'nullable',
             'mentions' => 'nullable|array|max:50',
             'mentions.*' => 'string|max:64',
             'file' => 'nullable|file|max:51200', // max 50MB
@@ -3144,7 +3178,8 @@ class CrmController extends Controller
                 $enginePayload['mentions'] = $mentions;
             }
 
-            $quoted = $this->findQuotedMessage($conversation, $request->reply_to_id);
+            $replyToId = is_scalar($request->reply_to_id) ? (string) $request->reply_to_id : null;
+            $quoted = $this->findQuotedMessage($conversation, $replyToId);
             if ($quoted && $quoted->message_id) {
                 $enginePayload['replyTo'] = $this->buildReplyTo($quoted, $session, $conversation);
             }
@@ -3170,7 +3205,7 @@ class CrmController extends Controller
                 'media_caption' => $caption ?: null,
                 'media_mime_type' => $mimeType,
                 'media_size' => $fileSize,
-                'reply_to_id' => $request->reply_to_id,
+                'reply_to_id' => $replyToId,
                 'mentioned_jids' => $mentions ?: null,
                 'sent_at' => now(),
                 'timestamp' => now(),
@@ -3208,7 +3243,7 @@ class CrmController extends Controller
                         'media_mime_type' => $mimeType,
                         'media_size' => $fileSize,
                         'message_type' => $type,
-                        'reply_to_id' => $request->reply_to_id,
+                        'reply_to_id' => $replyToId,
                     ], fn($v) => $v !== null && $v !== ''));
                     if ($fileName && empty($msgRecord->media_meta['fileName'])) {
                         $meta = $msgRecord->media_meta ?: [];
@@ -3303,7 +3338,9 @@ class CrmController extends Controller
     public function sendReaction(Request $request)
     {
         $request->validate([
-            'message_id' => 'required|string',
+            // no |string — old builds send the numeric row id (the lookup
+            // below resolves message_id OR id).
+            'message_id' => 'required',
             'emoji' => 'nullable|string',
             'conversation_id' => 'required|integer',
         ]);
@@ -3705,6 +3742,11 @@ class CrmController extends Controller
 
         $token = $session->session_token ?: (string) $session->id;
         $dest = $this->resolveDestJid($conv);
+        // Group jids carry hyphens in the user part — require only a
+        // non-empty user@domain form.
+        if (!preg_match('/^[^@]+@[^@]+$/', (string) $dest)) {
+            throw new \RuntimeException('عنوان المحادثة غير صالح — لا يمكن التحويل');
+        }
 
         $type = $source->message_type ?: 'text';
         $label = $source->message ?: '';

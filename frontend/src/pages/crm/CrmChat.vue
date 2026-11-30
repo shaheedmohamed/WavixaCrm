@@ -1289,6 +1289,21 @@
       </div>
     </Transition>
 
+    <!-- Toast: messages forwarded -->
+    <Transition name="wx-fade">
+      <div
+        v-if="forwardToast"
+        class="fixed bottom-6 left-6 z-[60] bg-[#2c3b44] border border-[#00a884]/50 rounded-2xl px-4 py-3 shadow-2xl flex items-center gap-3 max-w-sm"
+      >
+        <span class="w-9 h-9 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center shrink-0 font-bold">✓</span>
+        <div class="min-w-0">
+          <p class="text-sm font-bold text-white">تم التحويل</p>
+          <p class="text-xs text-[#aebac1]">{{ forwardToast }}</p>
+        </div>
+        <button @click="forwardToast = null" class="text-[#96a4ad] hover:text-white p-1 shrink-0">✕</button>
+      </div>
+    </Transition>
+
     <!-- Modal: Start New Chat -->
     <div
       v-if="showNewChatModal"
@@ -2552,6 +2567,9 @@ const filteredNewChatContacts = computed(() => {
   const q = newChatPhone.value.trim().toLowerCase();
   const qDigits = q.replace(/\D/g, '');
   return groupCandidates.value
+    // Entries with no usable digits (e.g. a legacy row whose JID is a bare
+    // "@s.whatsapp.net") can never start a chat — don't offer them.
+    .filter((c) => (c.phone || String(c.jid).split('@')[0]).replace(/\D/g, '').length >= 5)
     .filter((c) => {
       if (!q) return true;
       return (c.name || '').toLowerCase().includes(q)
@@ -2620,6 +2638,8 @@ const loadingTransferTargets = ref(false);
 const transferring = ref(false);
 const transferToast = ref(null);
 let transferToastTimer = null;
+const forwardToast = ref(null);
+let forwardToastTimer = null;
 
 // Owner may move any chat; an agent may only hand off a chat they hold.
 const canTransfer = computed(() => {
@@ -3388,13 +3408,32 @@ const doForward = async () => {
         if (!byConv.has(f.conversation_id)) byConv.set(f.conversation_id, f.error || 'خطأ غير معروف');
       }
       const lines = [...byConv.entries()].map(([cid, err]) => {
-        const conv = conversations.value.find((c) => c.id === cid);
+        const conv = conversations.value.find((c) => c.id === cid)
+          || forwardGroups.value.find((c) => c.id === cid);
         return `• ${conv ? convTitle(conv) : cid}: ${err}`;
       });
       alert('فشل التحويل إلى:\n' + lines.join('\n'));
     }
+    const okCount = (res.results || []).filter((r) => r.success).length;
+    if (okCount) {
+      forwardToast.value = res.message || `تم تحويل ${okCount} رسالة`;
+      clearTimeout(forwardToastTimer);
+      forwardToastTimer = setTimeout(() => (forwardToast.value = null), 5000);
+    }
     showForwardModal.value = false;
-    await loadConversations();
+    // Groups sit under their own tab — when every target is a group the
+    // current tab would hide them all; jump there so the forwarded thread
+    // is actually visible ("يظهر تلقائي") instead of silently landing.
+    const targets = forwardSelected.value
+      .map((id) => conversations.value.find((c) => c.id === id)
+        || forwardGroups.value.find((c) => c.id === id))
+      .filter(Boolean);
+    if (targets.length && targets.every((c) => isGroupJid(c.contact_jid))
+        && targets.some((c) => !inScope(c))) {
+      setFilter('groups');
+    } else {
+      await loadConversations();
+    }
     // If the active chat was a target, refresh its window
     if (activeConv.value && forwardSelected.value.includes(activeConv.value.id)) {
       await loadMessages(activeConv.value.id);
@@ -4255,6 +4294,12 @@ const removeReaction = async (msg, emoji) => {
 
 // Start New Chat
 const handleStartChat = async () => {
+  // The field doubles as a name search box — a name typed here has no digits
+  // and would mint an unreachable "@s.whatsapp.net" conversation server-side.
+  if (newChatPhone.value.replace(/\D/g, '').length < 8) {
+    alert('اكتب رقم واتساب صحيح بالصيغة الدولية أو اختر جهة من القائمة');
+    return;
+  }
   creatingChat.value = true;
   try {
     const res = await crm.startConversation({
@@ -4748,13 +4793,29 @@ const handleRealtimeEvent = (evt) => {
 // the tab filters then apply on top.
 const inScope = (c) => {
   const isGroup = isGroupJid(c.contact_jid);
+  // While searching, the server's global query is the filter — tab rules
+  // (resolved/groups/list membership) must not hide a matching thread.
+  // Realtime pushes still have to match the query locally to enter the list.
+  const q0 = searchQuery.value.trim().toLowerCase();
+  if (q0) {
+    const digits = q0.replace(/\D/g, '');
+    const fields = [
+      c.contact_name, c.contact_username, c.contact_phone,
+      String(c.contact_jid || '').split('@')[0], c.last_message,
+    ];
+    if (fields.some((v) => String(v || '').toLowerCase().includes(q0))) return true;
+    return !!digits && String(c.contact_phone || '').replace(/\D/g, '').includes(digits);
+  }
   if (!isOwner.value) {
     // Agents only see: (1) unclaimed chats with unread messages + (2) chats they hold.
     // Completed (مكتمل), archived, read unclaimed, or colleague-held chats never appear.
     if (c.archived_at || c.resolved_at) return false;
     if (c.assigned_agent_id && c.assigned_agent_id !== user.value?.id) return false;
     if (selectedFilter.value === 'groups') {
-      return isGroup && (c.unread_count ?? 0) > 0;
+      // Groups are collaborative — the backend lists every open one; an
+      // unread>0 gate here would hide most groups (and any chat an agent
+      // just forwarded into, which carries unread_count = 0).
+      return isGroup;
     }
     if (isGroup) return false;
     const isMine = c.assigned_agent_id === user.value?.id;
@@ -5230,6 +5291,7 @@ onUnmounted(() => {
   }
   Object.values(typingTimers).forEach(clearTimeout);
   clearTimeout(transferToastTimer);
+  clearTimeout(forwardToastTimer);
 });
 </script>
 
