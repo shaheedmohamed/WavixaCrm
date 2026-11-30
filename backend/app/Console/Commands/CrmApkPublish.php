@@ -109,10 +109,14 @@ class CrmApkPublish extends Command
             event(new CrmRealtimeEvent((int) $ownerId, 'app.update', $payload));
         }
 
+        // Tray push for phones with the app closed — the realtime event only
+        // reaches live sockets.
+        $pushSent = \App\Services\ExpoPushService::notifyAppUpdate($payload);
+
         $this->info("Published {$fileName} — v{$vn} (vc {$vc}), " .
             round(($release->size_bytes ?? 0) / 1048576, 1) . ' MB, ' .
             ($release->mandatory ? 'mandatory' : 'optional') .
-            ". Notified {$owners->count()} owner channel(s).");
+            ". Notified {$owners->count()} owner channel(s) + {$pushSent} push(es).");
 
         return self::SUCCESS;
     }
