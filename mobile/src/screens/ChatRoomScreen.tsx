@@ -1186,6 +1186,22 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         if (res && res.success !== false) {
           const serverMsg: Message | undefined = res.message;
           setMessages((prev) => {
+            // The realtime `message.new` broadcast usually beats this HTTP
+            // response and already morphed the temp row into the real one.
+            // Filtering below assumes the temp is still there — when it is
+            // not, the filter drops the only real copy and the bubble
+            // blinks out until the next poll re-adds it.
+            if (!prev.some((m) => m.client_temp_id === tempId)) {
+              if (!serverMsg) return prev;
+              const exists = prev.some(
+                (m) =>
+                  m.id === serverMsg.id ||
+                  m.message_id === serverMsg.message_id
+              );
+              return exists
+                ? prev
+                : mergeChronologicalMessages(prev, [serverMsg], 'append_newer');
+            }
             const next = prev
               // The realtime broadcast of this same row can beat the HTTP
               // response — drop that early copy so the temp swap below is
@@ -1334,6 +1350,20 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         if (res && res.success !== false) {
           const serverMsg: Message | undefined = res.message;
           setMessages((prev) => {
+            // Same realtime-beats-response race as executeTextSend — the
+            // broadcast may have already morphed this temp row; dropping
+            // the real row here would blank the bubble until the poll.
+            if (!prev.some((m) => m.client_temp_id === tempId)) {
+              if (!serverMsg) return prev;
+              const exists = prev.some(
+                (m) =>
+                  m.id === serverMsg.id ||
+                  m.message_id === serverMsg.message_id
+              );
+              return exists
+                ? prev
+                : mergeChronologicalMessages(prev, [serverMsg], 'append_newer');
+            }
             const next = prev
               .filter(
                 (m) =>
