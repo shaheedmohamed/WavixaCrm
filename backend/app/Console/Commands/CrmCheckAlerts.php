@@ -78,6 +78,13 @@ class CrmCheckAlerts extends Command
             'title' => $title,
             'body' => $body,
             'conversation_id' => (string) ($convId ?? ''),
+        ], [
+            // OS-posted copy so the alert survives a killed headless task;
+            // the app dedupes it by tag when it renders the rich card.
+            'title' => $title,
+            'body' => $body,
+            'tag' => 'mgr_' . $alert->id,
+            'channel_id' => 'wavixa_manager',
         ]);
     }
 

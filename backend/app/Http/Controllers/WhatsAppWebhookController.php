@@ -238,6 +238,10 @@ class WhatsAppWebhookController extends Controller
                 })
                 ->first();
 
+            $conversation = $this->adoptOrphanedConversation(
+                $session, $toJid, $isGroupDest ? null : ($toDigits ?: null), $conversation
+            );
+
             if (!$conversation && $toDigits && !$isGroupDest) {
                 try {
                     $conversation = WhatsAppConversation::create([
@@ -917,6 +921,52 @@ class WhatsAppWebhookController extends Controller
         return $conv;
     }
 
+    /**
+     * Re-home a conversation orphaned by a deleted session (the FK nulls
+     * session_id so every session-scoped query misses it forever) when the
+     * SAME phone number comes back under a new session row. A live twin that
+     * formed while the device was gone absorbs the orphan's full history;
+     * otherwise the orphan is adopted onto this session — either way the
+     * thread continues instead of forking a context-free duplicate.
+     */
+    private function adoptOrphanedConversation(WhatsAppSession $session, string $jid, ?string $phone, ?WhatsAppConversation $found): ?WhatsAppConversation
+    {
+        $orphan = WhatsAppConversation::where('user_id', $session->user_id)
+            ->whereNull('session_id')
+            ->where(function ($q) use ($jid, $phone) {
+                $q->where('contact_jid', $jid);
+                if ($phone) {
+                    $q->orWhere('contact_phone', $phone);
+                }
+            })
+            // Only chats from the same device number may reattach — a
+            // conversation orphaned off a different phone is a different
+            // account's thread even when the contact is the same person.
+            ->where(function ($q) use ($session) {
+                $q->whereNull('archived_device_phone')
+                  ->orWhere('archived_device_phone', preg_replace('/\D/', '', (string) $session->phone_number));
+            })
+            ->first();
+
+        if (!$orphan) {
+            return $found;
+        }
+        if ($found) {
+            app(WhatsAppLidResolver::class)->mergeConversationInto($found, $orphan);
+            return $found->fresh() ?? $found;
+        }
+        try {
+            $orphan->update(['session_id' => $session->id]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            // A parallel webhook created a same-jid row under this session
+            // mid-flight — continue that chat instead of dying on the 1062.
+            return WhatsAppConversation::where('session_id', $session->id)
+                ->where('contact_jid', $orphan->contact_jid)
+                ->first() ?? $found;
+        }
+        return $orphan;
+    }
+
     private function broadcastConvReadUpdate(WhatsAppConversation $conv): void
     {
         try {
@@ -1359,6 +1409,13 @@ public function messageRevoked(Request $request)
                         ->where('contact_phone', $phone)
                         ->first();
                 }
+                // Chats orphaned when this device's old session row was
+                // deleted keep NULL session_id — no session-scoped lookup can
+                // ever find them. Reattach the same-number orphan (or fold it
+                // into a live twin) instead of forking a fresh empty chat.
+                $conversation = $this->adoptOrphanedConversation(
+                    $session, $jid, $isGroup ? null : ($phone ?: null), $conversation
+                );
                 if (!$conversation) {
                     try {
                         $conversation = WhatsAppConversation::create([
@@ -1401,6 +1458,7 @@ public function messageRevoked(Request $request)
                 $conversation = $conversation->fresh() ?? $conversation;
 
                 $convUpdates = [];
+                $reopened = false;
                 if ($name && $conversation->contact_name !== $name) {
                     $convUpdates['contact_name'] = $name;
                 }
@@ -1469,6 +1527,19 @@ public function messageRevoked(Request $request)
                         $convUpdates['unread_count'] = $syncUnread;
                     }
                 }
+                // A resolved chat whose synced thread carries messages newer
+                // than the resolve is live work again — the live webhook
+                // already reopens on fresh traffic, and the sync path must
+                // mirror it or chats the customer wrote to while the engine
+                // was down stay hidden in the completed tab forever. Comparing
+                // against resolved_at (not now()) keeps replayed chunks safe:
+                // pre-resolve timestamps never reopen a finished chat.
+                if ($conversation->resolved_at && $newestTs
+                    && \Carbon\Carbon::createFromTimestamp((int) $newestTs)->gt($conversation->resolved_at)) {
+                    $convUpdates['resolved_at'] = null;
+                    $convUpdates['resolved_by'] = null;
+                    $reopened = true;
+                }
                 if (isset($conv['archived'])) {
                     $convUpdates['archived_at'] = $conv['archived'] ? now() : null;
                 }
@@ -1478,7 +1549,7 @@ public function messageRevoked(Request $request)
                 if ($convUpdates) {
                     $unreadChanged = array_key_exists('unread_count', $convUpdates);
                     $conversation->update($convUpdates);
-                    if ($unreadChanged) {
+                    if ($unreadChanged || !empty($reopened)) {
                         // Push the badge change live — a reconcile pull that
                         // clears a stale unread must update open CRM tabs.
                         $this->broadcastConvReadUpdate($conversation);
@@ -2017,6 +2088,10 @@ public function messageRevoked(Request $request)
                     ->where('contact_phone', $contactPhone)
                     ->first();
             }
+            // Same-number orphan left behind by a deleted session — adopt it
+            // (or fold it into the live twin) so resolved chats can resurface
+            // and history stays in one thread instead of a fresh empty row.
+            $conversation = $this->adoptOrphanedConversation($session, $fromJid, $contactPhone, $conversation);
             if (!$conversation) {
                 try {
                     $conversation = WhatsAppConversation::create([
@@ -2076,6 +2151,20 @@ public function messageRevoked(Request $request)
                 // clearly seen this chat, so a stale unread badge is wrong.
                 if (($conversation->unread_count ?? 0) > 0) {
                     $convUpdate['unread_count'] = 0;
+                }
+                // A reply from the phone (or another linked device) means the
+                // thread is live again — reopen a completed chat exactly like
+                // a fresh customer reply does. Only phone-side sends qualify:
+                // a message_id we already stored came from a CRM/engine send,
+                // and letting that reopen would empty the completed tab on
+                // every campaign echo.
+                if ($conversation->resolved_at
+                    && $messageId
+                    && !WhatsAppMessage::where('user_id', $session->user_id)
+                        ->where('message_id', $messageId)
+                        ->exists()) {
+                    $convUpdate['resolved_at'] = null;
+                    $convUpdate['resolved_by'] = null;
                 }
             }
             if ($senderName && (!$conversation->contact_name || str_starts_with($conversation->contact_name, '+'))) {
@@ -2320,29 +2409,59 @@ public function messageRevoked(Request $request)
             // get the custom ding notification for genuinely incoming msgs.
             // wasRecentlyCreated skips re-delivered webhooks (engine retries,
             // history replays) that updateOrCreate matched — no double dings.
+            // Archived chats are deliberately hidden — pinging anyone about a
+            // conversation nobody can see is exactly the ghost-notification
+            // confusion reported ("إشعار بيوصل لجروب مش عندي").
             if (!$fromMe && $incomingMessage && $incomingMessage->wasRecentlyCreated) {
                 try {
                     $convFresh = $conversation->fresh();
-                    $title = $convFresh->contact_name
-                        ?: ($convFresh->contact_phone ? '+' . $convFresh->contact_phone : 'عميل');
-                    $body = $incomingMessage->message
-                        ?: match ($incomingMessage->message_type) {
-                            'image' => '📷 صورة',
-                            'video' => '🎥 فيديو',
-                            'audio', 'voice' => '🎵 تسجيل صوتي',
-                            'document' => '📄 ملف',
-                            default => 'رسالة جديدة',
-                        };
-                    $targets = collect([$session->user_id, $convFresh->assigned_agent_id])
-                        ->filter()->unique()->values();
-                    foreach ($targets as $uid) {
-                        \App\Services\ExpoPushService::notifyIncoming(
-                            $uid, $title, $body,
-                            ['conversation_id' => $conversation->id]
-                        );
+                    if (!$convFresh->archived_at) {
+                        $title = $convFresh->contact_name
+                            ?: ($convFresh->contact_phone ? '+' . $convFresh->contact_phone : 'عميل');
+                        $body = $incomingMessage->message
+                            ?: match ($incomingMessage->message_type) {
+                                'image' => '📷 صورة',
+                                'video' => '🎥 فيديو',
+                                'audio', 'voice' => '🎵 تسجيل صوتي',
+                                'document' => '📄 ملف',
+                                default => 'رسالة جديدة',
+                            };
+                        // Owner always gets pinged. Assigned chat → its agent.
+                        // Unassigned (still in the pool) → every agent whose
+                        // session visibility covers this session, or nobody
+                        // would know a new customer arrived.
+                        $targets = collect([$session->user_id]);
+                        if ($convFresh->assigned_agent_id) {
+                            $targets->push($convFresh->assigned_agent_id);
+                        } else {
+                            $sessionId = $session->id;
+                            $agents = \App\Models\User::where('crm_parent_id', $session->user_id)
+                                ->where('crm_role', 'agent')
+                                ->get(['id', 'crm_assigned_sessions', 'crm_group_id']);
+                            $groupSessions = \App\Models\CrmGroup::where('owner_id', $session->user_id)
+                                ->pluck('session_ids', 'id');
+                            foreach ($agents as $agent) {
+                                $gs = $agent->crm_group_id ? ($groupSessions[$agent->crm_group_id] ?? null) : null;
+                                $visible = is_array($gs) && count($gs) > 0 ? $gs
+                                    : (is_array($agent->crm_assigned_sessions) && count($agent->crm_assigned_sessions) > 0
+                                        ? $agent->crm_assigned_sessions : null);
+                                // null = "all sessions" — agent with no restriction
+                                // sees the whole pool.
+                                if ($visible === null || in_array($sessionId, array_map('intval', $visible), true)) {
+                                    $targets->push($agent->id);
+                                }
+                            }
+                        }
+                        $targets = $targets->filter()->unique()->values();
+                        foreach ($targets as $uid) {
+                            \App\Services\ExpoPushService::notifyIncoming(
+                                $uid, $title, $body,
+                                ['conversation_id' => $conversation->id]
+                            );
+                        }
                     }
                 } catch (\Throwable $e) {
-                    Log::debug('ExpoPush (message.new) failed: ' . $e->getMessage());
+                    Log::warning('ExpoPush (message.new) failed: ' . $e->getMessage());
                 }
             }
 

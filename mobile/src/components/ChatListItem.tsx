@@ -125,10 +125,6 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   // realtime broadcasts as `transferred_by_user`); accept either.
   const transferredFrom =
     conversation.transferred_by_agent?.name || conversation.transferred_by_user?.name || null;
-  const lastSenderName =
-    conversation.last_message_direction === 'outgoing' && conversation.last_outgoing_user
-      ? conversation.last_outgoing_user.name
-      : null;
 
   // SLA wait badge — the customer's last message is still unanswered.
   const now = useNow(30_000);
@@ -238,14 +234,6 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
               </Text>
             </View>
           )}
-
-          {lastSenderName ? (
-            <View style={styles.repliedTag}>
-              <Text style={styles.repliedTagText} numberOfLines={1}>
-                رد: {lastSenderName}
-              </Text>
-            </View>
-          ) : null}
 
           {conversation.resolved_at ? (
             <View style={styles.resolvedTag}>
@@ -473,18 +461,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
     color: '#EA580C',
-  },
-  repliedTag: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 5,
-    maxWidth: 90,
-  },
-  repliedTagText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#2563EB',
   },
   resolvedTag: {
     backgroundColor: '#F0F2F5',

@@ -57,6 +57,13 @@ class CrmSendScheduled extends Command
                     ]);
 
                 $engineData = $res->json();
+                // Non-2xx doesn't throw — an engine rejection used to mark
+                // the scheduled row 'sent' while nothing left the server.
+                if (!$res->successful() || !($engineData['success'] ?? false)) {
+                    throw new \RuntimeException(
+                        'engine rejected send: ' . ($engineData['message'] ?? ('HTTP ' . $res->status()))
+                    );
+                }
                 $messageId = $engineData['messageId'] ?? ('out_' . uniqid());
 
                 $lockName = 'wa_msg_sent_' . sha1($session->id . '|' . $messageId);

@@ -11,9 +11,11 @@ interface HeaderProps {
   onOpenProfile?: () => void;
   // Tap on the workload pill (x/max chats) — opens the "my chats" bubble.
   onOpenMyChats?: () => void;
+  // Live active-chats count (scope=mine total) — beats the cached user object.
+  activeChatsOverride?: number | null;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpenMyChats }) => {
+export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpenMyChats, activeChatsOverride }) => {
   const { user, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
 
@@ -65,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpe
               hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             >
               <Text style={styles.workloadText}>
-                {user.active_chats || 0}/{user.max_active_chats}
+                {activeChatsOverride ?? user.active_chats ?? 0}/{user.max_active_chats}
               </Text>
             </TouchableOpacity>
           ) : null}

@@ -210,7 +210,22 @@ const showManagerAlert = async (d: any) => {
   } catch {}
 };
 
+/** Remove the OS-posted copy of a hybrid push from the tray — hybrid pushes
+ *  carry `notification`+`data`, so Android may already have posted a plain
+ *  card under this tag. The Notifee render (or "nothing", for another
+ *  account's push) replaces it. */
+const dropOsCopy = async (d: any) => {
+  if (!notifee) return;
+  let tag: string | null = null;
+  if (d?.type === 'msg.incoming') tag = String(d?.tag || `conv_${d?.conversation_id ?? ''}`);
+  else if (d?.type === 'manager.alert') tag = `mgr_${d?.alert_id ?? ''}`;
+  if (tag) {
+    try { await notifee.cancelAllNotifications(undefined, tag); } catch {}
+  }
+};
+
 const handleMessagePushData = async (d: any) => {
+  await dropOsCopy(d);
   // Foreground: the realtime channel + in-app banner already cover this —
   // don't paint a tray card while the agent is staring at the app.
   if (AppState.currentState === 'active') return;
@@ -218,11 +233,19 @@ const handleMessagePushData = async (d: any) => {
 };
 
 const handleCallPushData = async (d: any) => {
-  if (!(await isForCurrentUser(d))) return;
+  if (!(await isForCurrentUser(d))) {
+    // Shared device — the push belongs to a different signed-in account.
+    // The OS may have posted its notification copy anyway; strip it.
+    await dropOsCopy(d);
+    return;
+  }
   if (d?.type === 'call.incoming') await showIncomingCall(d);
   else if (d?.type === 'call.end') await dismissCallNotification();
   else if (d?.type === 'msg.incoming') await handleMessagePushData(d);
-  else if (d?.type === 'manager.alert') await showManagerAlert(d);
+  else if (d?.type === 'manager.alert') {
+    await dropOsCopy(d);
+    await showManagerAlert(d);
+  }
 };
 
 // Data-only FCM in background/killed state lands in this expo-notifications

@@ -219,6 +219,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [menuVisible, setMenuVisible] = useState(false);
   const [supportVisible, setSupportVisible] = useState(false);
   const [waitingCount, setWaitingCount] = useState(0);
+  const [liveActiveChats, setLiveActiveChats] = useState<number | null>(null);
   const [newChatVisible, setNewChatVisible] = useState(false);
   const [quickRepliesVisible, setQuickRepliesVisible] = useState(false);
   const [contextConv, setContextConv] = useState<Conversation | null>(null);
@@ -420,6 +421,13 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
               session_id: deviceFilter ?? undefined,
             })
               .then((w) => setWaitingCount(w.pagination?.total ?? 0))
+              .catch(() => {});
+          }
+          if (isAgent) {
+            // Live workload pill — the cached user object only refreshes on
+            // cold start, so the header badge lies when assignments move.
+            chatService.getConversations({ scope: 'mine', per_page: 1 })
+              .then((m) => setLiveActiveChats(m.pagination?.total ?? 0))
               .catch(() => {});
           }
           chatCache.setConversations(cacheKey, res.conversations);
@@ -1350,6 +1358,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onOpenMenu={() => setMenuVisible(true)}
         onOpenProfile={onOpenProfile}
         onOpenMyChats={() => setMyChatsVisible(true)}
+        activeChatsOverride={liveActiveChats}
       />
 
       <View style={styles.searchRow}>

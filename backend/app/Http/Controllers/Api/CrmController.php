@@ -2794,6 +2794,15 @@ class CrmController extends Controller
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", $payload);
 
             $engineData = $res->json();
+            // Laravel's HTTP client does not throw on 4xx/5xx — without this
+            // check a rejected send (session down, rate limit, encrypt
+            // failure) still wrote a 'sent' row and the agent saw a phantom
+            // delivered-looking message that never left the server.
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                $err = $engineData['message'] ?? ('HTTP ' . $res->status());
+                Log::warning("CRM sendMessage engine rejected [{$res->status()}]: {$err}");
+                return response()->json(['success' => false, 'message' => 'فشل إرسال الرسالة: ' . $err], 502);
+            }
             $messageId = $engineData['messageId'] ?? ('out_' . uniqid());
 
             // The engine's message-sent webhook may have already stored this
@@ -3169,6 +3178,15 @@ class CrmController extends Controller
 
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", $enginePayload);
             $engineData = $res->json();
+            // Non-2xx responses don't throw — an engine rejection (session
+            // down, rate limit, encrypt failure) used to promote the pending
+            // row to 'sent', so media vanished while looking delivered.
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                $err = $engineData['message'] ?? ('HTTP ' . $res->status());
+                Log::warning("CRM sendMedia engine rejected [{$res->status()}]: {$err}");
+                $pending->update(['status' => WhatsAppMessage::STATUS_FAILED]);
+                return response()->json(['success' => false, 'message' => 'فشل إرسال الوسائط: ' . $err], 502);
+            }
             $messageId = $engineData['messageId'] ?? ('out_media_' . uniqid());
 
             // Same race as sendMessage: the engine's message-sent webhook can
@@ -3336,7 +3354,7 @@ class CrmController extends Controller
         }
 
         try {
-            $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-reaction", [
+            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-reaction", [
                 'sessionId' => $token,
                 'to' => $dest,
                 'messageId' => $message->message_id,
@@ -3344,6 +3362,12 @@ class CrmController extends Controller
                 'fromMe' => $message->direction === 'outgoing',
                 'participant' => $participant,
             ]);
+            $engineData = $res->json();
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                $err = $engineData['message'] ?? ('HTTP ' . $res->status());
+                Log::warning("CRM sendReaction engine rejected [{$res->status()}]: {$err}");
+                return response()->json(['success' => false, 'message' => 'فشل إضافة التفاعل: ' . $err], 502);
+            }
 
             // Update reactions in DB
             $reactions = is_array($message->reactions) ? $message->reactions : [];
@@ -3737,8 +3761,8 @@ class CrmController extends Controller
             $engineData = $res->json();
         }
 
-        if (!($engineData['success'] ?? true) && !isset($engineData['messageId'])) {
-            throw new \RuntimeException($engineData['message'] ?? 'فشل الإرسال');
+        if (!$res->successful() || !($engineData['success'] ?? false)) {
+            throw new \RuntimeException($engineData['message'] ?? ('HTTP ' . $res->status()));
         }
 
         $messageId = $engineData['messageId'] ?? ('fwd_' . uniqid());

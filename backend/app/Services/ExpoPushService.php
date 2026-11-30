@@ -17,11 +17,6 @@ class ExpoPushService
 {
     private const SA_PATH = 'firebase/service-account.json';
 
-    // First versionCode whose build renders msg.incoming data pushes itself
-    // (headless Notifee with reply/read actions). Older builds still need
-    // the OS-posted `notification` payload or they'd see nothing at all.
-    private const ACTIONABLE_PUSH_MIN_VC = 7;
-
     public static function notifyIncoming(int $userId, string $title, string $body, array $data = []): void
     {
         try {
@@ -64,67 +59,84 @@ class ExpoPushService
 
             foreach ($tokenRows as $row) {
                 $token = $row['token'];
-                $actionable = (int) ($row['version_code'] ?? 0) >= self::ACTIONABLE_PUSH_MIN_VC;
-                if ($actionable) {
-                    // Data-only → the app's headless task renders Notifee
-                    // with رد/مقروء actions and its own tag bundling.
-                    self::sendDataPushToToken($accessToken, $projectId, $token, [
+
+                // Hybrid `notification` + `data` for every build:
+                // - killed app / OEM killer → the OS posts the tray entry
+                //   itself (notification payload), no JS needed.
+                // - alive → data lands in the headless task which cancels the
+                //   OS copy by tag and swaps in the rich Notifee card
+                //   (رد/مقروء). Foreground swallows the banner via the
+                //   expo-notifications handler — never a duplicate.
+                $msg = [
+                    'token' => $token,
+                    'notification' => [
+                        'title' => $title,
+                        'body' => mb_substr($body, 0, 500),
+                    ],
+                    'android' => array_filter([
+                        'collapse_key' => $tag,
+                        'priority' => 'HIGH',
+                        'direct_boot_ok' => true,
+                        'notification' => array_filter([
+                            'tag' => $tag,
+                            // v2 channel: channel sound is immutable —
+                            // must match CHANNEL_ID in the app's
+                            // services/notifications.ts.
+                            'channel_id' => 'wavixa_messages_v2',
+                            'sound' => 'notify_tone',
+                            'notification_priority' => 'PRIORITY_HIGH',
+                            'notification_count' => $count,
+                            'default_vibrate_timings' => true,
+                            'default_light_settings' => true,
+                        ], fn ($v) => $v !== null),
+                    ], fn ($v) => $v !== null),
+                    'apns' => [
+                        'payload' => [
+                            'aps' => ['sound' => 'notify_tone.wav'],
+                        ],
+                    ],
+                    'data' => array_map('strval', array_merge([
                         'type' => 'msg.incoming',
-                        'user_id' => (string) $userId,
                         'conversation_id' => (string) ($data['conversation_id'] ?? ''),
                         'title' => $title,
                         'body' => $body,
                         'tag' => (string) ($tag ?? ''),
                         'count' => (string) $count,
-                    ]);
-                    continue;
-                }
-                Http::timeout(10)
+                    ], $data)),
+                ];
+
+                $res = Http::timeout(10)
                     ->withToken($accessToken)
                     ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
-                        'message' => [
-                            'token' => $token,
-                            'notification' => [
-                                'title' => $title,
-                                'body' => mb_substr($body, 0, 500),
-                            ],
-                            'android' => array_filter([
-                                'collapse_key' => $tag,
-                                'priority' => 'HIGH',
-                                'notification' => array_filter([
-                                    'tag' => $tag,
-                                    // v2 channel: channel sound is immutable —
-                                    // must match CHANNEL_ID in the app's
-                                    // services/notifications.ts.
-                                    'channel_id' => 'wavixa_messages_v2',
-                                    'sound' => 'notify_tone',
-                                    'notification_priority' => 'PRIORITY_HIGH',
-                                    'notification_count' => $count,
-                                    'default_vibrate_timings' => true,
-                                    'default_light_settings' => true,
-                                ], fn ($v) => $v !== null),
-                            ], fn ($v) => $v !== null),
-                            'apns' => [
-                                'payload' => [
-                                    'aps' => ['sound' => 'notify_tone.wav'],
-                                ],
-                            ],
-                            'data' => array_map('strval', $data),
-                        ],
+                        'message' => $msg,
                     ]);
+
+                // Prune dead tokens — FCM 404 = the install is gone; without
+                // this the list grows forever and burns a send per message.
+                if ($res->status() === 404) {
+                    self::dropToken($user, $token);
+                } elseif (!$res->successful()) {
+                    Log::warning('FCM msg push rejected', [
+                        'user' => $userId,
+                        'status' => $res->status(),
+                        'error' => $res->json('error.message'),
+                    ]);
+                }
             }
         } catch (\Throwable $e) {
-            Log::debug('FCM send failed: ' . $e->getMessage());
+            Log::warning('FCM send failed: ' . $e->getMessage());
         }
     }
 
     /**
-     * Data-only high-priority FCM — wakes the app process even when killed so
+     * High-priority FCM data push — wakes the app process even when killed so
      * it can render its own UI (incoming-call full-screen, call cancellation).
-     * No `notification` block on purpose: Android delivers data payloads to the
-     * app's background task rather than posting a tray entry itself.
+     * Pass $osNotification {title, body, tag, channel_id} for pushes that must
+     * still show a tray entry when the headless task can't wake (OEM battery
+     * killers): the OS posts it directly, and the headless task swaps it for
+     * the rich card by tag when it does run.
      */
-    public static function sendDataPush(int $userId, array $data): void
+    public static function sendDataPush(int $userId, array $data, ?array $osNotification = null): void
     {
         try {
             $user = \App\Models\User::find($userId);
@@ -140,50 +152,120 @@ class ExpoPushService
             $data['user_id'] = (string) $userId;
 
             foreach ($tokens as $token) {
-                Http::timeout(10)
+                $message = [
+                    'token' => $token,
+                    'android' => array_filter([
+                        'priority' => 'HIGH',
+                        'direct_boot_ok' => true,
+                        'collapse_key' => $osNotification['tag'] ?? null,
+                        'notification' => $osNotification ? array_filter([
+                            'tag' => $osNotification['tag'] ?? null,
+                            'channel_id' => $osNotification['channel_id'] ?? null,
+                            'notification_priority' => 'PRIORITY_HIGH',
+                            'default_vibrate_timings' => true,
+                        ], fn ($v) => $v !== null) : null,
+                    ], fn ($v) => $v !== null),
+                    'data' => array_map('strval', array_filter(
+                        $data,
+                        fn ($v) => $v !== null && $v !== ''
+                    )),
+                ];
+                if ($osNotification) {
+                    $message['notification'] = [
+                        'title' => (string) ($osNotification['title'] ?? ''),
+                        'body' => mb_substr((string) ($osNotification['body'] ?? ''), 0, 500),
+                    ];
+                }
+
+                $res = Http::timeout(10)
                     ->withToken($accessToken)
                     ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
-                        'message' => [
-                            'token' => $token,
-                            'android' => [
-                                'priority' => 'HIGH',
-                                'direct_boot_ok' => true,
-                            ],
-                            'data' => array_map('strval', array_filter(
-                                $data,
-                                fn ($v) => $v !== null && $v !== ''
-                            )),
-                        ],
+                        'message' => $message,
                     ]);
+                if ($res->status() === 404) {
+                    self::dropToken($user, $token);
+                } elseif (!$res->successful()) {
+                    Log::warning('FCM data push rejected', [
+                        'user' => $userId,
+                        'type' => $data['type'] ?? '?',
+                        'status' => $res->status(),
+                        'error' => $res->json('error.message'),
+                    ]);
+                }
             }
         } catch (\Throwable $e) {
-            Log::debug('FCM data push failed: ' . $e->getMessage());
+            Log::warning('FCM data push failed: ' . $e->getMessage());
         }
     }
 
-    /** Single-token data-only send — used when notifyIncoming picks the
-     *  actionable push for a build new enough to render it. */
-    private static function sendDataPushToToken(string $accessToken, string $projectId, string $token, array $data): void
+    /**
+     * "New APK published" tray push — one per signed-in device. Tapping it
+     * launches the app where UpdateGate walls it. Returns pushes sent.
+     */
+    public static function notifyAppUpdate(array $payload): int
     {
+        $sent = 0;
         try {
-            Http::timeout(10)
-                ->withToken($accessToken)
-                ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
-                    'message' => [
-                        'token' => $token,
-                        'android' => [
-                            'priority' => 'HIGH',
-                            'direct_boot_ok' => true,
-                        ],
-                        'data' => array_map('strval', array_filter(
-                            $data,
-                            fn ($v) => $v !== null && $v !== ''
-                        )),
-                    ],
-                ]);
+            $accessToken = self::accessToken();
+            if (!$accessToken) return 0;
+            $sa = self::serviceAccount();
+            $projectId = $sa['project_id'];
+
+            $title = 'تحديث جديد للتطبيق';
+            $body = 'الإصدار ' . ($payload['version_name'] ?? '')
+                . ' متاح الآن — اضغط للتحديث'
+                . (!empty($payload['notes']) ? ' • ' . $payload['notes'] : '');
+            $data = array_map('strval', [
+                'type' => 'app.update',
+                'latest_version_code' => $payload['version_code'] ?? '',
+                'latest_version_name' => $payload['version_name'] ?? '',
+                'apk_url' => $payload['apk_url'] ?? '',
+                'mandatory' => !empty($payload['mandatory']) ? '1' : '0',
+            ]);
+
+            $users = \App\Models\User::whereNotNull('expo_push_tokens')->get(['id', 'expo_push_tokens']);
+            foreach ($users as $user) {
+                $tokens = collect($user->expo_push_tokens ?? [])
+                    ->pluck('token')->filter()->unique();
+                foreach ($tokens as $token) {
+                    $res = Http::timeout(10)
+                        ->withToken($accessToken)
+                        ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
+                            'message' => [
+                                'token' => $token,
+                                'notification' => [
+                                    'title' => $title,
+                                    'body' => mb_substr($body, 0, 300),
+                                ],
+                                'android' => [
+                                    'priority' => 'HIGH',
+                                    'direct_boot_ok' => true,
+                                    'collapse_key' => 'app_update',
+                                    'notification' => [
+                                        'tag' => 'app_update',
+                                        // Reuse the always-created messages
+                                        // channel so the tray entry inherits
+                                        // the app's custom tone.
+                                        'channel_id' => 'wavixa_messages_v2',
+                                        'notification_priority' => 'PRIORITY_HIGH',
+                                    ],
+                                ],
+                                'data' => array_merge($data, ['user_id' => (string) $user->id]),
+                            ],
+                        ]);
+                    if ($res->successful()) $sent++;
+                    elseif ($res->status() === 404) self::dropToken($user, $token);
+                    else Log::warning('FCM app.update push rejected', [
+                        'user' => $user->id,
+                        'status' => $res->status(),
+                        'error' => $res->json('error.message'),
+                    ]);
+                }
+            }
         } catch (\Throwable $e) {
-            Log::debug('FCM data push (token) failed: ' . $e->getMessage());
+            Log::warning('FCM app.update push failed: ' . $e->getMessage());
         }
+        return $sent;
     }
 
     /**
@@ -204,11 +286,26 @@ class ExpoPushService
         return "push_msgs_{$userId}_{$conversationId}";
     }
 
+    /** Remove an FCM-dead token from the user's registered devices — FCM
+     *  answers 404 for uninstalled/stale tokens. */
+    private static function dropToken(\App\Models\User $user, string $token): void
+    {
+        try {
+            $user->expo_push_tokens = collect($user->expo_push_tokens ?? [])
+                ->reject(fn ($t) => ($t['token'] ?? null) === $token)
+                ->values()->all();
+            $user->save();
+            Log::info('FCM dead token pruned', ['user' => $user->id, 'tail' => substr($token, -6)]);
+        } catch (\Throwable $e) {
+            Log::warning('FCM token prune failed: ' . $e->getMessage());
+        }
+    }
+
     private static function serviceAccount(): ?array
     {
         $path = storage_path('app/' . self::SA_PATH);
         if (!is_file($path)) {
-            Log::debug('FCM service account file missing: ' . $path);
+            Log::warning('FCM service account file missing: ' . $path);
             return null;
         }
         return json_decode(file_get_contents($path), true);

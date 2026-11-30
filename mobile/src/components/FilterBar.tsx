@@ -61,6 +61,12 @@ export const buildFilterItems = ({
     { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
     { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
     { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
+    ...(isAgent
+      ? []
+      : [
+          { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
+          { id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' },
+        ]),
     ...customLists.map((l) => ({
       id: `list:${l.id}` as FilterScope,
       label: l.name,
@@ -68,12 +74,6 @@ export const buildFilterItems = ({
       badge: l.conversation_ids?.length ? l.conversation_ids.length : undefined,
       customList: l,
     })),
-    ...(isAgent
-      ? []
-      : [
-          { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
-          { id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' },
-        ]),
   ];
 };
 

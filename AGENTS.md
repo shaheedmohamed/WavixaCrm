@@ -128,3 +128,22 @@ Same rule applies to `wavixa-queue.service` on the main platform.
 After engine changes: `npm run build` there, then
 `systemctl restart wavixa-engine`. CRM webhooks arrive on
 `http://127.0.0.1:8088/api` (loopback, `wavixa-internal` vhost).
+
+## Resolved-chat reopen + orphan adoption (2026-11-30)
+
+The "مكتمل" auto-reopen contract exists in THREE webhook paths — keep them
+in sync:
+
+- `messageReceived` clears `resolved_at`/`resolved_by` on ANY fresh traffic:
+  incoming customer message, AND `fromMe` phone-side sends — but only when
+  the `message_id` row doesn't already exist (a stored id = CRM/engine send;
+  letting those reopen would empty the resolved tab on campaign echoes).
+- `historySync` reopens when the chunk's newest message ts is strictly newer
+  than `resolved_at` — never on now(), or replayed chunks would resurrect
+  finished chats on every re-pair.
+- `adoptOrphanedConversation()` runs in `messageReceived`, `messageSent` and
+  `historySync`: a conv left with `session_id=NULL` by a deleted session
+  (`archived_device_phone` = its number) is re-attached to the live session
+  of the SAME number, or merged into the live twin when one already formed.
+  Without it, resolved chats under a re-paired device can never resurface
+  and new traffic forks context-free twin rows.
