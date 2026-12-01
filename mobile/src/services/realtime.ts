@@ -65,10 +65,19 @@ class RealtimeClient {
     this.statusListeners.forEach((fn) => { try { fn(s); } catch {} });
   }
 
-  start(user: User) {
-    const ownerId = ownerIdFor(user);
+  start(ownerId: number | null) {
     if (!ownerId) return;
-    this.channel = `private-crm.${ownerId}`;
+    const channel = `private-crm.${ownerId}`;
+    // Same-account re-starts (a refreshed user object, a foreground nudge)
+    // must NOT tear down a live socket — that cycle is exactly the
+    // "اتصال / مفيش اتصال" flap the banner keeps flashing.
+    if (
+      this.channel === channel &&
+      !this.stopped &&
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) return;
+    this.channel = channel;
     this.stopped = false;
     this.setStatus('connecting');
     this.open();
@@ -100,6 +109,12 @@ class RealtimeClient {
 
   private open() {
     if (this.stopped || !this.channel) return;
+    // Never stack sockets — a kick()/timer firing while one is alive would
+    // orphan the old socket, and its delayed close then flips the banner.
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
+    ) return;
     this.setStatus('connecting');
     let ws: WebSocket;
     try {
@@ -110,9 +125,10 @@ class RealtimeClient {
     }
     this.ws = ws;
 
-    ws.onopen = () => { this.attempts = 0; };
+    ws.onopen = () => { if (this.ws === ws) this.attempts = 0; };
 
     ws.onmessage = async (ev) => {
+      if (this.ws !== ws) return; // superseded socket — ignore entirely
       let m: any;
       try { m = JSON.parse(ev.data as string); } catch { return; }
 
@@ -147,6 +163,10 @@ class RealtimeClient {
 
     ws.onerror = () => {};
     ws.onclose = () => {
+      // A close from an OLD socket (stop/start or reconnect already spawned
+      // its replacement) must not clear the new socket's slot or flap the
+      // status — only the live socket's death counts.
+      if (this.ws !== ws) return;
       this.ws = null;
       this.socketId = null;
       if (!this.stopped) this.setStatus('disconnected');

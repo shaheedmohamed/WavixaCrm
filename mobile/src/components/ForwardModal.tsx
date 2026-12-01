@@ -14,6 +14,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatAvatar } from './ChatAvatar';
 import { chatService } from '../services/chatService';
+import { requestOpenConversation } from '../services/pushNav';
 import { Conversation, Message } from '../types/crm';
 import { Colors } from '../constants/theme';
 
@@ -45,6 +46,9 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
+  // Optional note sent as a normal text message to every selected chat
+  // after the forwards land — e.g. typing the order code with the forward.
+  const [note, setNote] = useState('');
   const fetchSeq = useRef(0);
 
   useEffect(() => {
@@ -77,6 +81,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
     const t = setTimeout(() => {
       setSearch('');
       setSelected([]);
+      setNote('');
     }, 0);
     return () => clearTimeout(t);
   }, [visible]);
@@ -164,6 +169,17 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
         }
       }
 
+      // Optional note rides after the forwards — the agent types the order
+      // code once and it lands as a normal text message in every target chat.
+      const extraNote = note.trim();
+      if (extraNote) {
+        for (const convId of okConvs) {
+          try {
+            await chatService.sendMessage(convId, extraNote);
+          } catch {}
+        }
+      }
+
       if (okConvs.size > 0) {
         const errLines = [...errors.entries()]
           .filter(([id]) => !okConvs.has(id))
@@ -171,6 +187,16 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             const conv = selected.find((c) => c.id === id);
             return `• ${conv ? title(conv) : id}: ${err}`;
           });
+        // Single target → land inside that chat so a follow-up message (the
+        // order code, a note) is one tap away — no alert ceremony.
+        const soleOk = okConvs.size === 1 && errLines.length === 0
+          ? [...okConvs][0]
+          : null;
+        if (soleOk) {
+          onClose();
+          requestOpenConversation(soleOk);
+          return;
+        }
         Alert.alert(
           'تم',
           `تمت إعادة التوجيه إلى ${okConvs.size} محادثة` +
@@ -277,6 +303,22 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             }}
           />
         )}
+
+        {selected.length > 0 ? (
+          <View style={styles.noteWrap}>
+            <Ionicons name="create-outline" size={16} color="#8696A0" />
+            <TextInput
+              style={styles.noteInput}
+              placeholder="رسالة إضافية مع التحويل (اختياري) — مثل كود الأوردر"
+              placeholderTextColor="#8696A0"
+              value={note}
+              onChangeText={setNote}
+              textAlign="right"
+              maxLength={500}
+              editable={!sending}
+            />
+          </View>
+        ) : null}
 
         <TouchableOpacity
           style={[
@@ -404,6 +446,22 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
     color: '#667781',
+  },
+  noteWrap: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    backgroundColor: '#F0F2F5',
+    borderRadius: 10,
+    marginHorizontal: 14,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  noteInput: {
+    flex: 1,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#111B21',
   },
   sendBtn: {
     backgroundColor: Colors.primary,

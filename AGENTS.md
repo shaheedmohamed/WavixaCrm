@@ -1,5 +1,27 @@
 # WavixaCRM — Project Notes
 
+## Message rows are ACCOUNT-scoped, never user-scoped (2026-12-01)
+
+`whatsapp_messages` dedupe key = the WhatsApp **account** (all
+`whatsapp_sessions` rows bound to one phone number + legacy
+`session_id IS NULL` rows), NOT `user_id`. Two of the owner's devices in the
+same group each receive every stanza once — under the old
+`(user_id, message_id)` upsert the LAST webhook stole the single row into
+ITS session's conversation, leaving the sibling conversation's
+`last_message` preview pointing at a message it no longer held (visible in
+the chat list, empty inside — the 2026-12 "مفيش أقل من" bug on conv
+5130↔6642, user 158, sessions 20/23). Serial deliveries steal; truly
+concurrent ones double-insert (no unique index on message_id).
+
+All `message_id` lookups/upserts in `WhatsAppWebhookController` (both
+backends — keep in sync with `/var/www/Wavixa`) go through
+`scopeToAccount()` / `upsertMessageForAccount()`: messageReceived,
+historySync, messageSent, receipt updates, reactions, media, edits,
+revokes. Any NEW path writing or matching rows by `message_id` must use
+the same scope. Orphaned previews on the 154 duplicated (user_id,
+contact_jid) conversations were re-synced from each conv's own newest row
+(34 rows corrected).
+
 ## Conversation search is global + digitless-JID guard (2026-11-30)
 
 - `GET /api/crm/conversations?search=…` ignores the active tab's scope for

@@ -13,11 +13,13 @@ import {
   TextInput,
   Modal,
   Pressable,
+  LayoutAnimation,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
+import { useNow } from '../hooks/useNow';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -37,6 +39,7 @@ import { MediaComposerModal, PendingMedia } from '../components/MediaComposerMod
 import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import { MediaViewerModal, GalleryMediaItem } from '../components/MediaViewerModal';
 import { MessageActionsSheet } from '../components/MessageActionsSheet';
+import { SelectionOverflowMenu } from '../components/SelectionOverflowMenu';
 import { MessageInfoModal } from '../components/MessageInfoModal';
 import { ContactInfoModal } from '../components/ContactInfoModal';
 import { ForwardModal } from '../components/ForwardModal';
@@ -302,6 +305,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const [mediaQueueTotal, setMediaQueueTotal] = useState(0);
   const [viewerState, setViewerState] = useState<{ items: GalleryMediaItem[]; index: number } | null>(null);
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
+  // The ⋮ overflow dropdown in the selection bar — opens without clearing
+  // the selection so the agent can peek at more options and bail out.
+  const [overflowFor, setOverflowFor] = useState<Message | null>(null);
   const [infoFor, setInfoFor] = useState<Message | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set());
   const [forwardTarget, setForwardTarget] = useState<Message | null>(null);
@@ -322,10 +328,31 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     });
   }, []);
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
+  // Smooth header swap between the normal title bar and the selection bar —
+  // layout animation makes the mode switch feel fluid instead of a jump-cut.
+  useEffect(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  }, [selectionMode]);
   const selectedMessages = useMemo(
     () => messages.filter((m) => selectedIds.has(msgKeyOf(m) as any)),
     [messages, selectedIds]
   );
+  // Single-selection "can this message still be edited" — same 15-minute
+  // window WhatsApp enforces; mirrors the actions sheet's rule.
+  const nowEdit = useNow(15_000);
+  const canEditSelected = useMemo(() => {
+    if (selectedIds.size !== 1) return false;
+    const m = selectedMessages[0];
+    if (!m) return false;
+    const isOut = m.direction === 'outgoing' || m.sent_by_user_id != null;
+    return (
+      isOut &&
+      !m.revoked_at &&
+      !!m.message &&
+      (m.message_type === 'text' || m.message_type === 'other') &&
+      nowEdit - new Date(m.sent_at || m.timestamp).getTime() < 15 * 60 * 1000
+    );
+  }, [selectedIds.size, selectedMessages, nowEdit]);
 
   // Drag-to-select: while a selection is active, a press-hold then vertical
   // drag across rows extends it — same as WhatsApp's swipe-select. Row
@@ -2481,17 +2508,19 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           <Text style={styles.selectionCount}>{selectedIds.size} محدد</Text>
         </View>
         <View style={styles.headerActions}>
-          {selectedIds.size === 1 ? (
+          {selectedIds.size === 1 && selectedMessages[0] ? (
             <TouchableOpacity
               onPress={() => {
+                // The rest of the old long-press menu (pin, star, info,
+                // translate, note…) now lives behind this overflow —
+                // selection stays active while the dropdown is open.
                 const m = selectedMessages[0];
-                clearSelection();
-                if (m) handleActionReply(m);
+                setOverflowFor(m);
               }}
               style={styles.actionIconBtn}
               hitSlop={8}
             >
-              <Ionicons name="arrow-undo-outline" size={22} color="#FFFFFF" />
+              <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
             </TouchableOpacity>
           ) : null}
           {selectedMessages.some((m) => !m.message) ? null : (
@@ -2517,6 +2546,19 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           >
             <Ionicons name="arrow-redo-outline" size={22} color="#FFFFFF" />
           </TouchableOpacity>
+          {selectedIds.size === 1 && selectedMessages[0] && canEditSelected ? (
+            <TouchableOpacity
+              onPress={() => {
+                const m = selectedMessages[0];
+                clearSelection();
+                if (m) handleActionEdit(m);
+              }}
+              style={styles.actionIconBtn}
+              hitSlop={8}
+            >
+              <Ionicons name="create-outline" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             onPress={handleBulkDelete}
             style={styles.actionIconBtn}
@@ -3067,6 +3109,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       />
 
       <MessageInfoModal message={infoFor} onClose={() => setInfoFor(null)} />
+
+      <SelectionOverflowMenu
+        message={overflowFor}
+        isGroup={isGroup}
+        onClose={() => setOverflowFor(null)}
+        onActionDone={clearSelection}
+        onReact={(emoji) => overflowFor && handleActionReaction(overflowFor, emoji)}
+        onReply={handleActionReply}
+        onPin={handleActionPin}
+        onStar={handleActionStar}
+        onDelete={handleActionDelete}
+        onEdit={handleActionEdit}
+        onInfo={(m) => setInfoFor(m)}
+        onReplyPrivately={handleReplyPrivately}
+        onInternalNote={handleInternalNote}
+        onTranslate={handleTranslate}
+      />
 
       <ForwardModal
         visible={!!forwardTarget || forwardTargets.length > 0}

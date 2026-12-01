@@ -3410,18 +3410,34 @@ class CrmController extends Controller
             $reactions = is_array($message->reactions) ? $message->reactions : [];
             $sender = $session->phone_number ?: 'me';
 
+            // Match every stored form of our own reaction — the phone OR any
+            // @lid alias of this account — so a lid-shaped echo entry gets
+            // updated/removed instead of duplicating beside the phone one.
+            $selfKeys = [$sender];
+            if ($session->phone_number) {
+                $ownLids = DB::table('whatsapp_lid_mappings')
+                    ->where('pn', $session->phone_number . '@s.whatsapp.net')
+                    ->pluck('lid')
+                    ->map(fn($l) => explode('@', (string) $l)[0])
+                    ->all();
+                $selfKeys = array_values(array_unique(array_merge($selfKeys, $ownLids)));
+            }
+            $matchesReactor = fn($r) => in_array($r['from'] ?? '', $selfKeys, true);
+
             if (empty($emoji)) {
-                $reactions = array_values(array_filter($reactions, fn($r) => ($r['from'] ?? '') !== $sender));
+                $reactions = array_values(array_filter($reactions, fn($r) => !$matchesReactor($r)));
             } else {
                 $found = false;
                 foreach ($reactions as &$r) {
-                    if (($r['from'] ?? '') === $sender) {
+                    if ($matchesReactor($r)) {
+                        $r['from'] = $sender;
                         $r['emoji'] = $emoji;
                         $r['timestamp'] = time();
                         $found = true;
                         break;
                     }
                 }
+                unset($r);
                 if (!$found) {
                     $reactions[] = [
                         'emoji' => $emoji,

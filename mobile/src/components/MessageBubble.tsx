@@ -46,7 +46,7 @@ interface MessageBubbleProps {
   conversation?: Pick<Conversation, 'id' | 'contact_jid' | 'contact_avatar' | 'session_id'> | null;
   contactTitle?: string;
   quoted?: Message | null;
-  onActions?: (msg: Message) => void;
+  onActions?: (msg: Message) => void; // kept for callers — long-press now selects instead
   onViewMedia?: (msg: Message, kind: 'image' | 'video') => void;
   onPressQuoted?: (replyToId: string) => void;
   onRetry?: (msg: Message) => void;
@@ -150,7 +150,6 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   conversation,
   contactTitle,
   quoted,
-  onActions,
   onViewMedia,
   onPressQuoted,
   onRetry,
@@ -443,9 +442,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             isFailed && styles.bubbleFailed,
           ]}
           onLongPress={() => {
+            // WhatsApp behavior: long-press enters multi-select immediately —
+            // the actions sheet is reached via the ⋮ overflow in the bar.
             if (message.client_temp_id) return;
-            if (selectionMode) onToggleSelect?.(message);
-            else onActions?.(message);
+            onToggleSelect?.(message);
           }}
           onPress={handleBubblePress}
           activeOpacity={0.9}
@@ -615,8 +615,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   : !isUploading && onViewMedia?.(message, 'image')
               }
               onLongPress={() =>
-                !message.client_temp_id &&
-                (selectionMode ? onToggleSelect?.(message) : onActions?.(message))
+                !message.client_temp_id && onToggleSelect?.(message)
               }
               delayLongPress={240}
               activeOpacity={0.9}
@@ -651,8 +650,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     : !isUploading && onViewMedia?.(message, 'video')
                 }
                 onLongPress={() =>
-                  !message.client_temp_id &&
-                  (selectionMode ? onToggleSelect?.(message) : onActions?.(message))
+                  !message.client_temp_id && onToggleSelect?.(message)
                 }
               />
               {renderMediaUploadOverlay()}
@@ -709,8 +707,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   selectionMode ? onToggleSelect?.(message) : openDoc()
                 }
                 onLongPress={() =>
-                  !message.client_temp_id &&
-                  (selectionMode ? onToggleSelect?.(message) : onActions?.(message))
+                  !message.client_temp_id && onToggleSelect?.(message)
                 }
                 delayLongPress={240}
                 disabled={!mediaUri || isUploading}

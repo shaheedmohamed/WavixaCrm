@@ -77,6 +77,11 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
       onPress: () => onForward(message),
     },
     {
+      icon: <Ionicons name="checkmark-circle-outline" size={19} color="#54656F" />,
+      label: 'تحديد',
+      onPress: () => onSelect(message),
+    },
+    {
       icon: <MaterialCommunityIcons name="pin-outline" size={19} color="#54656F" />,
       label: 'تثبيت الرسالة',
       onPress: () => onPin(message),
@@ -148,11 +153,6 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
           },
         ]
       : []),
-    {
-      icon: <Ionicons name="checkmark-circle-outline" size={19} color="#54656F" />,
-      label: 'تحديد',
-      onPress: () => onSelect(message),
-    },
     {
       icon: <Ionicons name="trash-outline" size={19} color="#EF4444" />,
       label: 'حذف الرسالة',

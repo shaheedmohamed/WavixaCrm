@@ -13,15 +13,16 @@ export const ConnectionBanner: React.FC = () => {
   const [status, setStatus] = useState<RealtimeStatus>(realtime.getStatus());
   // -1 hidden, 0 shown — useState keeps the Animated.Value identity stable.
   const [slide] = useState(() => new Animated.Value(-1));
-  // A normal connect takes ~1s — never flash the strip for it. Only surface
-  // 'connecting' when it drags on past the grace window (= a real failure).
+  // A normal connect takes ~1s and carrier/NAT blips self-heal in seconds —
+  // never flash the strip for either. Only surface 'connecting' OR
+  // 'disconnected' once they drag on past the grace window (= a real outage).
   const [slowConnect, setSlowConnect] = useState(false);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = realtime.onStatus((s) => {
       setStatus(s);
-      if (s === 'connecting') {
+      if (s === 'connecting' || s === 'disconnected') {
         if (!timer) timer = setTimeout(() => setSlowConnect(true), 4000);
       } else {
         if (timer) {
@@ -37,7 +38,7 @@ export const ConnectionBanner: React.FC = () => {
     };
   }, []);
 
-  const visible = status === 'disconnected' || (status === 'connecting' && slowConnect);
+  const visible = (status === 'disconnected' || status === 'connecting') && slowConnect;
   useEffect(() => {
     Animated.timing(slide, {
       toValue: visible ? 0 : -1,

@@ -11,7 +11,7 @@ import { AuthProvider, useAuth } from '../context/AuthContext';
 import { CallScreen } from '../components/CallScreen';
 import { UpdateGate } from '../components/UpdateGate';
 import { ConnectionBanner } from '../components/ConnectionBanner';
-import { realtime } from '../services/realtime';
+import { realtime, ownerIdFor } from '../services/realtime';
 import { callService } from '../services/callService';
 import {
   initCallChannel,
@@ -56,16 +56,20 @@ export default function RootLayout() {
 // (incoming WhatsApp calls) into the call manager.
 const RealtimeGate: React.FC = () => {
   const { user } = useAuth();
+  // Depend on the resolved owner id, not the user object — profile refreshes
+  // hand back a NEW object for the same account and used to tear down the
+  // socket on every refresh (the recurring "مفيش اتصال" flap).
+  const ownerId = ownerIdFor(user);
 
   useEffect(() => {
-    if (!user) {
+    if (!ownerId) {
       realtime.stop();
       return;
     }
     const off = realtime.on((ev) => {
       if (ev.type === 'call.event') callService.handleRealtimeEvent(ev.data);
     });
-    realtime.start(user);
+    realtime.start(ownerId);
     initCallChannel();
     handleInitialCallNotification();
     // Cold-launched by the full-screen intent? Hydrate the live bridge state
@@ -77,7 +81,7 @@ const RealtimeGate: React.FC = () => {
       offCall();
       realtime.stop();
     };
-  }, [user]);
+  }, [ownerId]);
 
   return null;
 };
