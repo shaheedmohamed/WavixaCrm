@@ -43,20 +43,26 @@ class WhatsAppLidResolver
             }
         }
         if (\Schema::hasTable('crm_chat_list_items')) {
-            DB::table('crm_chat_list_items')
-                ->where('conversation_id', $twin->id)
-                ->whereIn('list_id', DB::table('crm_chat_list_items')
-                    ->select('list_id')->where('conversation_id', $keep->id))
-                ->delete();
+            $existingLists = DB::table('crm_chat_list_items')
+                ->where('conversation_id', $keep->id)->pluck('list_id')->all();
+            if ($existingLists) {
+                DB::table('crm_chat_list_items')
+                    ->where('conversation_id', $twin->id)
+                    ->whereIn('list_id', $existingLists)
+                    ->delete();
+            }
             DB::table('crm_chat_list_items')->where('conversation_id', $twin->id)
                 ->update(['conversation_id' => $keep->id]);
         }
         if (\Schema::hasTable('crm_conversation_mutes')) {
-            DB::table('crm_conversation_mutes')
-                ->where('conversation_id', $twin->id)
-                ->whereIn('user_id', DB::table('crm_conversation_mutes')
-                    ->select('user_id')->where('conversation_id', $keep->id))
-                ->delete();
+            $existingMutes = DB::table('crm_conversation_mutes')
+                ->where('conversation_id', $keep->id)->pluck('user_id')->all();
+            if ($existingMutes) {
+                DB::table('crm_conversation_mutes')
+                    ->where('conversation_id', $twin->id)
+                    ->whereIn('user_id', $existingMutes)
+                    ->delete();
+            }
             DB::table('crm_conversation_mutes')->where('conversation_id', $twin->id)
                 ->update(['conversation_id' => $keep->id]);
         }

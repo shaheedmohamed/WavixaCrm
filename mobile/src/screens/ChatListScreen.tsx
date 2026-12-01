@@ -207,7 +207,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const lastIncomingTsRef = useRef<Map<number, number>>(new Map());
   const incomingPrimedRef = useRef(false);
   const noteIncoming = useCallback(
-    (convId: number | undefined, direction: string | null | undefined, ts: string | number | null | undefined) => {
+    (
+      convId: number | undefined,
+      direction: string | null | undefined,
+      ts: string | number | null | undefined,
+      assignedAgentId?: number | null
+    ) => {
       if (!convId || direction !== 'incoming' || !ts) return;
       const ms = typeof ts === 'number' ? ts : Date.parse(ts);
       if (!Number.isFinite(ms)) return;
@@ -216,10 +221,14 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       lastIncomingTsRef.current.set(convId, ms);
       if (!incomingPrimedRef.current) return;
       if (convId === activeConversationId) return;
+      // The CRM channel is account-wide — a chat held by a colleague fires
+      // message.new here too even though it can't appear in my list. Only
+      // the pool (unassigned) and my own chats may ding.
+      if (isAgent && assignedAgentId != null && assignedAgentId !== user?.id) return;
       if (chatPrefs.isMuted(convId)) return;
       playIncomingMessage();
     },
-    [activeConversationId]
+    [activeConversationId, isAgent, user?.id]
   );
   const [chatLists, setChatLists] = useState<ChatList[]>(() => chatCache.getChatLists());
   const [initialLoading, setInitialLoading] = useState(() => !chatCache.getConversations('chats'));
@@ -454,7 +463,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           chatCache.setConversations(cacheKey, res.conversations);
           chatCache.prefetchConversations(res.conversations.slice(0, 15).map((c) => c.id));
           for (const c of res.conversations) {
-            noteIncoming(c.id, c.last_message_direction, c.last_message_at);
+            noteIncoming(c.id, c.last_message_direction, c.last_message_at, c.assigned_agent_id);
           }
           incomingPrimedRef.current = true;
 
@@ -557,7 +566,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         noteIncoming(
           d.conversation_id,
           incomingMsg.direction ?? patchConv?.last_message_direction,
-          incomingMsg.timestamp ?? patchConv?.last_message_at
+          incomingMsg.timestamp ?? patchConv?.last_message_at,
+          patchConv?.assigned_agent_id ??
+            conversationsRef.current.find((x) => x.id === d.conversation_id)?.assigned_agent_id
         );
         const found = conversationsRef.current.some((c) => c.id === d.conversation_id);
         setConversations((prev) => {
