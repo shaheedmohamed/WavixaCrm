@@ -1750,11 +1750,24 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
 
   // WhatsApp edit flow — the composer prefills the old text under an
   // "تعديل الرسالة" bar; sending patches the same row instead of sending new.
+  // ChatInputBar is unmounted while the selection bar is up, so a setText
+  // issued from the overflow menu hits a dead ref. Stash it and flush once
+  // the composer remounts (selection cleared by the action wrapper).
+  const pendingComposerText = useRef<string | null>(null);
   const handleActionEdit = useCallback((m: Message) => {
     setEditingMsg(m);
     setReplyTarget(null);
-    composerRef.current?.setText(m.message || '');
+    const t = m.message || '';
+    if (composerRef.current) composerRef.current.setText(t);
+    else pendingComposerText.current = t;
   }, []);
+
+  useEffect(() => {
+    if (pendingComposerText.current != null && !selectionMode && composerRef.current) {
+      composerRef.current.setText(pendingComposerText.current);
+      pendingComposerText.current = null;
+    }
+  }, [selectionMode]);
 
   // Group member header tap — WhatsApp-style member card first; the
   // "مراسلة" action inside it resolves the number into a 1:1 chat.
