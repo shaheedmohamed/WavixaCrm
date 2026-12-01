@@ -226,6 +226,13 @@ export interface StarredMessageItem {
   message?: string | null;
   message_type: string;
   media_caption?: string | null;
+  // Media fields — the backend now ships them so the list can render real
+  // thumbnails instead of a bare "صورة :" label.
+  media_url?: string | null;
+  media_mime_type?: string | null;
+  media_size?: number | null;
+  media_meta?: MediaMeta | null;
+  local_uri?: string | null;
   direction: 'incoming' | 'outgoing';
   sender_name?: string | null;
   timestamp?: string | null;

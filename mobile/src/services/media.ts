@@ -11,7 +11,10 @@ export const resolveUrl = (url?: string | null): string | null => {
 // Resolve a message's playable/displayable media URL — same rule as the web
 // chat: live rows carry a ready media_url; history-synced media is decrypted
 // lazily through the token-authed /crm/media/{id} resolver.
-export const mediaSrc = (m: Message | null | undefined, token?: string | null): string | null => {
+export const mediaSrc = (
+  m: Pick<Message, 'id' | 'local_uri' | 'media_url' | 'media_meta'> | null | undefined,
+  token?: string | null
+): string | null => {
   if (!m) return null;
   if (m.local_uri) return m.local_uri;
   if (m.media_url) return resolveUrl(m.media_url);
@@ -77,16 +80,19 @@ export const senderAvatarSrc = (
 };
 
 // Poster frame for video bubbles — the backend extracts it lazily with ffmpeg.
-export const videoThumbSrc = (m: Message | null | undefined, token?: string | null): string | null =>
+export const videoThumbSrc = (
+  m: Pick<Message, 'id' | 'message_type'> | null | undefined,
+  token?: string | null
+): string | null =>
   m?.id && token && m.message_type === 'video' ? Config.getVideoThumbUrl(m.id, token) : null;
 
 // Documents picked under a loose button used to be stored as 'audio' with a
 // non-audio mime — same guard the web bubble uses.
-export const isDocMessage = (m: Message): boolean =>
+export const isDocMessage = (m: Pick<Message, 'message_type' | 'media_mime_type'>): boolean =>
   m.message_type === 'document' ||
   (m.message_type === 'audio' && !!m.media_mime_type && !m.media_mime_type.startsWith('audio/'));
 
-export const isAudioMessage = (m: Message): boolean =>
+export const isAudioMessage = (m: Pick<Message, 'message_type' | 'media_mime_type'>): boolean =>
   (m.message_type === 'audio' || m.message_type === 'voice') &&
   (!m.media_mime_type || m.media_mime_type.startsWith('audio/'));
 

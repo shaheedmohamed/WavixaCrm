@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   RefreshControl,
   StatusBar,
   StyleSheet,
@@ -15,6 +16,15 @@ import { chatService } from '../services/chatService';
 import { Conversation, StarredMessageItem } from '../types/crm';
 import { ChatAvatar } from '../components/ChatAvatar';
 import { Colors } from '../constants/theme';
+import { useAuth } from '../context/AuthContext';
+import {
+  docInfo,
+  formatAudioSeconds,
+  isAudioMessage,
+  isDocMessage,
+  mediaSrc,
+  videoThumbSrc,
+} from '../services/media';
 
 interface StarredMessagesScreenProps {
   onBack: () => void;
@@ -91,11 +101,78 @@ const previewText = (item: StarredMessageItem): { icon: IconName | ''; text: str
   return { icon: '', text: body || 'رسالة' };
 };
 
+/** WhatsApp-style media thumbnail at the row's trailing edge — real image
+ *  previews for photos, poster+duration pill for videos, a colored ext
+ *  card for documents and a mic tile for voice notes. */
+const StarredThumb: React.FC<{ item: StarredMessageItem; token: string | null }> = ({ item, token }) => {
+  const t = item.message_type;
+
+  if (t === 'image' || t === 'sticker' || t === 'video') {
+    const poster = t === 'video' ? videoThumbSrc(item, token) : null;
+    const uri = poster || mediaSrc(item, token);
+    return (
+      <View style={styles.thumbWrap}>
+        {uri ? (
+          <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
+        ) : (
+          <View style={[styles.thumb, styles.thumbEmpty]}>
+            <Ionicons
+              name={t === 'video' ? 'videocam-outline' : 'image-outline'}
+              size={20}
+              color="#8696A0"
+            />
+          </View>
+        )}
+        {t === 'video' ? (
+          <View style={styles.thumbVideoPill}>
+            <Ionicons name="videocam" size={10} color="#FFFFFF" />
+            <Text style={styles.thumbVideoText}>
+              {item.media_meta?.seconds ? formatAudioSeconds(item.media_meta.seconds) : 'فيديو'}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (isDocMessage(item)) {
+    const info = docInfo(item);
+    return (
+      <View style={[styles.thumb, styles.docThumb, { backgroundColor: info.color }]}>
+        <Ionicons name="document-text-outline" size={16} color="rgba(255,255,255,0.85)" />
+        <Text style={styles.docExt} numberOfLines={1}>{info.ext}</Text>
+      </View>
+    );
+  }
+
+  if (isAudioMessage(item)) {
+    return (
+      <View style={[styles.thumb, styles.audioThumb]}>
+        <Ionicons name="mic" size={22} color="#7C4DFF" />
+        {item.media_meta?.seconds ? (
+          <Text style={styles.audioDur}>{formatAudioSeconds(item.media_meta.seconds)}</Text>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (t === 'location') {
+    return (
+      <View style={[styles.thumb, styles.mapThumb]}>
+        <Ionicons name="location" size={22} color="#00A884" />
+      </View>
+    );
+  }
+
+  return null;
+};
+
 export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
   onBack,
   onOpenMessage,
 }) => {
   const insets = useSafeAreaInsets();
+  const { token } = useAuth();
   const [items, setItems] = useState<StarredMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -180,12 +257,14 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
               </View>
             </View>
 
+            <StarredThumb item={item} token={token} />
+
             <Ionicons name="chevron-back" size={17} color="#C2C9CE" />
           </View>
         </TouchableOpacity>
       );
     },
-    [onOpenMessage]
+    [onOpenMessage, token]
   );
 
   return (
@@ -377,5 +456,62 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: '#E9EDEF',
     marginRight: 72,
+  },
+  thumbWrap: {
+    position: 'relative',
+  },
+  thumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: '#E9EDEF',
+  },
+  thumbEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbVideoPill: {
+    position: 'absolute',
+    bottom: 3,
+    right: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  thumbVideoText: {
+    color: '#FFFFFF',
+    fontSize: 8.5,
+    fontWeight: '700',
+  },
+  docThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  docExt: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  audioThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EDE7F6',
+    gap: 2,
+  },
+  audioDur: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#7C4DFF',
+  },
+  mapThumb: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#DFF3EC',
   },
 });
