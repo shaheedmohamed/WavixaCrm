@@ -22,6 +22,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
+import * as Notifications from 'expo-notifications';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { MessageBubble } from '../components/MessageBubble';
@@ -292,6 +294,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
   const [attachVisible, setAttachVisible] = useState(false);
+  const [clipboardHasImage, setClipboardHasImage] = useState(false);
   const [cameraVisible, setCameraVisible] = useState(false);
   const [cameraPaused, setCameraPaused] = useState(false);
   const [pendingMedia, setPendingMedia] = useState<PendingMedia | null>(null);
@@ -854,6 +857,26 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   useEffect(() => {
     fetchLatestWindow('initial');
   }, [fetchLatestWindow]);
+
+  // WhatsApp behavior — opening the chat drops its tray notifications.
+  // FCM posts carry tag `conv_<id>` + data.conversation_id; match both so
+  // a stale OS-posted copy can't linger after the chat is read.
+  useEffect(() => {
+    (async () => {
+      try {
+        const presented = await Notifications.getPresentedNotificationsAsync();
+        for (const n of presented) {
+          const d = n.request.content.data as { conversation_id?: string | number } | undefined;
+          if (
+            String(d?.conversation_id ?? '') === String(initialConv.id) ||
+            n.request.identifier === `conv_${initialConv.id}`
+          ) {
+            await Notifications.dismissNotificationAsync(n.request.identifier);
+          }
+        }
+      } catch {}
+    })();
+  }, [initialConv.id]);
 
   useEffect(() => {
     if (isDeadConversation) return;
@@ -1618,6 +1641,37 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     }
   }, []);
 
+  // Clipboard image → media composer. The composer chip passes the image it
+  // already read; the attach-sheet "لصق" item calls this bare and we read it.
+  const pasteClipboardImage = useCallback(
+    async (img?: { data: string; size?: { width: number; height: number } }) => {
+      try {
+        const clip = img ?? (await Clipboard.getImageAsync({ format: 'png' }));
+        if (!clip?.data) {
+          Alert.alert('مفيش صورة', 'الحافظة مفيهاش صورة حالياً');
+          return;
+        }
+        const b64 = clip.data.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+        const name = `paste_${Date.now()}.png`;
+        const uri = `${FileSystemLegacy.cacheDirectory}${name}`;
+        await FileSystemLegacy.writeAsStringAsync(uri, b64, { encoding: 'base64' });
+        setMediaQueue([]);
+        setMediaQueueTotal(0);
+        setPendingMedia({
+          uri,
+          name,
+          mimeType: 'image/png',
+          type: 'image',
+          width: clip.size?.width,
+          height: clip.size?.height,
+        });
+      } catch {
+        Alert.alert('خطأ', 'تعذر لصق الصورة من الحافظة');
+      }
+    },
+    []
+  );
+
   const handleAttachSelect = useCallback(
     (kind: AttachmentKind) => {
       setAttachVisible(false);
@@ -1626,11 +1680,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       } else if (kind === 'camera') {
         // Slides up over the fading sheet — chat never flashes between steps.
         setCameraVisible(true);
+      } else if (kind === 'paste') {
+        void pasteClipboardImage();
       } else {
         pickMedia();
       }
     },
-    [pickDocument, pickMedia]
+    [pickDocument, pickMedia, pasteClipboardImage]
   );
 
   const handleSendVoice = useCallback(
@@ -2838,7 +2894,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             isKeyboardVisible={isKeyboardVisible}
             onSendText={handleSendText}
             onSendVoice={handleSendVoice}
-            onOpenAttach={() => setAttachVisible(true)}
+            onOpenAttach={() => {
+              setAttachVisible(true);
+              Clipboard.hasImageAsync()
+                .then(setClipboardHasImage)
+                .catch(() => {});
+            }}
+            onPasteImage={(img) => void pasteClipboardImage(img)}
             onOpenCameraQuick={() => setCameraVisible(true)}
             onOpenQuickReplies={() => setQuickRepliesVisible(true)}
             onSchedule={openSchedule}
@@ -2907,6 +2969,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         visible={attachVisible}
         onClose={() => setAttachVisible(false)}
         onSelect={handleAttachSelect}
+        hasClipboardImage={clipboardHasImage}
       />
 
       <CameraCaptureModal

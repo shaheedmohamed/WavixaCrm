@@ -97,6 +97,9 @@ stamps existing rows and optionally queues profile pulls (2s-staggered).
 
 ## Mobile app self-update (2026-11-27) — no more manual APK sideloads
 
+**Owner rule (2026-11-30): never build or publish an APK unless explicitly
+asked in that session.** Code changes are fine; the release script is not.
+
 In-app force-update for the employee app (Android). NOT expo-updates — that
 module stays disabled (`expo.modules.updates.ENABLED=false` in the manifest).
 
@@ -132,6 +135,24 @@ module stays disabled (`expo.modules.updates.ENABLED=false` in the manifest).
   is automatic, no browser involved.
 - Old builds without the gate (≤ vc6) ignore the system — the first gated
   build still ships manually once; every release after that self-installs.
+
+### Push sound gotcha (2026-11-30) — channel v3
+
+Android notification-channel sound is **immutable once created** and must
+reference a `res/raw/<name>` resource — `assets/` files are invisible to
+the OS. `wavixa_messages_v2` shipped pointing at `notify_tone` while only
+`notify_ding.wav`/`ringtone.wav` were in `res/raw` → silent channel locked
+on every install. Now on `wavixa_messages_v3` (CHANNEL_ID in
+`mobile/src/services/notifications.ts` MUST stay in sync with the two
+`channel_id` literals in `backend/app/Services/ExpoPushService.php`) with
+`res/raw/notify_tone.wav` present. Any future sound change needs a NEW
+channel id in both places — same trap as v1→v2.
+
+Also: `ExpoPushService::notifyIncoming` buffers expanded lines in the DB
+cache — that `cache` table deadlocks under webhook bursts; keep the buffer
+in its own try/catch or a lost lock loses the push (happened 5× on 11-30).
+The app re-registers its FCM token via `addPushTokenListener` — FCM
+rotates silently, without it pushes 404 until the next cold start.
 
 ## Queue worker must be restarted after code changes
 

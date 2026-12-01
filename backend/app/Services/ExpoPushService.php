@@ -43,17 +43,23 @@ class ExpoPushService
             $count = 1;
             if ($convId > 0) {
                 $tag = 'conv_' . $convId;
-                $key = self::bufferKey($userId, $convId);
-                $lines = Cache::get($key, []);
-                if (!in_array($body, $lines, true)) {
-                    $lines[] = $body;
-                }
-                $lines = array_slice($lines, -6);
-                Cache::put($key, $lines, now()->addMinutes(30));
-                $count = count($lines);
-                $body = implode("\n", $lines);
-                if ($count > 1) {
-                    $title = "{$title} ({$count})";
+                try {
+                    $key = self::bufferKey($userId, $convId);
+                    $lines = Cache::get($key, []);
+                    if (!in_array($body, $lines, true)) {
+                        $lines[] = $body;
+                    }
+                    $lines = array_slice($lines, -6);
+                    Cache::put($key, $lines, now()->addMinutes(30));
+                    $count = count($lines);
+                    $body = implode("\n", $lines);
+                    if ($count > 1) {
+                        $title = "{$title} ({$count})";
+                    }
+                } catch (\Throwable $e) {
+                    // The cache table deadlocks under webhook bursts — the
+                    // tray ping matters more than the expanded line list,
+                    // so a buffer failure must never skip the send itself.
                 }
             }
 
@@ -82,7 +88,7 @@ class ExpoPushService
                             // v2 channel: channel sound is immutable —
                             // must match CHANNEL_ID in the app's
                             // services/notifications.ts.
-                            'channel_id' => 'wavixa_messages_v2',
+                            'channel_id' => 'wavixa_messages_v3',
                             'sound' => 'notify_tone',
                             'notification_priority' => 'PRIORITY_HIGH',
                             'notification_count' => $count,
@@ -105,22 +111,28 @@ class ExpoPushService
                     ], $data)),
                 ];
 
-                $res = Http::timeout(10)
-                    ->withToken($accessToken)
-                    ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
-                        'message' => $msg,
-                    ]);
+                try {
+                    $res = Http::timeout(10)
+                        ->withToken($accessToken)
+                        ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
+                            'message' => $msg,
+                        ]);
 
-                // Prune dead tokens — FCM 404 = the install is gone; without
-                // this the list grows forever and burns a send per message.
-                if ($res->status() === 404) {
-                    self::dropToken($user, $token);
-                } elseif (!$res->successful()) {
-                    Log::warning('FCM msg push rejected', [
-                        'user' => $userId,
-                        'status' => $res->status(),
-                        'error' => $res->json('error.message'),
-                    ]);
+                    // Prune dead tokens — FCM 404 = the install is gone;
+                    // without this the list grows forever and burns a send
+                    // per message.
+                    if ($res->status() === 404) {
+                        self::dropToken($user, $token);
+                    } elseif (!$res->successful()) {
+                        Log::warning('FCM msg push rejected', [
+                            'user' => $userId,
+                            'status' => $res->status(),
+                            'error' => $res->json('error.message'),
+                        ]);
+                    }
+                } catch (\Throwable $e) {
+                    // One device's transport error must not abort the rest.
+                    Log::warning('FCM msg push send error: ' . $e->getMessage(), ['user' => $userId]);
                 }
             }
         } catch (\Throwable $e) {
@@ -246,7 +258,7 @@ class ExpoPushService
                                         // Reuse the always-created messages
                                         // channel so the tray entry inherits
                                         // the app's custom tone.
-                                        'channel_id' => 'wavixa_messages_v2',
+                                        'channel_id' => 'wavixa_messages_v3',
                                         'notification_priority' => 'PRIORITY_HIGH',
                                     ],
                                 ],

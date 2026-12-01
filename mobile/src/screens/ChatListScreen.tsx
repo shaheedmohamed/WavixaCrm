@@ -43,6 +43,7 @@ import { chatPrefs, FAVORITES_LIST_NAME } from '../services/chatPrefs';
 import { drafts } from '../services/drafts';
 import { BatteryOptimizationPrompt } from '../components/BatteryOptimizationPrompt';
 import { initNotifications } from '../services/notifications';
+import { playIncomingMessage } from '../services/notifySound';
 import { realtime } from '../services/realtime';
 import { appEvents } from '../services/appEvents';
 import { useAuth } from '../context/AuthContext';
@@ -200,6 +201,26 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+  // In-app incoming tone — tracks the newest incoming timestamp seen per
+  // conversation so the realtime event AND the silent poll can only ding
+  // once per message. Seeded on the first fetch (old rows never ding).
+  const lastIncomingTsRef = useRef<Map<number, number>>(new Map());
+  const incomingPrimedRef = useRef(false);
+  const noteIncoming = useCallback(
+    (convId: number | undefined, direction: string | null | undefined, ts: string | number | null | undefined) => {
+      if (!convId || direction !== 'incoming' || !ts) return;
+      const ms = typeof ts === 'number' ? ts : Date.parse(ts);
+      if (!Number.isFinite(ms)) return;
+      const seen = lastIncomingTsRef.current.get(convId) || 0;
+      if (ms <= seen) return;
+      lastIncomingTsRef.current.set(convId, ms);
+      if (!incomingPrimedRef.current) return;
+      if (convId === activeConversationId) return;
+      if (chatPrefs.isMuted(convId)) return;
+      playIncomingMessage();
+    },
+    [activeConversationId]
+  );
   const [chatLists, setChatLists] = useState<ChatList[]>(() => chatCache.getChatLists());
   const [initialLoading, setInitialLoading] = useState(() => !chatCache.getConversations('chats'));
   const [refreshing, setRefreshing] = useState(false);
@@ -432,6 +453,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           }
           chatCache.setConversations(cacheKey, res.conversations);
           chatCache.prefetchConversations(res.conversations.slice(0, 15).map((c) => c.id));
+          for (const c of res.conversations) {
+            noteIncoming(c.id, c.last_message_direction, c.last_message_at);
+          }
+          incomingPrimedRef.current = true;
 
           setConversations((prev) => {
             // Structural sharing: keep the previous object for every row that
@@ -466,7 +491,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
       }
     },
-    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter]
+    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter, noteIncoming]
   );
 
   useEffect(() => {
@@ -528,6 +553,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (ev.type === 'message.new') {
         if (!d.conversation_id) return;
         const patchConv = d.conversation;
+        const incomingMsg = d.message || {};
+        noteIncoming(
+          d.conversation_id,
+          incomingMsg.direction ?? patchConv?.last_message_direction,
+          incomingMsg.timestamp ?? patchConv?.last_message_at
+        );
         const found = conversationsRef.current.some((c) => c.id === d.conversation_id);
         setConversations((prev) => {
           if (!found) return prev;
@@ -602,7 +633,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       off();
       if (refetchTimer) clearTimeout(refetchTimer);
     };
-  }, [fetchConversations, activeConversationId]);
+  }, [fetchConversations, activeConversationId, noteIncoming]);
 
   useEffect(() => {
     if (activeConversationId === null) {

@@ -6,10 +6,10 @@ import * as Application from 'expo-application';
 import { apiClient } from './api';
 import { requestOpenConversation } from './pushNav';
 
-// v2: channel sound is immutable once created — the old wavixa_messages
-// channel on installed devices is locked to notify_ding, so a new id is
-// required for the notification tone to actually change.
-export const CHANNEL_ID = 'wavixa_messages_v2';
+// v3: channel sound is immutable once created — v2 was created on devices
+// with `notify_tone` MISSING from res/raw, so those installs hold a
+// permanently silent channel. A new id is the only way the sound lands.
+export const CHANNEL_ID = 'wavixa_messages_v3';
 export const SOUND_NAME = 'notify_tone.wav';
 
 // The logged-in account — pushes carrying a different data.user_id belong
@@ -151,6 +151,27 @@ export const notifyNewMessage = async (title: string, body: string) => {
   } catch {}
 };
 
+let lastRegisteredToken: string | null = null;
+
+const registerTokenOnBackend = async (token: string): Promise<void> => {
+  if (token === lastRegisteredToken) return;
+  // Tell the backend so message-received webhooks can ping this device.
+  await apiClient
+    .post('/crm/push-token', {
+      token,
+      platform: Platform.OS,
+      device_name: Device.deviceName ?? 'mobile',
+      // The backend picks notification style by build — vc >= 7 renders
+      // its own actionable Notifee card; older builds get the OS-posted
+      // FCM notification.
+      version_code: parseInt(String(Application.nativeBuildVersion ?? '0'), 10) || null,
+    })
+    .then(() => {
+      lastRegisteredToken = token;
+    })
+    .catch(() => {});
+};
+
 /** Register the native FCM device token on the CRM backend (direct FCM —
  *  no Expo push middleman needed). */
 export const registerPushToken = async (): Promise<string | null> => {
@@ -161,24 +182,23 @@ export const registerPushToken = async (): Promise<string | null> => {
     const token = tokenData?.data as string | undefined;
     if (!token) return null;
 
-    // Tell the backend so message-received webhooks can ping this device.
-    await apiClient
-      .post('/crm/push-token', {
-        token,
-        platform: Platform.OS,
-        device_name: Device.deviceName ?? 'mobile',
-        // The backend picks notification style by build — vc >= 7 renders
-        // its own actionable Notifee card; older builds get the OS-posted
-        // FCM notification.
-        version_code: parseInt(String(Application.nativeBuildVersion ?? '0'), 10) || null,
-      })
-      .catch(() => {});
-
+    await registerTokenOnBackend(token);
     return token;
   } catch {
     return null;
   }
 };
+
+// FCM rotates the device token silently (Play services updates, security
+// refreshes, OS upgrades). Without this the backend keeps pushing at the
+// dead token — FCM 404s prune it and the phone hears nothing until the
+// next cold start re-registers.
+try {
+  Notifications.addPushTokenListener((deviceToken) => {
+    const token = (deviceToken?.data as string | undefined) ?? null;
+    if (token) void registerTokenOnBackend(token);
+  });
+} catch {}
 
 /** Called once per app start after login. */
 export const setupPush = async () => {

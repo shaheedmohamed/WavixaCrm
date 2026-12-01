@@ -1037,7 +1037,10 @@ const InteractiveCropOverlay: React.FC<{
     cropCtxRef.current.grantY = e.nativeEvent.pageY;
   };
 
-  const moveCorner = (corner: 'tl' | 'tr' | 'bl' | 'br' | 'move', e: GestureResponderEvent) => {
+  const moveCorner = (
+    corner: 'tl' | 'tr' | 'bl' | 'br' | 'move' | 't' | 'r' | 'b' | 'l',
+    e: GestureResponderEvent
+  ) => {
     const { boxWidth: bw, boxHeight: bh, onChange: cb, startCrop: s, grantX, grantY } = cropCtxRef.current;
     if (!bw || !bh) return;
     const dx = (e.nativeEvent.pageX - grantX) / bw;
@@ -1056,16 +1059,16 @@ const InteractiveCropOverlay: React.FC<{
     let right = s.x + s.w;
     let bottom = s.y + s.h;
 
-    if (corner === 'tl' || corner === 'bl') {
+    if (corner === 'tl' || corner === 'bl' || corner === 'l') {
       left = Math.max(0, Math.min(right - minS, s.x + dx));
     }
-    if (corner === 'tr' || corner === 'br') {
+    if (corner === 'tr' || corner === 'br' || corner === 'r') {
       right = Math.min(1, Math.max(left + minS, s.x + s.w + dx));
     }
-    if (corner === 'tl' || corner === 'tr') {
+    if (corner === 'tl' || corner === 'tr' || corner === 't') {
       top = Math.max(0, Math.min(bottom - minS, s.y + dy));
     }
-    if (corner === 'bl' || corner === 'br') {
+    if (corner === 'bl' || corner === 'br' || corner === 'b') {
       bottom = Math.min(1, Math.max(top + minS, s.y + s.h + dy));
     }
     cb({ x: left, y: top, w: right - left, h: bottom - top });
@@ -1108,8 +1111,39 @@ const InteractiveCropOverlay: React.FC<{
         <View style={[styles.gridLineH, { top: '66.66%' }]} pointerEvents="none" />
       </View>
 
+      {/* Edge grab strips — WhatsApp-style: any side drags independently,
+          not just the corner brackets. */}
       <View
-        style={[styles.cornerHandle, { left: cx - 14, top: cy - 14 }]}
+        style={[styles.edgeHandle, { left: cx + 20, top: cy - 15, width: Math.max(0, cw - 40), height: 30 }]}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={grantCorner}
+        onResponderMove={(e) => moveCorner('t', e)}
+      />
+      <View
+        style={[styles.edgeHandle, { left: cx + 20, top: cy + ch - 15, width: Math.max(0, cw - 40), height: 30 }]}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={grantCorner}
+        onResponderMove={(e) => moveCorner('b', e)}
+      />
+      <View
+        style={[styles.edgeHandle, { left: cx - 15, top: cy + 20, width: 30, height: Math.max(0, ch - 40) }]}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={grantCorner}
+        onResponderMove={(e) => moveCorner('l', e)}
+      />
+      <View
+        style={[styles.edgeHandle, { left: cx + cw - 15, top: cy + 20, width: 30, height: Math.max(0, ch - 40) }]}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={grantCorner}
+        onResponderMove={(e) => moveCorner('r', e)}
+      />
+
+      <View
+        style={[styles.cornerHandle, { left: cx - 18, top: cy - 18 }]}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderGrant={grantCorner}
@@ -1118,7 +1152,7 @@ const InteractiveCropOverlay: React.FC<{
         <View style={[styles.cornerVisual, styles.cornerTL]} />
       </View>
       <View
-        style={[styles.cornerHandle, { left: cx + cw - 14, top: cy - 14 }]}
+        style={[styles.cornerHandle, { left: cx + cw - 18, top: cy - 18 }]}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderGrant={grantCorner}
@@ -1127,7 +1161,7 @@ const InteractiveCropOverlay: React.FC<{
         <View style={[styles.cornerVisual, styles.cornerTR]} />
       </View>
       <View
-        style={[styles.cornerHandle, { left: cx - 14, top: cy + ch - 14 }]}
+        style={[styles.cornerHandle, { left: cx - 18, top: cy + ch - 18 }]}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderGrant={grantCorner}
@@ -1136,7 +1170,7 @@ const InteractiveCropOverlay: React.FC<{
         <View style={[styles.cornerVisual, styles.cornerBL]} />
       </View>
       <View
-        style={[styles.cornerHandle, { left: cx + cw - 14, top: cy + ch - 14 }]}
+        style={[styles.cornerHandle, { left: cx + cw - 18, top: cy + ch - 18 }]}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderGrant={grantCorner}
@@ -1601,14 +1635,18 @@ const styles = StyleSheet.create({
   },
   cornerHandle: {
     position: 'absolute',
-    width: 28,
-    height: 28,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  edgeHandle: {
+    position: 'absolute',
+    backgroundColor: 'transparent',
+  },
   cornerVisual: {
-    width: 18,
-    height: 18,
+    width: 20,
+    height: 20,
     borderColor: '#00A884',
   },
   cornerTL: {

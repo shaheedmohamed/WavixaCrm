@@ -3,16 +3,18 @@ import { View, Text, StyleSheet, Modal, TouchableOpacity, Pressable } from 'reac
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export type AttachmentKind = 'gallery' | 'camera' | 'document';
+export type AttachmentKind = 'gallery' | 'camera' | 'document' | 'paste';
 
 interface AttachmentSheetProps {
   visible: boolean;
   onClose: () => void;
   onSelect: (kind: AttachmentKind) => void;
+  /** Clipboard currently holds an image → offer a paste shortcut. */
+  hasClipboardImage?: boolean;
 }
 
 /** WhatsApp-style attach sheet — gallery, camera, document. */
-export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClose, onSelect }) => {
+export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClose, onSelect, hasClipboardImage }) => {
   const insets = useSafeAreaInsets();
 
   const items: { kind: AttachmentKind; icon: React.ReactNode; label: string; bg: string }[] = [
@@ -34,6 +36,14 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClo
       label: 'مستند',
       bg: '#3B82F6',
     },
+    ...(hasClipboardImage
+      ? [{
+          kind: 'paste' as AttachmentKind,
+          icon: <Ionicons name="clipboard" size={24} color="#FFFFFF" />,
+          label: 'لصق صورة',
+          bg: '#F59E0B',
+        }]
+      : []),
   ];
 
   return (

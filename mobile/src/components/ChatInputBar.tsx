@@ -1,5 +1,6 @@
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -8,6 +9,7 @@ import React, {
 import {
   Alert,
   I18nManager,
+  Image,
   Keyboard,
   StyleSheet,
   Text,
@@ -26,6 +28,8 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from 'expo-audio';
+import * as Clipboard from 'expo-clipboard';
+import type { ClipboardImage } from 'expo-clipboard';
 import { Colors } from '../constants/theme';
 import { drafts } from '../services/drafts';
 import { chatService } from '../services/chatService';
@@ -49,6 +53,8 @@ interface ChatInputBarProps {
   onOpenQuickReplies: () => void;
   /** Long-press the send button → scheduled-message picker. */
   onSchedule?: () => void;
+  /** Clipboard carries an image — user tapped the paste chip. */
+  onPasteImage?: (img: ClipboardImage) => void;
   // Enables per-chat drafts + the outbound "typing…" chatstate relay.
   conversationId?: number;
   /** Group members — enables the @mention suggestion list while typing. */
@@ -77,6 +83,7 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       onOpenCameraQuick,
       onOpenQuickReplies,
       onSchedule,
+      onPasteImage,
       conversationId,
       mentionMembers,
     },
@@ -99,6 +106,36 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     const willCancelSV = useSharedValue(false);
 
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+    // ── Clipboard image paste (WhatsApp-style) ─────────────────────────
+    // RN's TextInput can't receive image paste from the OS menu, so we
+    // watch the clipboard ourselves: when an image lands there, a chip
+    // pops above the composer — tapping it routes into the media composer.
+    const [clipImg, setClipImg] = useState<ClipboardImage | null>(null);
+    const clipDismissedRef = useRef(false);
+
+    const checkClipboardImage = useCallback(async () => {
+      if (!onPasteImage) return;
+      try {
+        const has = await Clipboard.hasImageAsync();
+        if (!has) {
+          setClipImg(null);
+          return;
+        }
+        if (clipDismissedRef.current) return;
+        const img = await Clipboard.getImageAsync({ format: 'png' });
+        setClipImg(img?.data ? img : null);
+      } catch {}
+    }, [onPasteImage]);
+
+    useEffect(() => {
+      void checkClipboardImage();
+      const sub = Clipboard.addClipboardListener(() => {
+        clipDismissedRef.current = false;
+        void checkClipboardImage();
+      });
+      return () => sub.remove();
+    }, [checkClipboardImage]);
 
     // ── @mentions (groups) ────────────────────────────────────────────
     // The composer carries friendly "@Name" tokens; on send each still-
@@ -444,6 +481,35 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     // would destroy the handler and lose the release/lock/cancel events.
     return (
       <View>
+        {clipImg && onPasteImage && (
+          <View style={styles.pasteBar}>
+            <Image source={{ uri: clipImg.data }} style={styles.pasteThumb} />
+            <View style={styles.pasteBody}>
+              <Text style={styles.pasteTitle}>صورة في الحافظة</Text>
+              <Text style={styles.pasteSub}>اضغط لصق لإرسالها</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.pasteBtn}
+              activeOpacity={0.8}
+              onPress={() => {
+                onPasteImage(clipImg);
+                setClipImg(null);
+              }}
+            >
+              <Ionicons name="clipboard-outline" size={15} color="#FFFFFF" />
+              <Text style={styles.pasteBtnText}>لصق</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                clipDismissedRef.current = true;
+                setClipImg(null);
+              }}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={17} color="#667781" />
+            </TouchableOpacity>
+          </View>
+        )}
         {mentionSuggestions.length > 0 && (
           <View style={styles.mentionPanel}>
             {mentionSuggestions.map((m) => {
@@ -624,6 +690,7 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
             }}
             onFocus={() => {
               if (emojiOpen) setEmojiOpen(false);
+              void checkClipboardImage();
             }}
             multiline
             textAlign="right"
@@ -646,6 +713,55 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 );
 
 const styles = StyleSheet.create({
+  pasteBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 10,
+    marginBottom: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 8,
+    gap: 10,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+  },
+  pasteThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: '#E9EDEF',
+  },
+  pasteBody: {
+    flex: 1,
+    alignItems: 'flex-end',
+  },
+  pasteTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#111B21',
+  },
+  pasteSub: {
+    fontSize: 11.5,
+    color: '#667781',
+    marginTop: 1,
+  },
+  pasteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  pasteBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   mentionPanel: {
     marginHorizontal: 10,
     marginBottom: 6,

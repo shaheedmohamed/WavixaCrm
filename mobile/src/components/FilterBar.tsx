@@ -61,8 +61,11 @@ export const buildFilterItems = ({
     { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
     { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
     { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
+    // Agents get the resolved tab (the API scopes it to chats they closed —
+    // a fresh customer message re-pools them) but never the archive drawer,
+    // which the backend hard-empties for them.
     ...(isAgent
-      ? []
+      ? [{ id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' }]
       : [
           { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
           { id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' },
