@@ -357,6 +357,14 @@ export const chatService = {
     return response.data;
   },
 
+  /** Bulk mute upload — local-only mutes (pre-server-mute builds, offline
+   *  toggles) never reached the backend, so pushes kept ringing. Union
+   *  semantics server-side: upserts only, never deletes. */
+  async syncMutes(mutes: { conversation_id: number; muted_until: string | null }[]) {
+    const response = await apiClient.post('/crm/conversations/mutes/sync', { mutes });
+    return response.data;
+  },
+
   async forwardMessage(messageId: string | number, targetConversationIds: number[]) {
     const response = await apiClient.post('/crm/messages/forward', {
       message_id: messageId,

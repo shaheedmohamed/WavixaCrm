@@ -71,21 +71,31 @@ class CrmCheckAlerts extends Command
             'body' => $body,
             'meta' => $meta,
         ]);
-        ExpoPushService::sendDataPush($pref->owner_id, [
-            'type' => 'manager.alert',
-            'alert_id' => (string) $alert->id,
-            'alert_type' => $type,
-            'title' => $title,
-            'body' => $body,
-            'conversation_id' => (string) ($convId ?? ''),
-        ], [
-            // OS-posted copy so the alert survives a killed headless task;
-            // the app dedupes it by tag when it renders the rich card.
-            'title' => $title,
-            'body' => $body,
-            'tag' => 'mgr_' . $alert->id,
-            'channel_id' => 'wavixa_manager',
-        ]);
+        // A chat the owner muted stays silent everywhere — record the alert
+        // row (it shows in-app) but skip the push, same "يسكت خالص" rule as
+        // message notifications.
+        $muted = $convId && \DB::table('crm_conversation_mutes')
+            ->where('conversation_id', $convId)
+            ->where('user_id', $pref->owner_id)
+            ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+            ->exists();
+        if (!$muted) {
+            ExpoPushService::sendDataPush($pref->owner_id, [
+                'type' => 'manager.alert',
+                'alert_id' => (string) $alert->id,
+                'alert_type' => $type,
+                'title' => $title,
+                'body' => $body,
+                'conversation_id' => (string) ($convId ?? ''),
+            ], [
+                // OS-posted copy so the alert survives a killed headless task;
+                // the app dedupes it by tag when it renders the rich card.
+                'title' => $title,
+                'body' => $body,
+                'tag' => 'mgr_' . $alert->id,
+                'channel_id' => 'wavixa_manager',
+            ]);
+        }
     }
 
     private function recentlyAlerted(CrmAlertPref $pref, string $type, int $cooldownMin, ?int $convId = null, ?int $sessionId = null): bool

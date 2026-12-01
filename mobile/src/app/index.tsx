@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -17,6 +17,8 @@ import {
   setOpenConversationHandler,
 } from '../services/pushNav';
 import { consumeInitialNotificationResponse, setupPush } from '../services/notifications';
+import { chatPrefs } from '../services/chatPrefs';
+import { chatService } from '../services/chatService';
 import { LoginScreen } from '../screens/LoginScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { ChatListScreen } from '../screens/ChatListScreen';
@@ -106,6 +108,20 @@ export default function IndexPage() {
     if (token && user) {
       setupPush().catch(() => {});
     }
+  }, [token, user]);
+
+  // Upload local mutes once per login — mutes stored before server-side
+  // muting existed (or toggled offline) never reached the backend, so the
+  // push layer kept ringing them.
+  const mutesSyncedForRef = useRef<number | null>(null);
+  useEffect(() => {
+    const uid = user?.id ?? null;
+    if (!token || !uid || mutesSyncedForRef.current === uid) return;
+    mutesSyncedForRef.current = uid;
+    void chatPrefs.init().then(() => {
+      const mutes = chatPrefs.activeMutes();
+      if (mutes.length) chatService.syncMutes(mutes).catch(() => {});
+    });
   }, [token, user]);
 
   const handleOpenConversation = useCallback(

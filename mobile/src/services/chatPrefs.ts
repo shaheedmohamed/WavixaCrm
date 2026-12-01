@@ -78,6 +78,18 @@ export const chatPrefs = {
     return false;
   },
 
+  /** Every active local mute — uploaded to the backend once per launch so
+   *  pre-server-mute entries (AsyncStorage only) reach the push layer. */
+  activeMutes(): { conversation_id: number; muted_until: string | null }[] {
+    const now = Date.now();
+    return Object.entries(state.mutedUntil)
+      .filter(([, v]) => v === -1 || v > now)
+      .map(([id, v]) => ({
+        conversation_id: Number(id),
+        muted_until: v === -1 ? null : new Date(v).toISOString(),
+      }));
+  },
+
   mute(conversationId: number, durationMs: number | 'forever') {
     state.mutedUntil = {
       ...state.mutedUntil,

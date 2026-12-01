@@ -963,6 +963,35 @@ class WhatsAppWebhookController extends Controller
     }
 
     /**
+     * "System send" = an automated outgoing — static/AI auto-reply or a
+     * scheduled message. No human ever looked at the chat, so the unread
+     * badge must survive it. A NULL sent_by alone doesn't qualify (phone-app
+     * sends are also NULL); the send must be traceable to an automation log.
+     */
+    private function outgoingIsSystemSend(WhatsAppMessage $m): bool
+    {
+        if ($m->sent_by) {
+            return false;
+        }
+        return WhatsAppAutoReplyLog::where('outgoing_message_id', $m->id)->exists()
+            || \App\Models\CrmScheduledMessage::where('sent_message_id', $m->id)->exists();
+    }
+
+    /**
+     * Whether the conversation's newest outgoing row is a system send — the
+     * badge-wipe paths use it to tell "human answered" from "robot echoed".
+     */
+    private function latestOutgoingIsSystemSend(WhatsAppConversation $conv): bool
+    {
+        $lastOut = WhatsAppMessage::where('conversation_id', $conv->id)
+            ->where('direction', 'outgoing')
+            ->orderByDesc('timestamp')
+            ->orderByDesc('id')
+            ->first(['id', 'sent_by']);
+        return $lastOut ? $this->outgoingIsSystemSend($lastOut) : false;
+    }
+
+    /**
      * Anti-delete: the contact used "delete for everyone". The row stays —
      * we only stamp revoked_at and push a realtime badge so agents can see
      * what was deleted and when.
@@ -1147,12 +1176,18 @@ class WhatsAppWebhookController extends Controller
         if (!empty($data['reconcile']) && is_array($data['reads'] ?? null)) {
             $updated = 0;
             if ($session) {
-                // Any chat whose latest message was sent by us cannot still be unread.
+                // Any chat whose latest message was sent by us cannot still be unread —
+                // UNLESS that send was a robot: auto-replies and scheduled
+                // sends mark the phone read without a human ever seeing the
+                // customer's messages, so the badge must survive them.
                 $outgoingStuck = WhatsAppConversation::where('session_id', $session->id)
                     ->where('unread_count', '>', 0)
                     ->where('last_message_direction', 'outgoing')
                     ->get();
                 foreach ($outgoingStuck as $oc) {
+                    if ($this->latestOutgoingIsSystemSend($oc)) {
+                        continue;
+                    }
                     $oc->update(['unread_count' => 0]);
                     $this->broadcastConvReadUpdate($oc);
                     $updated++;
@@ -1175,7 +1210,11 @@ class WhatsAppWebhookController extends Controller
 
                 if ($isRead && (int) $conv->unread_count > 0) {
                     $newUnread = (int) $conv->unread_count;
-                    if ($conv->last_message_direction === 'outgoing') {
+                    if ($conv->last_message_direction === 'outgoing'
+                        && $this->latestOutgoingIsSystemSend($conv)) {
+                        // A system send manufactured this "read" — no human
+                        // saw the customer's messages, the badge stands.
+                    } elseif ($conv->last_message_direction === 'outgoing') {
                         $newUnread = 0;
                     } elseif ($readTs > 0) {
                         $convLastTs = $conv->last_message_at ? $conv->last_message_at->getTimestamp() : 0;
@@ -1639,7 +1678,11 @@ public function messageRevoked(Request $request)
                     $chunkIsFresh = $isOnDemandChunk
                         || !$conversation->last_message_at
                         || ($newestTs && (int) $newestTs >= $conversation->last_message_at->getTimestamp() - 5);
-                    if ($chunkIsFresh && $syncUnread !== $storedUnread) {
+                    // The phone reports unread=0 after ANY send (send=read),
+                    // including robot ones — a system send as the newest
+                    // outgoing must not silently wipe a real unread badge.
+                    if ($chunkIsFresh && $syncUnread !== $storedUnread
+                        && !($syncUnread === 0 && $storedUnread > 0 && $this->latestOutgoingIsSystemSend($conversation))) {
                         $convUpdates['unread_count'] = $syncUnread;
                     }
                 }
@@ -2261,7 +2304,12 @@ public function messageRevoked(Request $request)
             } else {
                 // Reply sent straight from the WhatsApp app — the owner has
                 // clearly seen this chat, so a stale unread badge is wrong.
-                if (($conversation->unread_count ?? 0) > 0) {
+                // SYSTEM sends (auto-reply, scheduled) are NOT a human view:
+                // their echo must not wipe the customer's unread badge —
+                // that's exactly what hid overnight auto-replied chats.
+                if (($conversation->unread_count ?? 0) > 0
+                    && $incomingMessage
+                    && !$this->outgoingIsSystemSend($incomingMessage)) {
                     $convUpdate['unread_count'] = 0;
                 }
                 // A reply from the phone (or another linked device) means the

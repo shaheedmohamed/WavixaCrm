@@ -38,6 +38,22 @@ class ExpoPushService
             // recent lines accumulate here so the updated notification shows
             // the whole unread burst, expanded.
             $convId = (int) ($data['conversation_id'] ?? 0);
+            // Muted chat = total silence for THIS user — every push type
+            // (incoming msg, missed call, …). Caller-side filters exist too;
+            // this is the last line so no caller can forget.
+            if ($convId > 0) {
+                try {
+                    if (\DB::table('crm_conversation_mutes')
+                        ->where('conversation_id', $convId)
+                        ->where('user_id', $userId)
+                        ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+                        ->exists()) {
+                        return;
+                    }
+                } catch (\Throwable $e) {
+                    // Missing table on a sibling backend must not mute pushes.
+                }
+            }
             $data['user_id'] = (string) $userId;
             $tag = null;
             $count = 1;
