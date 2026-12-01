@@ -62,6 +62,9 @@ export interface Conversation {
   // Snoozed chats hide from normal tabs until this timestamp passes.
   snoozed_until?: string | null;
   snoozed_by?: number | null;
+  // Server-side mute mirror (1/0 from a subquery) — syncs the mute across
+  // devices; local chatPrefs still covers the same-device fast path.
+  is_muted?: number | null;
 }
 
 export interface ConversationNote {

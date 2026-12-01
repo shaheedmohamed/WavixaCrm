@@ -18,6 +18,7 @@ import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-ico
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { Conversation, Message, GroupMembersResponse, GroupMember } from '../types/crm';
 import { Config } from '../constants/config';
 import { ChatAvatar } from './ChatAvatar';
@@ -191,6 +192,12 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
   const displayPhone = conversation.contact_phone ? `+${conversation.contact_phone}` : '';
   const sessionLabel = conversation.session?.device_name || `جهاز #${conversation.session_id}`;
 
+  const copyPhone = async () => {
+    if (!displayPhone) return;
+    await Clipboard.setStringAsync(displayPhone).catch(() => {});
+    Alert.alert('تم', 'اتنسخ الرقم');
+  };
+
   return (
     <Modal
       visible={visible}
@@ -276,7 +283,19 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
             )}
 
             {displayPhone ? (
-              <Text style={styles.contactPhone}>{displayPhone}</Text>
+              <View style={styles.phoneRow}>
+                <TouchableOpacity
+                  onLongPress={copyPhone}
+                  delayLongPress={350}
+                  activeOpacity={0.7}
+                  hitSlop={6}
+                >
+                  <Text style={styles.contactPhone}>{displayPhone}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={copyPhone} hitSlop={10} style={styles.copyPhoneBtn}>
+                  <Ionicons name="copy-outline" size={15} color="#8696A0" />
+                </TouchableOpacity>
+              </View>
             ) : null}
 
             <View style={styles.sessionBadge}>
@@ -669,10 +688,18 @@ const styles = StyleSheet.create({
   cancelNameBtn: {
     padding: 6,
   },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+  },
+  copyPhoneBtn: {
+    padding: 2,
+  },
   contactPhone: {
     color: '#8696A0',
     fontSize: 14,
-    marginBottom: 10,
     letterSpacing: 0.5,
   },
   sessionBadge: {

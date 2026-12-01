@@ -129,12 +129,13 @@ export default function IndexPage() {
     [handleOpenConversation]
   );
 
+  const authUserId = user?.id ?? null;
   useEffect(() => {
-    if (!token || !user) return;
+    if (!token || !authUserId) return;
     setOpenConversationHandler(openConversationById);
     void consumeInitialNotificationResponse();
     return () => setOpenConversationHandler(null);
-  }, [token, user, openConversationById]);
+  }, [token, authUserId, openConversationById]);
 
   // Foreground return → wake the socket instantly + fan a refetch out to
   // every subscribed screen (chat list, room, update gate).

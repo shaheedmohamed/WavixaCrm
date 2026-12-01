@@ -349,6 +349,14 @@ export const chatService = {
     return response.data;
   },
 
+  async muteConversation(conversationId: number, muted: boolean, until: string | null = null) {
+    const response = await apiClient.post(`/crm/conversations/${conversationId}/mute`, {
+      muted,
+      until,
+    });
+    return response.data;
+  },
+
   async forwardMessage(messageId: string | number, targetConversationIds: number[]) {
     const response = await apiClient.post('/crm/messages/forward', {
       message_id: messageId,

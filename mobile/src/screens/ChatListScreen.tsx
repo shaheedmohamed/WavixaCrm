@@ -747,12 +747,23 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   }, [selectedScope, fetchConversations]);
 
   const handleMute = useCallback((conv: Conversation, duration: number | 'forever' | null) => {
+    // Local first (instant badge + foreground ding), then mirror to the
+    // backend so pushes go silent too — fire-and-forget, mute must never
+    // break on a flaky network.
     if (duration === null) {
       chatPrefs.unmute(conv.id);
+      chatService.muteConversation(conv.id, false).catch(() => {});
     } else {
       chatPrefs.mute(conv.id, duration);
+      const until = duration === 'forever' ? null : new Date(Date.now() + duration).toISOString();
+      chatService.muteConversation(conv.id, true, until).catch(() => {});
     }
   }, []);
+
+  // Local mute (same-device, instant) OR the server-side mirror (mute set
+  // on another device / survived reinstalls) — either one silences + badges.
+  const isConvMuted = useCallback((item: Conversation) =>
+    chatPrefs.isMuted(item.id) || !!item.is_muted, []);
 
   const handleToggleFavorite = useCallback(async (conv: Conversation) => {
     const nextFav = !chatPrefs.isFavorite(conv.id);
@@ -1093,7 +1104,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onPress: () => setSnoozeConv(item),
       });
 
-      const muted = chatPrefs.isMuted(item.id);
+      const muted = isConvMuted(item);
       const markedUnread = chatPrefs.isMarkedUnread(item.id);
       const leftActions: ConvSwipeAction[] = [
         {
@@ -1129,7 +1140,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       }
       return { leftActions, rightActions };
     },
-    [user, isAgent, handleClaimToMine, handleToggleArchive, handleTogglePin, handleToggleUnread, handleMute]
+    [user, isAgent, handleClaimToMine, handleToggleArchive, handleTogglePin, handleToggleUnread, handleMute, isConvMuted]
   );
 
   const handleBottomTabPress = useCallback(
@@ -1180,7 +1191,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       <ConversationRow
         item={item}
         currentUserId={user?.id}
-        isMuted={chatPrefs.isMuted(item.id)}
+        isMuted={isConvMuted(item)}
         isFavorite={chatPrefs.isFavorite(item.id)}
         isMarkedUnread={chatPrefs.isMarkedUnread(item.id)}
         listTags={listTagsByConvId.get(item.id) || EMPTY_TAGS}
@@ -1204,6 +1215,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       handleLongPressItem,
       buildSwipeActions,
       rowSwipeLock,
+      isConvMuted,
     ]
   );
 
@@ -1619,7 +1631,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
       <ChatContextMenuModal
         conversation={contextConv}
-        isMuted={contextConv ? chatPrefs.isMuted(contextConv.id) : false}
+        isMuted={contextConv ? isConvMuted(contextConv) : false}
         isFavorite={contextConv ? chatPrefs.isFavorite(contextConv.id) : false}
         isMarkedUnread={contextConv ? chatPrefs.isMarkedUnread(contextConv.id) : false}
         canArchive={!isAgent}

@@ -2567,6 +2567,23 @@ public function messageRevoked(Request $request)
                             }
                         }
                         $targets = $targets->filter()->unique()->values();
+                        // Server-side mutes — a chat the user silenced must
+                        // not ring. Local AsyncStorage only hid the badge;
+                        // pushes kept dinging until this filter existed.
+                        try {
+                            $mutedIds = \DB::table('crm_conversation_mutes')
+                                ->where('conversation_id', $conversation->id)
+                                ->whereIn('user_id', $targets)
+                                ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+                                ->pluck('user_id')
+                                ->all();
+                            if ($mutedIds) {
+                                $targets = $targets->reject(fn ($uid) => in_array($uid, $mutedIds, true))->values();
+                            }
+                        } catch (\Throwable $e) {
+                            // Missing table on a sibling backend must not
+                            // silence every push — skip the filter.
+                        }
                         foreach ($targets as $uid) {
                             \App\Services\ExpoPushService::notifyIncoming(
                                 $uid, $title, $body,

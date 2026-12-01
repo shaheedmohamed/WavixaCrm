@@ -1174,8 +1174,10 @@ class CrmController extends Controller
         $owner = $this->resolveOwner();
         $agent = User::where('crm_parent_id', $owner->id)->where('id', $id)->firstOrFail();
 
+        // Resolved chats KEEP their assignment now (ownership survives the
+        // resolve→reopen cycle), so a release must free those too — not just
+        // the open ones.
         $held = WhatsAppConversation::where('assigned_agent_id', $agent->id)
-            ->whereNull('resolved_at')
             ->get();
 
         foreach ($held as $conv) {
@@ -1557,6 +1559,17 @@ class CrmController extends Controller
                 'resolvedBy:id,name',
                 'lastOutgoingUser:id,name',
                 'transferredBy:id,name',
+            ])
+            ->select('whatsapp_conversations.*')
+            ->addSelect([
+                // Server-side mirror of the app's local mute — lets other
+                // devices + the push layer see it too.
+                'is_muted' => \DB::table('crm_conversation_mutes')
+                    ->selectRaw('1')
+                    ->whereColumn('crm_conversation_mutes.conversation_id', 'whatsapp_conversations.id')
+                    ->where('crm_conversation_mutes.user_id', $user->id)
+                    ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+                    ->limit(1),
             ])
             ->whereIn('session_id', $allowedSessionIds);
 
@@ -4090,9 +4103,12 @@ class CrmController extends Controller
     }
 
     /**
-     * End (resolve) a conversation: releases the agent lock so anyone can
-     * pick it up again, stamps a "مكتمل" badge, and optionally stores the
-     * agent's star-rating + note about the customer.
+     * End (resolve) a conversation: stamps a "مكتمل" badge and optionally
+     * stores the agent's star-rating + note. The assignment is kept on
+     * purpose — a chat an agent handled stays THEIRS through the
+     * resolve→reopen cycle, or every reopened chat would fall back into the
+     * shared pool and surface on every teammate's board (the "كل الشاتات
+     * بتظهر لكل الموظفين" complaint).
      */
     public function resolveConversation(Request $request, $id)
     {
@@ -4114,8 +4130,6 @@ class CrmController extends Controller
         \App\Services\ExpoPushService::clearConversation($user->id, $conversation->id);
 
         $conversation->forceFill([
-            'assigned_agent_id' => null,
-            'assigned_at' => null,
             'resolved_at' => now(),
             'resolved_by' => $user->id,
             'unread_count' => 0,
@@ -4314,9 +4328,10 @@ class CrmController extends Controller
             ], 403);
         }
 
+        // Reopening hands the chat back to whoever was handling it — the
+        // assignment survives the resolve→reopen cycle (mirrors the webhook
+        // reopen which never touches it).
         $conversation->forceFill([
-            'assigned_agent_id' => null,
-            'assigned_at' => null,
             'resolved_at' => null,
             'resolved_by' => null,
             'transferred_by' => null,
@@ -4333,6 +4348,44 @@ class CrmController extends Controller
                 'assignedAgent:id,name', 'resolvedBy:id,name', 'transferredBy:id,name',
             ]),
         ]);
+    }
+
+    /**
+     * Per-user conversation mute. The app's local (AsyncStorage) mute only
+     * hid the badge + foreground ding on ONE device; this row lets the
+     * webhook skip muted users when fanning out push notifications — a
+     * muted chat must stay silent on every channel.
+     */
+    public function muteConversation(Request $request, $id)
+    {
+        $request->validate([
+            'muted' => 'required|boolean',
+            'until' => 'nullable|date',
+        ]);
+
+        $user = $request->user();
+        $conversation = WhatsAppConversation::whereIn('session_id', $this->getAllowedSessionIds())
+            ->where('id', $id)
+            ->firstOrFail();
+
+        $now = now();
+        if ($request->boolean('muted')) {
+            \DB::table('crm_conversation_mutes')->updateOrInsert(
+                ['conversation_id' => $conversation->id, 'user_id' => $user->id],
+                [
+                    'muted_until' => $request->filled('until') ? $request->date('until') : null,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]
+            );
+        } else {
+            \DB::table('crm_conversation_mutes')
+                ->where('conversation_id', $conversation->id)
+                ->where('user_id', $user->id)
+                ->delete();
+        }
+
+        return response()->json(['success' => true, 'is_muted' => $request->boolean('muted')]);
     }
 
     /**

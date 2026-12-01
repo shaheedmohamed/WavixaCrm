@@ -42,14 +42,24 @@ try {
 } catch {}
 
 /** Cold-start tap — app was killed, the FCM post launched us. Call once
- *  after auth is hydrated (pushNav queues it if called early anyway). */
+ *  after auth is hydrated (pushNav queues it if called early anyway).
+ *  getLastNotificationResponseAsync keeps returning the LAST tapped
+ *  notification forever — without the once-guard + explicit clear, any
+ *  re-run of the calling effect replays it and ejects the agent mid-chat
+ *  into a stale group ("بيفتح شات الجروب لوحده"). */
+let initialResponseConsumed = false;
 export const consumeInitialNotificationResponse = async () => {
+  if (initialResponseConsumed) return;
+  initialResponseConsumed = true;
   try {
     const response = await Notifications.getLastNotificationResponseAsync();
     const d = response?.notification?.request?.content?.data as
       | { conversation_id?: string | number }
       | undefined;
     if (d?.conversation_id) requestOpenConversation(d.conversation_id);
+  } catch {}
+  try {
+    await Notifications.clearLastNotificationResponseAsync();
   } catch {}
 };
 
