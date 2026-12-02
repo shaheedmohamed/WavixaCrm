@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Animated, AppState, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { File } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Application from 'expo-application';
@@ -11,132 +13,240 @@ import {
   updateAvailable,
   type LatestApk,
 } from '../services/appUpdate';
-import { ForceUpdateScreen, type UpdatePhase } from './ForceUpdateScreen';
+import { Colors } from '../constants/theme';
 
 const RECHECK_MS = 5 * 60 * 1000;
+// "لاحقاً" isn't forever — the strip comes back after this so a delayed
+// update still nags until it's installed.
+const REMIND_MS = 30 * 60 * 1000;
+
+type GatePhase = 'idle' | 'downloading' | 'ready' | 'install_blocked' | 'error';
 
 /**
- * Update wall mounted above the whole app in _layout.tsx. Polls the public
- * /api/app-release/latest endpoint on launch, every foreground return and on
- * a 5-minute timer — plus instantly via the `app.update` realtime event the
- * backend broadcasts when crm:apk-publish runs. Mandatory releases block the
- * app until the new APK is installed; optional ones can be dismissed.
+ * Silent self-update. Polls /api/app-release/latest on launch, every
+ * foreground return and on a 5-minute timer — plus instantly via the
+ * `app.update` realtime event. A pending release downloads in the
+ * background with zero UI; only once the APK is verified does a thin top
+ * banner offer the install. Nothing ever blocks the app — the user can
+ * dismiss the strip and keep working; it reappears on the next version.
  *
  * Android only — iOS builds ignore the gate entirely.
  */
 export const UpdateGate: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const [latest, setLatest] = useState<LatestApk | null>(null);
-  const [phase, setPhase] = useState<UpdatePhase>('downloading');
-  const [written, setWritten] = useState(0);
-  const [checking, setChecking] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
+  const [phase, setPhase] = useState<GatePhase>('idle');
+  // Dismissal is per-version — a newer publish re-shows the banner.
+  const [dismissedFor, setDismissedFor] = useState(0);
+  const [connBusy, setConnBusy] = useState(false);
   const fileRef = useRef<File | null>(null);
   const busyRef = useRef(false);
+  // 60s between download attempts — a failing endpoint must not hot-loop
+  // a 130MB fetch every render cycle.
+  const lastAttemptRef = useRef(0);
   const latestRef = useRef<LatestApk | null>(null);
-
-  const visible = !!latest && (latest.mandatory || !dismissed);
+  const remindTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [slide] = useState(() => new Animated.Value(-1));
 
   const check = useCallback(async () => {
     if (Platform.OS !== 'android') return;
-    setChecking(true);
     const rel = await fetchLatestRelease();
-    setChecking(false);
     if (!updateAvailable(rel)) {
       latestRef.current = null;
       setLatest(null);
       fileRef.current = null;
       return;
     }
-    // A newer release was published while an older download sat on the wall —
-    // drop the stale file so the effect below refetches the right APK.
+    // A newer release landed while an older download sat ready — drop the
+    // stale file so the effect below fetches the right APK.
     if (rel!.version_code !== latestRef.current?.version_code) {
       fileRef.current = null;
+      lastAttemptRef.current = 0; // fresh publish — bypass the retry cooldown
+      setPhase('idle');
     }
     latestRef.current = rel;
     setLatest(rel);
-    if (rel!.mandatory) setDismissed(false);
   }, []);
 
   const startDownload = useCallback(async (rel: LatestApk) => {
-    if (busyRef.current) return;
+    if (busyRef.current || Date.now() - lastAttemptRef.current < 60_000) return;
     busyRef.current = true;
+    lastAttemptRef.current = Date.now();
     setPhase('downloading');
-    setWritten(0);
     try {
-      const file = await downloadApk(rel, (w) => setWritten(w));
+      const file = await downloadApk(rel);
       fileRef.current = file;
-      setPhase('installing');
-      const res = await launchInstaller(file);
-      if (res !== 'installer') setPhase('install_blocked');
+      setPhase('ready');
     } catch {
+      // Silent — the next 5-min/foreground check retries automatically.
       setPhase('error');
     } finally {
       busyRef.current = false;
     }
   }, []);
 
-  const relaunchInstaller = useCallback(async () => {
+  const install = useCallback(async () => {
     const file = fileRef.current;
     if (!file) return;
-    setPhase('installing');
     const res = await launchInstaller(file);
     if (res !== 'installer') setPhase('install_blocked');
   }, []);
 
-  // Kick off the download as soon as a pending release becomes visible.
+  const dismiss = useCallback((versionCode: number) => {
+    setDismissedFor(versionCode);
+    if (remindTimer.current) clearTimeout(remindTimer.current);
+    remindTimer.current = setTimeout(() => setDismissedFor(0), REMIND_MS);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (remindTimer.current) clearTimeout(remindTimer.current);
+    },
+    []
+  );
+
+  // Download kicks off the moment a pending release is known — the wall is
+  // gone, so nothing waits for visibility.
   useEffect(() => {
-    if (visible && latest && !fileRef.current && !busyRef.current && phase !== 'error') {
+    if (latest && !fileRef.current && !busyRef.current && phase !== 'downloading') {
       startDownload(latest);
     }
-  }, [visible, latest, dismissed, phase, startDownload]);
+  }, [latest, phase, startDownload]);
 
   useEffect(() => {
-    // Deferred so the initial check doesn't setState synchronously in the
-    // effect body (react-hooks/set-state-in-effect).
     const kickoff = setTimeout(check, 0);
     const timer = setInterval(check, RECHECK_MS);
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       check();
-      // Returning from the unknown-sources settings screen → resume the
-      // installer automatically; the APK is already downloaded and verified.
-      if (phase === 'install_blocked' && fileRef.current) {
-        relaunchInstaller();
-      }
+      // Back from the unknown-sources screen → resume the installer
+      // automatically; the APK is already downloaded and verified.
+      if (phase === 'install_blocked' && fileRef.current) install();
     });
     const offRealtime = realtime.on((ev) => {
       if (ev.type === 'app.update') check();
+    });
+    const offStatus = realtime.onStatus((s) => {
+      setConnBusy(s === 'connecting' || s === 'disconnected');
     });
     return () => {
       clearTimeout(kickoff);
       clearInterval(timer);
       sub.remove();
       offRealtime();
+      offStatus();
     };
-  }, [check, phase, relaunchInstaller]);
+  }, [check, phase, install]);
 
-  if (!visible || !latest) return null;
+  const bannerVisible =
+    !!latest &&
+    ((phase === 'ready' && latest.version_code !== dismissedFor) || phase === 'install_blocked');
+
+  useEffect(() => {
+    Animated.timing(slide, {
+      toValue: bannerVisible ? 0 : -1,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+  }, [bannerVisible, slide]);
+
+  if (!latest) return null;
+
+  const top = insets.top + (connBusy ? 34 : 0);
+  const blocked = phase === 'install_blocked';
 
   return (
-    <ForceUpdateScreen
-      latest={latest}
-      phase={phase}
-      written={written}
-      total={latest.size_bytes}
-      checking={checking}
-      onInstall={() => {
-        if (fileRef.current) relaunchInstaller();
-        else startDownload(latest);
-      }}
-      onRetry={() => startDownload(latest)}
-      onOpenSettings={() => {
-        IntentLauncher.startActivityAsync(
-          IntentLauncher.ActivityAction.MANAGE_UNKNOWN_APP_SOURCES,
-          { data: `package:${Application.applicationId}` }
-        ).catch(() => {});
-      }}
-      onRecheck={check}
-      onDismiss={latest.mandatory ? undefined : () => setDismissed(true)}
-    />
+    <Animated.View
+      pointerEvents={bannerVisible ? 'auto' : 'none'}
+      style={[
+        styles.wrap,
+        {
+          paddingTop: top,
+          transform: [
+            {
+              translateY: slide.interpolate({
+                inputRange: [-1, 0],
+                outputRange: [-(top + 72), 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      <View style={styles.card}>
+        <Ionicons
+          name={blocked ? 'shield-checkmark-outline' : 'arrow-down-circle'}
+          size={22}
+          color={Colors.primary}
+        />
+        <View style={styles.textWrap}>
+          <Text style={styles.title}>
+            {blocked ? 'محتاج إذن التثبيت' : `تحديث ${latest.version_name} جاهز`}
+          </Text>
+          <Text style={styles.sub}>
+            {blocked
+              ? 'فعّل «تثبيت من مصادر غير معروفة» من الإعدادات'
+              : 'ثبّته — مش هياخد دقيقة'}
+          </Text>
+        </View>
+        <TouchableOpacity
+          style={styles.actionBtn}
+          activeOpacity={0.85}
+          onPress={blocked
+            ? () =>
+                IntentLauncher.startActivityAsync(
+                  IntentLauncher.ActivityAction.MANAGE_UNKNOWN_APP_SOURCES,
+                  { data: `package:${Application.applicationId}` }
+                ).catch(() => {})
+            : install}
+        >
+          <Text style={styles.actionText}>{blocked ? 'الإعدادات' : 'ثبّت'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.dismissBtn}
+          hitSlop={10}
+          onPress={() => dismiss(latest.version_code)}
+        >
+          <Ionicons name="close" size={17} color="#8A9BA8" />
+        </TouchableOpacity>
+      </View>
+    </Animated.View>
   );
 };
+
+const styles = StyleSheet.create({
+  wrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 998,
+    paddingHorizontal: 10,
+    paddingBottom: 4,
+  },
+  card: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  textWrap: { flex: 1, alignItems: 'flex-end' },
+  title: { fontSize: 13.5, fontWeight: '800', color: '#111B21', textAlign: 'right' },
+  sub: { fontSize: 11.5, color: '#667781', textAlign: 'right', marginTop: 1 },
+  actionBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  actionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  dismissBtn: { padding: 4 },
+});
