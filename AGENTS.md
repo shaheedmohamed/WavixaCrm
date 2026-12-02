@@ -146,12 +146,19 @@ module stays disabled (`expo.modules.updates.ENABLED=false` in the manifest).
   `Application.nativeBuildVersion` (versionCode) — never versionName.
 - **App side:** `UpdateGate` (`mobile/src/components/UpdateGate.tsx`, mounted
   in `_layout.tsx`) checks on launch / AppState-active / 5-min timer /
-  `app.update` realtime event. `services/appUpdate.ts` downloads via
-  `File.createDownloadTask` to `Paths.cache`, verifies size+sha256, then fires
-  `ACTION_VIEW` on `file.contentUri` (expo-file-system's own FileProvider) →
-  system installer. Requires `REQUEST_INSTALL_PACKAGES` (in AndroidManifest +
-  app.json android.permissions). If "install unknown apps" is off, the flow
-  deep-links to `MANAGE_UNKNOWN_APP_SOURCES` and resumes on return.
+  `app.update` realtime event (15s min between checks). `services/appUpdate.ts`
+  downloads via `File.createDownloadTask` to `Paths.cache`, verifies
+  size+sha256, then fires `ACTION_VIEW` on `file.contentUri`
+  (expo-file-system's own FileProvider) → system installer. Requires
+  `REQUEST_INSTALL_PACKAGES` (in AndroidManifest + app.json
+  android.permissions). Since vc23 there is NO blocking wall — the APK
+  downloads silently in the background, then a top banner ("تحديث X جاهز —
+  ثبّت / ×") appears; × snoozes it for 30 min (REMIND_MS), a newer release
+  resets the snooze. If "install unknown apps" is off the banner deep-links
+  to `MANAGE_UNKNOWN_APP_SOURCES` and auto-resumes the installer ONCE on
+  return (`wentToSettingsRef` — a blind auto-resume on every foreground
+  traps the app in an intent loop: settings pops back up by itself, seen
+  live 12-02). Downloads retry with a 60s cooldown on failure.
 - Android cannot fully silently self-update (needs device-owner/root/Play
   Store) — the user taps "update" once in the system dialog; everything else
   is automatic, no browser involved.

@@ -44,12 +44,22 @@ export const UpdateGate: React.FC = () => {
   // 60s between download attempts — a failing endpoint must not hot-loop
   // a 130MB fetch every render cycle.
   const lastAttemptRef = useRef(0);
+  // Auto-resume the installer ONLY right after we sent the user to the
+  // unknown-sources screen. Re-firing on every foreground return loops
+  // the settings intent forever — the app pops back up by itself.
+  const wentToSettingsRef = useRef(false);
+  const installBusyRef = useRef(false);
+  const lastCheckRef = useRef(0);
   const latestRef = useRef<LatestApk | null>(null);
   const remindTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [slide] = useState(() => new Animated.Value(-1));
 
-  const check = useCallback(async () => {
+  const check = useCallback(async (force = false) => {
     if (Platform.OS !== 'android') return;
+    // Hard floor on check frequency — a foreground/retap storm must not
+    // hammer the endpoint (seen live: ~1.1s hits from a looping device).
+    if (!force && Date.now() - lastCheckRef.current < 15_000) return;
+    lastCheckRef.current = Date.now();
     const rel = await fetchLatestRelease();
     if (!updateAvailable(rel)) {
       latestRef.current = null;
@@ -87,9 +97,14 @@ export const UpdateGate: React.FC = () => {
 
   const install = useCallback(async () => {
     const file = fileRef.current;
-    if (!file) return;
-    const res = await launchInstaller(file);
-    if (res !== 'installer') setPhase('install_blocked');
+    if (!file || installBusyRef.current) return;
+    installBusyRef.current = true;
+    try {
+      const res = await launchInstaller(file);
+      if (res !== 'installer') setPhase('install_blocked');
+    } finally {
+      installBusyRef.current = false;
+    }
   }, []);
 
   const dismiss = useCallback((versionCode: number) => {
@@ -119,9 +134,13 @@ export const UpdateGate: React.FC = () => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       check();
-      // Back from the unknown-sources screen → resume the installer
-      // automatically; the APK is already downloaded and verified.
-      if (phase === 'install_blocked' && fileRef.current) install();
+      // Back from the unknown-sources screen → resume the installer once.
+      // Only when WE sent them there — a blind install_blocked → launch on
+      // every foreground traps the app in an intent loop.
+      if (phase === 'install_blocked' && fileRef.current && wentToSettingsRef.current) {
+        wentToSettingsRef.current = false;
+        install();
+      }
     });
     const offRealtime = realtime.on((ev) => {
       if (ev.type === 'app.update') check();
@@ -193,11 +212,13 @@ export const UpdateGate: React.FC = () => {
           style={styles.actionBtn}
           activeOpacity={0.85}
           onPress={blocked
-            ? () =>
+            ? () => {
+                wentToSettingsRef.current = true;
                 IntentLauncher.startActivityAsync(
                   IntentLauncher.ActivityAction.MANAGE_UNKNOWN_APP_SOURCES,
                   { data: `package:${Application.applicationId}` }
-                ).catch(() => {})
+                ).catch(() => {});
+              }
             : install}
         >
           <Text style={styles.actionText}>{blocked ? 'الإعدادات' : 'ثبّت'}</Text>

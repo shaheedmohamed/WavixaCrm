@@ -970,7 +970,7 @@ class WhatsAppWebhookController extends Controller
      */
     private function outgoingIsSystemSend(WhatsAppMessage $m): bool
     {
-        if ($m->sent_by) {
+        if ($m->sent_by_user_id) {
             return false;
         }
         return WhatsAppAutoReplyLog::where('outgoing_message_id', $m->id)->exists()
@@ -987,7 +987,7 @@ class WhatsAppWebhookController extends Controller
             ->where('direction', 'outgoing')
             ->orderByDesc('timestamp')
             ->orderByDesc('id')
-            ->first(['id', 'sent_by']);
+            ->first(['id', 'sent_by_user_id']);
         return $lastOut ? $this->outgoingIsSystemSend($lastOut) : false;
     }
 
@@ -2307,10 +2307,16 @@ public function messageRevoked(Request $request)
                 // SYSTEM sends (auto-reply, scheduled) are NOT a human view:
                 // their echo must not wipe the customer's unread badge —
                 // that's exactly what hid overnight auto-replied chats.
-                if (($conversation->unread_count ?? 0) > 0
-                    && $incomingMessage
-                    && !$this->outgoingIsSystemSend($incomingMessage)) {
-                    $convUpdate['unread_count'] = 0;
+                // The row upsert below hasn't run yet — resolve the echo by
+                // stanza id (system sends were stored at dispatch time).
+                if (($conversation->unread_count ?? 0) > 0 && $messageId) {
+                    $echoRow = tap(
+                        WhatsAppMessage::where('message_id', $messageId),
+                        fn ($q) => $this->scopeToAccount($q, $session)
+                    )->first(['id', 'sent_by_user_id']);
+                    if (!$echoRow || !$this->outgoingIsSystemSend($echoRow)) {
+                        $convUpdate['unread_count'] = 0;
+                    }
                 }
                 // A reply from the phone (or another linked device) means the
                 // thread is live again — reopen a completed chat exactly like
