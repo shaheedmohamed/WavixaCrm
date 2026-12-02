@@ -230,7 +230,7 @@ const handleMessagePushData = async (d: any) => {
   // Muted conversation = absolute silence — the local check is the last
   // line even if a push slips past the server-side filter.
   try { await chatPrefs.init(); } catch {}
-  if (chatPrefs.isMuted(Number(d?.conversation_id))) return;
+  if (chatPrefs.isMuted(Number(d?.conversation_id), d?.chat_jid)) return;
   // Foreground: the realtime channel + in-app banner already cover this —
   // don't paint a tray card while the agent is staring at the app.
   if (AppState.currentState === 'active') return;
@@ -252,7 +252,7 @@ const handleCallPushData = async (d: any) => {
     // Watchdog alerts on a muted chat stay silent too — the alert row is
     // still recorded server-side; only the push is suppressed.
     try { await chatPrefs.init(); } catch {}
-    if (!chatPrefs.isMuted(Number(d?.conversation_id))) {
+    if (!chatPrefs.isMuted(Number(d?.conversation_id), d?.chat_jid)) {
       await showManagerAlert(d);
     }
   }

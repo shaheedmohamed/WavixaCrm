@@ -75,13 +75,16 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
   }, [convId]);
 
   useEffect(() => {
-    if (conversation) {
+    if (convId) {
       Promise.resolve().then(() => {
         setDraft('');
         load();
       });
     }
-  }, [conversation, load]);
+    // convId, not `conversation`: the parent replaces the conv object on
+    // every realtime message.new — an object dep re-fires this and wipes
+    // the note mid-typing. The scalar only changes on a real chat switch.
+  }, [convId, load]);
 
   useEffect(() => {
     if (conversation) onChanged?.(notes.length);

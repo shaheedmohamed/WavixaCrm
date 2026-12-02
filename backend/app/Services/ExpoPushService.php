@@ -40,13 +40,17 @@ class ExpoPushService
             $convId = (int) ($data['conversation_id'] ?? 0);
             // Muted chat = total silence for THIS user — every push type
             // (incoming msg, missed call, …). Caller-side filters exist too;
-            // this is the last line so no caller can forget.
+            // this is the last line so no caller can forget. The match is by
+            // contact_jid, not row id: the same chat can exist as several
+            // rows (session/LID twins) and muting one must silence them all.
             if ($convId > 0) {
                 try {
-                    if (\DB::table('crm_conversation_mutes')
-                        ->where('conversation_id', $convId)
-                        ->where('user_id', $userId)
-                        ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+                    $jid = \DB::table('whatsapp_conversations')->where('id', $convId)->value('contact_jid');
+                    if ($jid && \DB::table('crm_conversation_mutes as m')
+                        ->join('whatsapp_conversations as mc', 'mc.id', '=', 'm.conversation_id')
+                        ->where('mc.contact_jid', $jid)
+                        ->where('m.user_id', $userId)
+                        ->where(fn ($q) => $q->whereNull('m.muted_until')->orWhere('m.muted_until', '>', now()))
                         ->exists()) {
                         return;
                     }

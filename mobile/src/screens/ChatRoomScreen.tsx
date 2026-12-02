@@ -777,7 +777,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               !knownIncomingIds.current.has(m.id ?? m.message_id)
           );
           if (freshIncoming.length > 0) {
-            if (!chatPrefs.isMuted(initialConv.id)) {
+            if (!chatPrefs.isMuted(initialConv.id, initialConv.contact_jid)) {
               playChatIncoming();
             }
             if (scrolledUpRef.current) {
@@ -878,7 +878,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         }
       }
     },
-    [initialConv.id, isDeadConversation, syncToCache, focusMessageId]
+    [initialConv.id, initialConv.contact_jid, isDeadConversation, syncToCache, focusMessageId]
   );
 
   useEffect(() => {
@@ -1014,7 +1014,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         setMessages((prev) => mergeChronologicalMessages(prev, [m], 'append_newer'));
         if (m.direction === 'incoming') {
           knownIncomingIds.current.add(m.id ?? m.message_id);
-          if (!chatPrefs.isMuted(initialConv.id)) playChatIncoming();
+          if (!chatPrefs.isMuted(initialConv.id, initialConv.contact_jid)) playChatIncoming();
           if (scrolledUpRef.current) setNewBelowCount((c) => c + 1);
         }
         if (d.conversation) {
@@ -1092,7 +1092,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       off();
       if (reconcileTimer) clearTimeout(reconcileTimer);
     };
-  }, [initialConv.id, fetchLatestWindow]);
+  }, [initialConv.id, initialConv.contact_jid, fetchLatestWindow]);
 
   // One lightweight fetch on mount — the notes icon gets a dot when the
   // conversation has handover notes for the next shift.

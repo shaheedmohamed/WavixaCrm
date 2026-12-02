@@ -211,7 +211,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       convId: number | undefined,
       direction: string | null | undefined,
       ts: string | number | null | undefined,
-      assignedAgentId?: number | null
+      assignedAgentId?: number | null,
+      contactJid?: string | null
     ) => {
       if (!convId || direction !== 'incoming' || !ts) return;
       const ms = typeof ts === 'number' ? ts : Date.parse(ts);
@@ -225,7 +226,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       // message.new here too even though it can't appear in my list. Only
       // the pool (unassigned) and my own chats may ding.
       if (isAgent && assignedAgentId != null && assignedAgentId !== user?.id) return;
-      if (chatPrefs.isMuted(convId)) return;
+      if (chatPrefs.isMuted(convId, contactJid)) return;
       playIncomingMessage();
     },
     [activeConversationId, isAgent, user?.id]
@@ -463,7 +464,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           chatCache.setConversations(cacheKey, res.conversations);
           chatCache.prefetchConversations(res.conversations.slice(0, 15).map((c) => c.id));
           for (const c of res.conversations) {
-            noteIncoming(c.id, c.last_message_direction, c.last_message_at, c.assigned_agent_id);
+            noteIncoming(c.id, c.last_message_direction, c.last_message_at, c.assigned_agent_id, c.contact_jid);
           }
           incomingPrimedRef.current = true;
 
@@ -568,7 +569,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           incomingMsg.direction ?? patchConv?.last_message_direction,
           incomingMsg.timestamp ?? patchConv?.last_message_at,
           patchConv?.assigned_agent_id ??
-            conversationsRef.current.find((x) => x.id === d.conversation_id)?.assigned_agent_id
+            conversationsRef.current.find((x) => x.id === d.conversation_id)?.assigned_agent_id,
+          patchConv?.contact_jid ??
+            conversationsRef.current.find((x) => x.id === d.conversation_id)?.contact_jid
         );
         const found = conversationsRef.current.some((c) => c.id === d.conversation_id);
         setConversations((prev) => {
@@ -762,10 +765,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     // backend so pushes go silent too — fire-and-forget, mute must never
     // break on a flaky network.
     if (duration === null) {
-      chatPrefs.unmute(conv.id);
+      chatPrefs.unmute(conv.id, conv.contact_jid);
       chatService.muteConversation(conv.id, false).catch(() => {});
     } else {
-      chatPrefs.mute(conv.id, duration);
+      chatPrefs.mute(conv.id, duration, conv.contact_jid);
       const until = duration === 'forever' ? null : new Date(Date.now() + duration).toISOString();
       chatService.muteConversation(conv.id, true, until).catch(() => {});
     }
@@ -773,8 +776,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   // Local mute (same-device, instant) OR the server-side mirror (mute set
   // on another device / survived reinstalls) — either one silences + badges.
+  // The jid key covers session/LID twin rows of the same chat.
   const isConvMuted = useCallback((item: Conversation) =>
-    chatPrefs.isMuted(item.id) || !!item.is_muted, []);
+    chatPrefs.isMuted(item.id, item.contact_jid) || !!item.is_muted, []);
 
   const handleToggleFavorite = useCallback(async (conv: Conversation) => {
     const nextFav = !chatPrefs.isFavorite(conv.id);

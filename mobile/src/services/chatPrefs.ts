@@ -5,6 +5,9 @@ export const FAVORITES_LIST_NAME = 'المفضلة';
 
 interface StoredPrefs {
   mutedUntil: Record<string, number>;
+  /** Same mutes keyed by contact_jid — a chat can exist as several rows
+   *  (session/LID twins), so the jid mute silences every copy at once. */
+  mutedJids: Record<string, number>;
   markedUnread: number[];
   favoriteIds: number[];
   groupsInChats: boolean;
@@ -16,6 +19,7 @@ interface StoredPrefs {
 
 let state: StoredPrefs = {
   mutedUntil: {},
+  mutedJids: {},
   markedUnread: [],
   favoriteIds: [],
   groupsInChats: false,
@@ -47,6 +51,7 @@ export const chatPrefs = {
         const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
         state = {
           mutedUntil: parsed.mutedUntil || {},
+          mutedJids: parsed.mutedJids || {},
           markedUnread: Array.isArray(parsed.markedUnread) ? parsed.markedUnread : [],
           favoriteIds: Array.isArray(parsed.favoriteIds) ? parsed.favoriteIds : [],
           groupsInChats: parsed.groupsInChats === true,
@@ -68,14 +73,22 @@ export const chatPrefs = {
     };
   },
 
-  isMuted(conversationId: number): boolean {
-    const val = state.mutedUntil[String(conversationId)];
-    if (!val) return false;
-    if (val === -1) return true;
-    if (val > Date.now()) return true;
-    delete state.mutedUntil[String(conversationId)];
-    persist();
-    return false;
+  isMuted(conversationId: number, contactJid?: string | null): boolean {
+    const keys: [Record<string, number>, string][] = [[state.mutedUntil, String(conversationId)]];
+    if (contactJid) keys.push([state.mutedJids, contactJid]);
+    let muted = false;
+    let dirty = false;
+    for (const [map, key] of keys) {
+      const val = map[key];
+      if (!val) continue;
+      if (val === -1 || val > Date.now()) muted = true;
+      else {
+        delete map[key];
+        dirty = true;
+      }
+    }
+    if (dirty) persist();
+    return muted;
   },
 
   /** Every active local mute — uploaded to the backend once per launch so
@@ -90,20 +103,23 @@ export const chatPrefs = {
       }));
   },
 
-  mute(conversationId: number, durationMs: number | 'forever') {
-    state.mutedUntil = {
-      ...state.mutedUntil,
-      [String(conversationId)]: durationMs === 'forever' ? -1 : Date.now() + durationMs,
-    };
+  mute(conversationId: number, durationMs: number | 'forever', contactJid?: string | null) {
+    const until = durationMs === 'forever' ? -1 : Date.now() + durationMs;
+    state.mutedUntil = { ...state.mutedUntil, [String(conversationId)]: until };
+    if (contactJid) state.mutedJids = { ...state.mutedJids, [contactJid]: until };
     persist();
     emit();
   },
 
-  unmute(conversationId: number) {
-    if (!state.mutedUntil[String(conversationId)]) return;
+  unmute(conversationId: number, contactJid?: string | null) {
     const next = { ...state.mutedUntil };
     delete next[String(conversationId)];
     state.mutedUntil = next;
+    if (contactJid) {
+      const nextJ = { ...state.mutedJids };
+      delete nextJ[contactJid];
+      state.mutedJids = nextJ;
+    }
     persist();
     emit();
   },

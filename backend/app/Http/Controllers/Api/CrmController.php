@@ -1563,12 +1563,14 @@ class CrmController extends Controller
             ->select('whatsapp_conversations.*')
             ->addSelect([
                 // Server-side mirror of the app's local mute — lets other
-                // devices + the push layer see it too.
-                'is_muted' => \DB::table('crm_conversation_mutes')
+                // devices + the push layer see it too. Matched by contact_jid
+                // so a mute covers every session/LID twin row of the chat.
+                'is_muted' => \DB::table('crm_conversation_mutes as m')
+                    ->join('whatsapp_conversations as mc', 'mc.id', '=', 'm.conversation_id')
                     ->selectRaw('1')
-                    ->whereColumn('crm_conversation_mutes.conversation_id', 'whatsapp_conversations.id')
-                    ->where('crm_conversation_mutes.user_id', $user->id)
-                    ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+                    ->whereColumn('mc.contact_jid', 'whatsapp_conversations.contact_jid')
+                    ->where('m.user_id', $user->id)
+                    ->where(fn ($q) => $q->whereNull('m.muted_until')->orWhere('m.muted_until', '>', now()))
                     ->limit(1),
             ])
             ->whereIn('session_id', $allowedSessionIds);
@@ -4369,23 +4371,75 @@ class CrmController extends Controller
             ->firstOrFail();
 
         $now = now();
+        // The same chat can exist as several rows (session/LID twins) — the
+        // mute must cover every sibling or pushes keep arriving on the twin.
+        $sibIds = WhatsAppConversation::whereIn('session_id', $this->getAllowedSessionIds())
+            ->where('contact_jid', $conversation->contact_jid)
+            ->pluck('id');
         if ($request->boolean('muted')) {
-            \DB::table('crm_conversation_mutes')->updateOrInsert(
-                ['conversation_id' => $conversation->id, 'user_id' => $user->id],
-                [
-                    'muted_until' => $request->filled('until') ? $request->date('until') : null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]
-            );
+            $until = $request->filled('until') ? $request->date('until') : null;
+            foreach ($sibIds as $cid) {
+                \DB::table('crm_conversation_mutes')->updateOrInsert(
+                    ['conversation_id' => $cid, 'user_id' => $user->id],
+                    [
+                        'muted_until' => $until,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]
+                );
+            }
         } else {
             \DB::table('crm_conversation_mutes')
-                ->where('conversation_id', $conversation->id)
+                ->whereIn('conversation_id', $sibIds)
                 ->where('user_id', $user->id)
                 ->delete();
         }
 
         return response()->json(['success' => true, 'is_muted' => $request->boolean('muted')]);
+    }
+
+    /**
+     * Bulk mute upload — the app ships its pre-server local mutes (and any
+     * made while offline) once per auth. Additive only: a mute is never
+     * removed here so another device's unmute can't be clobbered by a stale
+     * phone. Each mute lands on every twin row sharing the contact_jid.
+     */
+    public function syncConversationMutes(Request $request)
+    {
+        $request->validate([
+            'mutes' => 'present|array|max:1000',
+            'mutes.*.conversation_id' => 'required|integer',
+            'mutes.*.muted_until' => 'nullable|date',
+        ]);
+
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $now = now();
+        $synced = 0;
+
+        foreach ((array) $request->input('mutes', []) as $m) {
+            $conv = WhatsAppConversation::whereIn('session_id', $allowed)
+                ->find((int) ($m['conversation_id'] ?? 0));
+            if (!$conv) continue;
+            $until = !empty($m['muted_until']) ? \Carbon\Carbon::parse($m['muted_until']) : null;
+            if ($until && $until->lte($now)) continue;
+            $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+                ->where('contact_jid', $conv->contact_jid)
+                ->pluck('id');
+            foreach ($sibIds as $cid) {
+                \DB::table('crm_conversation_mutes')->updateOrInsert(
+                    ['conversation_id' => $cid, 'user_id' => $user->id],
+                    [
+                        'muted_until' => $until,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]
+                );
+                $synced++;
+            }
+        }
+
+        return response()->json(['success' => true, 'synced' => $synced]);
     }
 
     /**

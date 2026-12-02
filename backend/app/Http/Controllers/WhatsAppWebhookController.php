@@ -2616,14 +2616,16 @@ public function messageRevoked(Request $request)
                         }
                         $targets = $targets->filter()->unique()->values();
                         // Server-side mutes — a chat the user silenced must
-                        // not ring. Local AsyncStorage only hid the badge;
-                        // pushes kept dinging until this filter existed.
+                        // not ring. Matched by contact_jid: the same chat can
+                        // exist as twin rows (session/LID copies) and muting
+                        // one has to silence pushes from every row.
                         try {
-                            $mutedIds = \DB::table('crm_conversation_mutes')
-                                ->where('conversation_id', $conversation->id)
-                                ->whereIn('user_id', $targets)
-                                ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
-                                ->pluck('user_id')
+                            $mutedIds = \DB::table('crm_conversation_mutes as m')
+                                ->join('whatsapp_conversations as mc', 'mc.id', '=', 'm.conversation_id')
+                                ->where('mc.contact_jid', $conversation->contact_jid)
+                                ->whereIn('m.user_id', $targets)
+                                ->where(fn ($q) => $q->whereNull('m.muted_until')->orWhere('m.muted_until', '>', now()))
+                                ->pluck('m.user_id')
                                 ->all();
                             if ($mutedIds) {
                                 $targets = $targets->reject(fn ($uid) => in_array($uid, $mutedIds, true))->values();
@@ -2635,7 +2637,10 @@ public function messageRevoked(Request $request)
                         foreach ($targets as $uid) {
                             \App\Services\ExpoPushService::notifyIncoming(
                                 $uid, $title, $body,
-                                ['conversation_id' => $conversation->id]
+                                [
+                                    'conversation_id' => $conversation->id,
+                                    'chat_jid' => $conversation->contact_jid,
+                                ]
                             );
                         }
                     }

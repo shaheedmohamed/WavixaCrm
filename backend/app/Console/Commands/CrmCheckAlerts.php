@@ -74,10 +74,12 @@ class CrmCheckAlerts extends Command
         // A chat the owner muted stays silent everywhere — record the alert
         // row (it shows in-app) but skip the push, same "يسكت خالص" rule as
         // message notifications.
-        $muted = $convId && \DB::table('crm_conversation_mutes')
-            ->where('conversation_id', $convId)
-            ->where('user_id', $pref->owner_id)
-            ->where(fn ($q) => $q->whereNull('muted_until')->orWhere('muted_until', '>', now()))
+        $muted = $convId && ($jid = \DB::table('whatsapp_conversations')->where('id', $convId)->value('contact_jid'))
+            && \DB::table('crm_conversation_mutes as m')
+            ->join('whatsapp_conversations as mc', 'mc.id', '=', 'm.conversation_id')
+            ->where('mc.contact_jid', $jid)
+            ->where('m.user_id', $pref->owner_id)
+            ->where(fn ($q) => $q->whereNull('m.muted_until')->orWhere('m.muted_until', '>', now()))
             ->exists();
         if (!$muted) {
             ExpoPushService::sendDataPush($pref->owner_id, [
@@ -87,6 +89,7 @@ class CrmCheckAlerts extends Command
                 'title' => $title,
                 'body' => $body,
                 'conversation_id' => (string) ($convId ?? ''),
+                'chat_jid' => (string) ($jid ?? ''),
             ], [
                 // OS-posted copy so the alert survives a killed headless task;
                 // the app dedupes it by tag when it renders the rich card.
