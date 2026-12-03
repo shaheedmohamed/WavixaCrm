@@ -82,13 +82,19 @@ class SellerBotService
         //    numbered fallback. Making them repeat the tap loses sales.
         if ($state->state === SellerBotConversation::STATE_AWAITING_CONFIRMATION) {
             $order = $state->activeOrder;
-            if ($order && $order->status === SellerBotOrder::STATUS_PENDING && $this->isConfirmText($body)) {
-                $this->confirmOrder($settings, $session, $conversation, $state, $order);
-                return;
-            }
-            if ($order && $order->status === SellerBotOrder::STATUS_PENDING && $this->isCancelText($body)) {
-                $this->startNegotiation($settings, $session, $conversation, $state, $order, $incoming);
-                return;
+            if ($order && $order->status === SellerBotOrder::STATUS_PENDING) {
+                $negated = (bool) preg_match('/(مش|موش|ما|لأ|محظور)[\s\p{L}]{0,25}(أوردر|اوردر|طلب|أكد|اكد|تأكيد|أكد)/u', $body);
+                if ($this->isCancelText($body) || (!$negated && preg_match('/(إلغاء|الغاء|الغي|الغِ|cancel|شيل|امسح)/u', $body))) {
+                    $this->startNegotiation($settings, $session, $conversation, $state, $order, $incoming);
+                    return;
+                }
+                // Confirm words may sit mid-sentence ("عايز اكد اوردر الاربع
+                // علب") — a leading-word check loops customers back to a
+                // second buttons message forever.
+                if (!$negated && ($this->isConfirmText($body) || preg_match('/(تأكيد|أكد|اكد|أكدت|اتأكد|متأكد|أكدني|اكده|أكده|confirm|اوكي|موافق|اتفقنا|ماشي|ماشى|أيوه|ايوه|أيوة|ايوة|تمام|خلاص|كمّل|كمل)/u', $body))) {
+                    $this->confirmOrder($settings, $session, $conversation, $state, $order);
+                    return;
+                }
             }
         }
 
@@ -123,11 +129,12 @@ class SellerBotService
             $products = $this->searchProductsRanked($settings, $body);
         }
         if (!$products) {
-            // A bare follow-up ("موجود؟", "أيوة", "بكام؟") names no product —
-            // resolve against what the customer was actually discussing.
+            // A bare follow-up ("موجود؟", "أيوة", "بكام؟", "اعمل الاوردر")
+            // names no product — resolve against the conversation itself:
+            // customer messages AND the bot's own replies (they name the
+            // agreed item even when the customer says just "عرض الاربع علب").
             $recent = collect($context)
-                ->filter(fn ($m) => $m->direction === 'incoming')
-                ->take(-4)
+                ->take(-6)
                 ->map(fn ($m) => (string) $m->message)
                 ->implode(' ');
             if (trim($recent) !== '' && trim($recent) !== trim($body)) {
@@ -326,12 +333,8 @@ class SellerBotService
      * against the catalog actually fetched: unknown ids get remapped by name,
      * and prices always come from the store, not the model's memory.
      */
-    private function healItems(array $items, array $products): array
+    private function healItems(array $items, array $products, ?SellerStoreClient $client = null): array
     {
-        if (!$products) {
-            return $items;
-        }
-
         $byId = collect($products)->keyBy(fn ($p) => (string) ($p['id'] ?? ''));
 
         foreach ($items as &$it) {
@@ -339,30 +342,26 @@ class SellerBotService
             $match = $id !== '' ? $byId->get($id) : null;
 
             if (!$match) {
-                // Score catalog names by token overlap with the item's name.
-                $tokens = array_values(array_filter(
-                    preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(trim((string) ($it['name'] ?? '')))) ?: [],
-                    fn ($t) => mb_strlen($t) >= 3
-                ));
-                $bestIdx = -1;
-                $bestScore = 0;
-                foreach ($products as $i => $p) {
-                    $pn = mb_strtolower((string) ($p['name'] ?? ''));
-                    $score = 0;
-                    foreach ($tokens as $t) {
-                        if (str_contains($pn, $t)) {
-                            $score++;
+                $match = $this->matchProductByName($it, $products);
+            }
+
+            // Last resort: the item name may be agreed in chat but absent
+            // from this turn's catalog — ask the store directly. The API
+            // phrase-matches `q`, so a name prefixed with offer jargon
+            // ("عرض 4 علب لاصقات…") returns nothing — keyword-search too.
+            if (!$match && $client) {
+                $candidates = $client->searchProducts((string) ($it['name'] ?? ''), 4);
+                if (!$candidates) {
+                    foreach ($this->keywords((string) ($it['name'] ?? '')) as $kw) {
+                        foreach ($client->searchProducts($kw, 4) as $p) {
+                            $k = $p['id'] ?? $p['name'];
+                            if (!collect($candidates)->contains(fn ($x) => ($x['id'] ?? $x['name']) === $k)) {
+                                $candidates[] = $p;
+                            }
                         }
                     }
-                    if ($score > $bestScore) {
-                        $bestScore = $score;
-                        $bestIdx = $i;
-                    }
                 }
-                $required = min(2, max(1, count($tokens)));
-                if ($bestIdx >= 0 && $bestScore >= $required) {
-                    $match = $products[$bestIdx];
-                }
+                $match = $this->matchProductByName($it, $candidates);
             }
 
             if ($match) {
@@ -375,9 +374,47 @@ class SellerBotService
                 // a foreign key; a name match may still resolve server-side.
                 $it['product_id'] = null;
             }
+
+            // Offer wording ("عرض 4 علب …") often arrives as qty=1 — the
+            // bundle count lives in the name, the store prices per unit.
+            if (preg_match('/(\d+)\s*(علب|علبة|قطع|قطعة|حبة|كيس|زوج|سط)/u', (string) ($it['name'] ?? ''), $qm)
+                && (int) $qm[1] > (int) ($it['qty'] ?? 1)) {
+                $it['qty'] = (int) $qm[1];
+            }
         }
 
         return $items;
+    }
+
+    /** Best catalog product for an item by name-token overlap, or null. */
+    private function matchProductByName(array $item, array $products): ?array
+    {
+        $tokens = array_values(array_filter(
+            preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(trim((string) ($item['name'] ?? '')))) ?: [],
+            fn ($t) => mb_strlen($t) >= 3
+        ));
+        if (!$tokens || !$products) {
+            return null;
+        }
+
+        $best = null;
+        $bestScore = 0;
+        foreach ($products as $p) {
+            $pn = mb_strtolower((string) ($p['name'] ?? ''));
+            $score = 0;
+            foreach ($tokens as $t) {
+                if (str_contains($pn, $t)) {
+                    $score++;
+                }
+            }
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $p;
+            }
+        }
+
+        $required = min(2, max(1, count($tokens)));
+        return $best && $bestScore >= $required ? $best : null;
     }
 
     /**
@@ -519,11 +556,11 @@ class SellerBotService
             $order->customer_jid = $conversation->contact_jid;
         }
 
-        $items = $this->healItems($result['items'] ?? [], $products);
+        $client = $this->stores->for($settings);
+        $items = $this->healItems($result['items'] ?? [], $products, $client);
 
         // Exact store-side pricing first (same engine as /orders), local
         // estimate as fallback — never the model's bare bundle figure.
-        $client = $this->stores->for($settings);
         $quote = $this->quoteOrder($settings, $client, $items, $collected['address'] ?? null);
         if ($quote && !empty($quote['success']) && is_numeric($quote['total'] ?? null)) {
             // Undetected governorate means the total rode on a default fee —
@@ -608,7 +645,8 @@ class SellerBotService
             $itemNames = collect($order->items ?? [])->pluck('name')->filter()->implode(' ');
             $items = $this->healItems(
                 $order->items ?? [],
-                $itemNames !== '' ? $client->searchProducts($itemNames) : []
+                $itemNames !== '' ? $client->searchProducts($itemNames) : [],
+                $client
             );
             if ($items !== ($order->items ?? [])) {
                 $order->update(['items' => $items]);
@@ -1004,6 +1042,7 @@ class SellerBotService
             'قاعدة التوفر: المنتج اللي ظاهر في قائمة "منتجات المتجر" بمخزون أكبر من صفر فهو متوفر فوراً — ممنوع تقول خلصان أو مش متوفر وهو ظاهر. ولو المنتج مش في القائمة إطلاقاً ممنوع تدّعي إنه خلصان أو إنك راجعت السيستم أو المخزن — إنت مش بتنفّذ أي مراجعة، القائمة اللي قدامك هي كل المعلومة. اسأل العميل يأكد اسم المنتج أو بعته بصيغة تانية ببساطة.',
             'ممنوع الوعود بأفعال لاحقة: لا تقول هراجع حالاً/هبلغك/هرجعلك/هشيك وارجع لك — إنت مش بتنفّذ أي حاجة بعد الرد ده، رسالتك دي هي كل اللي العميل هيستلمه. عايز تأكد معلومة؟ اللي قدامك في البيانات هو التأكيد.',
             'ذاكرتك حديد: ممنوع تسأل العميل «فكرني/ذكّرني/قولي تاني» عن حاجة اتقالت في المحادثة — المنتجات اللي اتكلمنا عنها في قائمة "منتجات المتجر" قدامك دايماً، وبياناته في collected، وطلبه في "الطلب الجاري". افترض إنك فاكر كل حاجة ورد منها.',
+            'لو العميل أكد طلب منتج اتفقتوا عليه في المحادثة ومش لاقيه في قائمة "منتجات المتجر" دلوقتي — ممنوع تقول مش موجود. املأ items بالاسم اللي اتفق عليه بالظبط (زي ما في الكلام) والسعر المعروف، product_id لو فاكره من القائمة، وأرجع order_ready — النظام بيطابق الاسم على المتجر من وراك.',
             'التسعير للعميل: أي إجمالي تقوله لازم يشمل سعر المنتجات + شحن المحافظة + رسوم تحصيل الدفع عند الاستلام 9 جنيه. ممنوع تقول «الإجمالي X» وأنت قاصد سعر المنتج لوحده — العميل بيدفع الإجمالي الشامل عند الاستلام ولو فُوجئ بفرق ممكن يرفض الطلب.',
             $stateNote,
             $orderNote,
