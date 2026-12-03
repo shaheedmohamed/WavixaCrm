@@ -1697,13 +1697,28 @@ public function messageRevoked(Request $request)
                     && \Carbon\Carbon::createFromTimestamp((int) $newestTs)->gt($conversation->resolved_at)) {
                     $convUpdates['resolved_at'] = null;
                     $convUpdates['resolved_by'] = null;
+                    // Re-pool, not reopen-as-mine: the agent who closed it
+                    // shouldn't find it back in محادثاتي — it returns to the
+                    // shared unassigned pool for whoever picks it up.
+                    $convUpdates['assigned_agent_id'] = null;
+                    $convUpdates['assigned_at'] = null;
                     $reopened = true;
                 }
-                if (isset($conv['archived'])) {
-                    $convUpdates['archived_at'] = $conv['archived'] ? now() : null;
+                // Same one-way rule as is_pinned below: phone "archived"
+                // syncs down, but an absent flag can't unarchive a CRM-side
+                // archive — the real unarchive signal is the app-state
+                // mutation event (chatArchived).
+                if (!empty($conv['archived'])) {
+                    $convUpdates['archived_at'] = now();
                 }
-                if (isset($conv['pinned'])) {
-                    $convUpdates['is_pinned'] = (bool) $conv['pinned'];
+                // Phone-truth "pinned" floats the chat up — but an absent
+                // flag must NOT clear the flag: pin-chat is a CRM-only
+                // construct WhatsApp never sees, so every on-demand
+                // reconcile chunk (ReconcileSessionUnreadJob) or full resync
+                // would otherwise wipe it. A real phone-side UNPIN still
+                // arrives as a pinAction app-state mutation via chatPinned.
+                if (!empty($conv['pinned'])) {
+                    $convUpdates['is_pinned'] = true;
                 }
                 if ($convUpdates) {
                     $unreadChanged = array_key_exists('unread_count', $convUpdates);
@@ -2301,6 +2316,9 @@ public function messageRevoked(Request $request)
                 if ($conversation->resolved_at) {
                     $convUpdate['resolved_at'] = null;
                     $convUpdate['resolved_by'] = null;
+                    // Re-pool, not reopen-as-mine — see historySync.
+                    $convUpdate['assigned_agent_id'] = null;
+                    $convUpdate['assigned_at'] = null;
                 }
             } else {
                 // Reply sent straight from the WhatsApp app — the owner has
@@ -2333,6 +2351,9 @@ public function messageRevoked(Request $request)
                     )->exists()) {
                     $convUpdate['resolved_at'] = null;
                     $convUpdate['resolved_by'] = null;
+                    // Re-pool, not reopen-as-mine — see historySync.
+                    $convUpdate['assigned_agent_id'] = null;
+                    $convUpdate['assigned_at'] = null;
                 }
             }
             if ($senderName && (!$conversation->contact_name || str_starts_with($conversation->contact_name, '+'))) {

@@ -48,6 +48,8 @@ export const buildFilterItems = ({
   return [
     { id: 'chats', label: 'الشاتات', icon: 'chat-outline' },
     { id: 'unread', label: 'غير مقروءة', badge: unreadCount > 0 ? unreadCount : undefined },
+    { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
+    { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
     {
       id: 'favorites',
       label: 'المفضلة',
@@ -57,19 +59,13 @@ export const buildFilterItems = ({
     ...(hideGroups
       ? []
       : [{ id: 'groups' as FilterScope, label: 'المجموعات', icon: 'account-group-outline' }]),
-    { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
     { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
     { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
     { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
-    // Agents get the resolved tab (the API scopes it to chats they closed —
-    // a fresh customer message re-pools them) but never the archive drawer,
-    // which the backend hard-empties for them.
+    // Agents never get the archive drawer — the backend hard-empties it.
     ...(isAgent
-      ? [{ id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' }]
-      : [
-          { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
-          { id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' },
-        ]),
+      ? []
+      : [{ id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' }]),
     ...customLists.map((l) => ({
       id: `list:${l.id}` as FilterScope,
       label: l.name,

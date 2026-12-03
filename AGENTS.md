@@ -183,6 +183,19 @@ in its own try/catch or a lost lock loses the push (happened 5× on 11-30).
 The app re-registers its FCM token via `addPushTokenListener` — FCM
 rotates silently, without it pushes 404 until the next cold start.
 
+## Phone-side conv flags sync ONE WAY in historySync (2026-12-03)
+
+`is_pinned` and `archived_at` are CRM-local flags (`pinConversation`/
+`archiveConversation` only touch the DB — WhatsApp never sees them). The
+history-sync `Conversation.pinned`/`archived` fields are PHONE truth: a
+`false` there must NEVER clear the CRM flag — apply them set-only
+(`!empty()` → true). Before this, `isset()` applied `pinned:false` on
+every chunk, so `ReconcileSessionUnreadJob`'s on-demand pulls (any chat
+with unread>0, dispatched per chat-list poll, 10min-throttled) wiped CRM
+pins the moment a message landed. Real phone-side pin/archive changes
+flow through the app-state mutation events `chatPinned`/`chatArchived` —
+those stay two-way.
+
 ## Queue worker must be restarted after code changes
 
 `wavixa-crm-queue.service` is a LONG-RUNNING `queue:work` daemon — PHP keeps
@@ -213,6 +226,11 @@ in sync:
 - `historySync` reopens when the chunk's newest message ts is strictly newer
   than `resolved_at` — never on now(), or replayed chunks would resurrect
   finished chats on every re-pair.
+- Reopen RE-POOLS (2026-12-03): every reopen also clears
+  `assigned_agent_id`/`assigned_at` — a chat the agent closed must return to
+  the shared unassigned pool ("جديد/متاح"), not land back in their
+  "محادثاتي". Keeping the assignment made closed chats reopen as "معايا"
+  days later (auto-replies and phone-side sends included).
 - `adoptOrphanedConversation()` runs in `messageReceived`, `messageSent` and
   `historySync`: a conv left with `session_id=NULL` by a deleted session
   (`archived_device_phone` = its number) is re-attached to the live session
