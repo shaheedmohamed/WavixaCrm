@@ -1814,8 +1814,11 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         const res = await chatService.startConversation(phone);
         if (res?.success && res.conversation?.id) {
           onOpenConversation(res.conversation);
+        } else {
+          Alert.alert('خطأ', res?.message || 'تعذر فتح المحادثة');
         }
-      } catch {
+      } catch (err: any) {
+        Alert.alert('خطأ', err?.response?.data?.message || 'تعذر فتح المحادثة');
       } finally {
         openingSenderRef.current = false;
       }
@@ -2447,6 +2450,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               onPressReactions={handlePressReactions}
               onPressSender={isGroup ? handlePressSender : undefined}
               onPressMention={isGroup ? handlePressMention : undefined}
+              onPressPhone={onOpenConversation ? openSenderChat : undefined}
               selectionMode={selectionMode}
               isSelected={selectedIds.has(rowKey)}
               onToggleSelect={toggleSelect}
@@ -2495,6 +2499,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       handlePressReactions,
       handlePressSender,
       handlePressMention,
+      onOpenConversation,
+      openSenderChat,
       selectionMode,
       selectedIds,
       toggleSelect,

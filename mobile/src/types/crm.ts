@@ -368,3 +368,81 @@ export interface StatusItemsResponse {
   success: boolean;
   items: StatusItem[];
 }
+
+// ── «البياع» — Trendat sales bot ────────────────────────────────────────
+
+export interface SellerBotSessionDevice {
+  id: number;
+  phone_number?: string | null;
+  device_name?: string | null;
+  status?: string | null;
+}
+
+export interface SellerBotSettings {
+  id: number;
+  session_id: number;
+  is_enabled: boolean;
+  ai_model?: string | null;
+  persona?: string | null;
+  store_base_url?: string | null;
+  store_api_key_set?: boolean;
+  store_slug?: string | null;
+  store_products_path?: string | null;
+  store_order_path?: string | null;
+  store_quote_path?: string | null;
+  store_auth_mode?: 'bearer' | 'header' | 'query';
+  currency?: string | null;
+  required_fields?: string[];
+  context_limit?: number;
+}
+
+export type SellerBotKnowledgeKind = 'fact' | 'faq' | 'policy' | 'tactic' | 'product';
+
+export interface SellerBotKnowledgeItem {
+  id: number;
+  kind: SellerBotKnowledgeKind;
+  title: string;
+  content: string;
+  is_enabled: boolean;
+  source: 'manual' | 'coach';
+  updated_at?: string;
+}
+
+export interface SellerBotCoachMessage {
+  id: number;
+  role: 'owner' | 'bot';
+  content: string;
+  learned?: { id: number; title: string }[] | null;
+  created_at?: string;
+}
+
+export interface SellerBotOrderItem {
+  product_id?: number | string | null;
+  name: string;
+  qty: number;
+  price?: number | null;
+}
+
+export type SellerBotOrderStatus =
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'submitted'
+  | 'submit_failed'
+  | 'cancelled';
+
+export interface SellerBotOrder {
+  id: number;
+  customer_jid: string;
+  customer_phone?: string | null;
+  customer_name?: string | null;
+  address?: string | null;
+  notes?: string | null;
+  items?: SellerBotOrderItem[] | null;
+  total?: string | number | null;
+  currency?: string | null;
+  status: SellerBotOrderStatus;
+  store_order_id?: string | null;
+  cancel_reason?: string | null;
+  confirmed_at?: string | null;
+  created_at?: string;
+}

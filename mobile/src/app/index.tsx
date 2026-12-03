@@ -26,6 +26,7 @@ import { ChatRoomScreen } from '../screens/ChatRoomScreen';
 import { StarredMessagesScreen } from '../screens/StarredMessagesScreen';
 import { ScheduledMessagesScreen } from '../screens/ScheduledMessagesScreen';
 import { MediaLibraryScreen } from '../screens/MediaLibraryScreen';
+import { SellerBotScreen } from '../screens/SellerBotScreen';
 import { WaRegisterScreen } from '../screens/WaRegisterScreen';
 import { ManagerHubScreen, type ManagerRoute } from '../screens/manager/ManagerHubScreen';
 import { StatusesScreen } from '../screens/StatusesScreen';
@@ -47,6 +48,7 @@ type OverlayView =
   | 'statuses'
   | 'gestures'
   | 'media-library'
+  | 'seller-bot'
   | 'manager'
   | 'wa-register';
 
@@ -193,6 +195,10 @@ export default function IndexPage() {
     openOverlay('media-library');
   }, [openOverlay]);
 
+  const handleOpenSellerBot = useCallback(() => {
+    openOverlay('seller-bot');
+  }, [openOverlay]);
+
   const handleOpenWaRegister = useCallback(() => {
     openOverlay('wa-register');
   }, [openOverlay]);
@@ -263,6 +269,7 @@ export default function IndexPage() {
           onOpenStatuses={handleOpenStatuses}
           onOpenGestures={handleOpenGestures}
           onOpenMediaLibrary={handleOpenMediaLibrary}
+          onOpenSellerBot={handleOpenSellerBot}
           onOpenWaRegister={handleOpenWaRegister}
           onOpenManager={handleOpenManager}
           onOpenWaitingRoom={handleOpenWaitingRoom}
@@ -316,6 +323,8 @@ export default function IndexPage() {
                   handleOpenConversation(conv, messageId)
                 }
               />
+            ) : overlayView === 'seller-bot' ? (
+              <SellerBotScreen onBack={closeOverlay} />
             ) : overlayView === 'gestures' ? (
               <GesturesGuideScreen onBack={closeOverlay} />
             ) : overlayView === 'manager' ? (

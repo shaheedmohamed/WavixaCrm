@@ -68,6 +68,7 @@ interface ChatListScreenProps {
   onOpenStatuses?: () => void;
   onOpenGestures?: () => void;
   onOpenMediaLibrary?: () => void;
+  onOpenSellerBot?: () => void;
   onOpenWaRegister?: () => void;
   onOpenScheduled?: () => void;
   onOpenManager?: () => void;
@@ -184,6 +185,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   onOpenStatuses,
   onOpenGestures,
   onOpenMediaLibrary,
+  onOpenSellerBot,
   onOpenWaRegister,
   onOpenScheduled,
   onOpenManager,
@@ -1618,6 +1620,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onOpenStarred={onOpenStarred}
         onOpenScheduled={onOpenScheduled}
         onOpenMediaLibrary={onOpenMediaLibrary}
+        onOpenSellerBot={onOpenSellerBot}
         onOpenWaRegister={onOpenWaRegister}
         onOpenManager={onOpenManager}
         onOpenWaitingRoom={onOpenWaitingRoom}

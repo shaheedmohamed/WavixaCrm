@@ -106,16 +106,36 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 $this->release($delay);
                 return;
             }
+            if ($this->isTransient($e) && $this->attempts() < $this->tries) {
+                $this->release($this->backoff * max(1, $this->attempts()));
+                return;
+            }
             $this->fail($e);
             return;
         } catch (\Throwable $e) {
-            // Real WhatsApp/connection errors or unexpected exceptions should not be retried endlessly.
-            // Mark the job as failed immediately; the failed() method handles the message status.
+            // Transient transport errors (engine restarting, socket flap)
+            // retry instead of killing the message on the first hiccup.
+            if ($this->isTransient($e) && $this->attempts() < $this->tries) {
+                $this->release($this->backoff * max(1, $this->attempts()));
+                return;
+            }
             $this->fail($e);
             return;
         } finally {
             $lock->release();
         }
+    }
+
+    /** Errors worth retrying — dead recipients/bans/type errors stay fatal. */
+    private function isTransient(\Throwable $e): bool
+    {
+        $m = $e->getMessage();
+        foreach (['not active', 'not connected', 'not live', 'cURL', 'timed out', 'timeout', 'refused', 'HTTP 429', 'HTTP 5', 'Connection Closed', 'Stream Errored'] as $needle) {
+            if (mb_stripos($m, $needle) !== false) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -222,6 +242,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             'document' => $this->sendDocumentMessage($serviceUrl, $nodeUserId, $to, $message->message),
             'contact' => $this->sendContactMessage($serviceUrl, $nodeUserId, $to, $message->message),
             'location' => $this->sendLocationMessage($serviceUrl, $nodeUserId, $to, $message->message),
+            'interactive' => $this->sendInteractiveMessage($serviceUrl, $nodeUserId, $to, $message),
             default => throw new \Exception("Unsupported message type: {$message->message_type}"),
         };
 
@@ -650,6 +671,38 @@ class SendWhatsAppMessageJob implements ShouldQueue
         ]);
 
         return $this->parseServiceResponse($response, 'location');
+    }
+
+    /**
+     * Send an interactive (buttons) message via WhatsApp service.
+     * The button spec lives in the row's `payload` column.
+     */
+    private function sendInteractiveMessage(string $serviceUrl, string $nodeUserId, string $to, WhatsAppMessage $message): array
+    {
+        $spec = $message->payload;
+        if (!is_array($spec) && is_string($message->message) && str_starts_with(trim($message->message), '{')) {
+            $spec = json_decode($message->message, true);
+        }
+        if (!is_array($spec) || empty($spec['buttons'])) {
+            throw new \Exception('Invalid interactive message payload');
+        }
+
+        $response = $this->request(45)->post("{$serviceUrl}/api/whatsapp/send-message", [
+            'userId' => $nodeUserId,
+            'to' => $to,
+            'type' => 'interactive',
+            'content' => [
+                'title' => $spec['title'] ?? null,
+                'body' => $spec['body'] ?? $message->message,
+                'footer' => $spec['footer'] ?? null,
+                'buttons' => array_values(array_map(fn ($b) => [
+                    'id' => (string) ($b['id'] ?? ''),
+                    'text' => (string) ($b['text'] ?? $b['displayText'] ?? ''),
+                ], array_slice($spec['buttons'], 0, 3))),
+            ],
+        ]);
+
+        return $this->parseServiceResponse($response, 'interactive');
     }
 
     /**

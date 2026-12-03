@@ -69,6 +69,8 @@ interface MessageBubbleProps {
   onToggleSelect?: (msg: Message) => void;
   // Tap on an @mention chip — opens the same member card as the sender header.
   onPressMention?: (m: MentionRef) => void;
+  // Tap on a phone number in the body — opens that customer's chat.
+  onPressPhone?: (phone: string) => void;
 }
 
 const SENDER_COLORS = [
@@ -159,6 +161,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onPressReactions,
   onPressSender,
   onPressMention,
+  onPressPhone,
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
@@ -780,6 +783,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               isOutgoing={isOutgoing}
               mentions={message.mentions}
               onPressMention={onPressMention}
+              onPressPhone={onPressPhone}
             />
           ) : null}
 

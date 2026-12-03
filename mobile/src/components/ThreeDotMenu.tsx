@@ -22,6 +22,7 @@ interface ThreeDotMenuProps {
   onOpenStarred?: () => void;
   onOpenScheduled?: () => void;
   onOpenMediaLibrary?: () => void;
+  onOpenSellerBot?: () => void;
   onOpenWaRegister?: () => void;
   onOpenStats?: () => void;
   onOpenManager?: () => void;
@@ -40,6 +41,7 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
   onOpenStarred,
   onOpenScheduled,
   onOpenMediaLibrary,
+  onOpenSellerBot,
   onOpenWaRegister,
   onOpenStats,
   onOpenManager,
@@ -152,6 +154,16 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                 >
                   <Ionicons name="alarm-outline" size={20} color="#111B21" />
                   <Text style={styles.menuItemText}>الرسائل المجدولة</Text>
+                </TouchableOpacity>
+              )}
+
+              {onOpenSellerBot && !isAgent && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => handleAction(onOpenSellerBot)}
+                >
+                  <MaterialCommunityIcons name="robot-happy-outline" size={20} color="#00A884" />
+                  <Text style={[styles.menuItemText, { color: '#008069', fontWeight: '700' }]}>البياع</Text>
                 </TouchableOpacity>
               )}
 

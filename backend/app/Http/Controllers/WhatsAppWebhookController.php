@@ -2117,6 +2117,7 @@ public function messageRevoked(Request $request)
                 'poll' => 'nullable|array',
                 'event' => 'nullable|array',
                 'invite' => 'nullable|array',
+                'button' => 'nullable|array',
                 'latitude' => 'nullable|numeric',
                 'longitude' => 'nullable|numeric',
                 'msgTimestamp' => 'nullable|integer',
@@ -2452,6 +2453,7 @@ public function messageRevoked(Request $request)
                     'poll' => $data['poll'] ?? null,
                     'event' => $data['event'] ?? null,
                     'invite' => $data['invite'] ?? null,
+                    'button' => $data['button'] ?? null,
                 ], fn ($v) => $v !== null);
                 if ($payloadExtra) {
                     $msgValues['payload'] = $payloadExtra;
@@ -2671,6 +2673,21 @@ public function messageRevoked(Request $request)
             // 1. Ignore own messages, group chats, broadcast channels, newsletters, or empty sender
             if ($fromMe || $isGroup || str_contains($data['from'], '@g.us') || str_contains($data['from'], 'broadcast') || str_contains($data['from'], 'newsletter') || empty($senderPhone)) {
                 return response()->json(['success' => true, 'auto_replied' => false, 'reason' => 'group_or_broadcast']);
+            }
+
+            // «البياع» — the Trendat sales bot owns the session's replies
+            // when enabled; the generic auto-reply stays silent for it.
+            $sellerBotEnabled = \App\Models\SellerBotSetting::where('session_id', $session->id)
+                ->where('is_enabled', true)
+                ->exists();
+            if ($sellerBotEnabled) {
+                if ($incomingMessage) {
+                    \App\Jobs\ProcessSellerBotMessageJob::dispatch(
+                        $incomingMessage->id,
+                        is_array($data['button'] ?? null) ? $data['button'] : null,
+                    );
+                }
+                return response()->json(['success' => true, 'auto_replied' => false, 'seller_bot' => true]);
             }
 
             // 2. Check if auto reply is enabled for this session

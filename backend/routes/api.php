@@ -290,6 +290,20 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::get('/auto-reply/logs', [AutoReplyController::class, 'getLogs']);
         Route::post('/auto-reply/test-ai', [AutoReplyController::class, 'testAI']);
 
+        // «البياع» — Trendat sales bot: settings, taught knowledge, the
+        // owner coaching thread, orders and activity logs.
+        Route::get('/seller-bot/settings', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'getSettings']);
+        Route::post('/seller-bot/settings', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'saveSettings']);
+        Route::post('/seller-bot/test-store', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'testStore']);
+        Route::get('/seller-bot/knowledge', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'listKnowledge']);
+        Route::post('/seller-bot/knowledge', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'saveKnowledge']);
+        Route::delete('/seller-bot/knowledge/{id}', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'deleteKnowledge']);
+        Route::get('/seller-bot/coach', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'coachHistory']);
+        Route::post('/seller-bot/coach', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'coachSend']);
+        Route::get('/seller-bot/orders', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'listOrders']);
+        Route::put('/seller-bot/orders/{id}', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'updateOrder']);
+        Route::get('/seller-bot/logs', [\App\Http\Controllers\Api\CrmSellerBotController::class, 'listLogs']);
+
         // CRM Subscription & Add-ons purchase for authenticated owners
         Route::post('/plans/subscribe', [\App\Http\Controllers\Api\CrmPricingController::class, 'subscribe']);
         Route::post('/plans/addons/purchase', [\App\Http\Controllers\Api\CrmPricingController::class, 'purchaseAddon']);

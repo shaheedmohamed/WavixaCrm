@@ -6,6 +6,24 @@ const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
 const IS_URL_RE = /^(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)$/i;
 const TOKEN_RE = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|```[^`]+```)/g;
 const MENTION_RE = /(@\d{5,20})/g;
+// Phone-like runs: optional + then digits (ASCII or Arabic-Indic) allowing
+// spaces, dots, dashes and parens as separators. The digit-count check below
+// (8–15, same as the backend's startConversation minimum) filters out short
+// runs, and date shapes like 2026-12-03 are rejected by DATEISH_RE.
+const PHONE_RE = /\+?[0-9٠-٩۰-۹][0-9٠-٩۰-۹\s().\-]{6,}[0-9٠-٩۰-۹]/g;
+const DATEISH_RE = /^\+?\d{1,4}[-.\/\s]\d{1,2}[-.\/\s]\d{1,4}$/;
+
+// Eastern Arabic (٠-٩) and Extended Arabic-Indic (۰-۹) digits both encode
+// their value in the code point's low nibble.
+const toAsciiDigits = (s: string) =>
+  s.replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 0xf));
+
+const isPhoneLike = (seg: string) => {
+  const ascii = toAsciiDigits(seg);
+  if (DATEISH_RE.test(ascii)) return false;
+  const digits = ascii.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15;
+};
 
 interface Props {
   text: string;
@@ -13,11 +31,13 @@ interface Props {
   style?: object;
   mentions?: MentionRef[] | null;
   onPressMention?: (m: MentionRef) => void;
+  // Tap on a phone number — opens that customer's chat (normalized digits).
+  onPressPhone?: (phone: string) => void;
 }
 
 /** Renders message text with tappable links and WhatsApp-style formatting
  *  (*bold*, _italic_, ~strike~, ```mono```). */
-const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style, mentions, onPressMention }) => {
+const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style, mentions, onPressMention, onPressPhone }) => {
   const openUrl = useCallback((url: string) => {
     const href = url.startsWith('http') ? url : `https://${url}`;
     Linking.openURL(href).catch(() => {});
@@ -35,6 +55,39 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
   }
 
   const linkColor = '#027EB5';
+
+  // Split a plain-text piece into phone links + plain spans. A "@digits" run
+  // is left alone — it's mention-shaped (handled above when mentions resolve,
+  // or stays plain text when they don't), never a phone number.
+  const renderPhones = (piece: string, keyPrefix: string) => {
+    if (!onPressPhone) return piece;
+    const nodes: React.ReactNode[] = [];
+    let last = 0;
+    for (const m of piece.matchAll(PHONE_RE)) {
+      const start = m.index!;
+      const seg = m[0];
+      if (piece[start - 1] === '@' || !isPhoneLike(seg)) continue;
+      if (start > last) {
+        nodes.push(<Text key={`${keyPrefix}-t${last}`}>{piece.slice(last, start)}</Text>);
+      }
+      const digits = toAsciiDigits(seg).replace(/\D/g, '');
+      nodes.push(
+        <Text
+          key={`${keyPrefix}-p${start}`}
+          style={[styles.link, { color: linkColor }]}
+          onPress={() => onPressPhone(digits)}
+          suppressHighlighting={false}
+        >
+          {seg}
+        </Text>
+      );
+      last = start + seg.length;
+    }
+    if (last < piece.length) {
+      nodes.push(<Text key={`${keyPrefix}-t${last}`}>{piece.slice(last)}</Text>);
+    }
+    return nodes.length ? nodes : piece;
+  };
 
   // First pass: split on URLs so links never get mangled by markdown parsing.
   const parts = text.split(URL_RE);
@@ -75,14 +128,14 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
         );
       }
       if (mentionByDigits.size === 0) {
-        return <Text key={key}>{chunk}</Text>;
+        return <Text key={key}>{renderPhones(chunk, key)}</Text>;
       }
       return chunk.split(MENTION_RE).map((piece, j) => {
         const mkey = `${key}-${j}`;
         if (!piece) return null;
         const mt = piece.match(/^@(\d{5,20})$/);
         const mention = mt ? mentionByDigits.get(mt[1]) : undefined;
-        if (!mention) return <Text key={mkey}>{piece}</Text>;
+        if (!mention) return <Text key={mkey}>{renderPhones(piece, mkey)}</Text>;
         const label = mention.name
           ? `@${mention.name}`
           : mention.phone
