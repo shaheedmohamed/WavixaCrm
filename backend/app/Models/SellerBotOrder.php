@@ -34,6 +34,7 @@ class SellerBotOrder extends Model
         'confirm_message_id',
         'confirmed_at',
         'cancelled_at',
+        'upsell_sent_at',
     ];
 
     protected $casts = [
@@ -42,6 +43,7 @@ class SellerBotOrder extends Model
         'total' => 'decimal:2',
         'confirmed_at' => 'datetime',
         'cancelled_at' => 'datetime',
+        'upsell_sent_at' => 'datetime',
     ];
 
     public function user(): BelongsTo

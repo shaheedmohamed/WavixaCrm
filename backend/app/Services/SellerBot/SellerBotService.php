@@ -331,6 +331,35 @@ class SellerBotService
         WhatsAppMessage $incoming,
         string $buttonId,
     ): void {
+        // Upsell quick-pick — the customer tapped a recommended product after
+        // their order confirmed. Resolve it from the catalog mirror, keep it
+        // in last_products, and let the seller turn pitch + re-order.
+        if (preg_match('/^sbot_pick_(\d+)$/', $buttonId, $pm)) {
+            $product = \App\Models\SellerBotProduct::where('seller_bot_setting_id', $settings->id)
+                ->where('product_id', (string) $pm[1])
+                ->first();
+            if (!$product) {
+                $this->sendText($settings, $session, $conversation, 'المنتج ده مش متاح حالياً يا فندم — تحب أرشحلك بديل؟');
+                return;
+            }
+            $catalog = $product->toCatalogArray();
+            $state->update(['last_products' => collect([$catalog])
+                ->merge($state->last_products ?: [])
+                ->unique(fn ($p) => (string) ($p['id'] ?? ''))
+                ->take(10)->values()->all()]);
+            $this->log($settings, $conversation, $incoming, 'upsell_pick', "العميل اختار «{$product->name}» من التوصيات");
+            $this->runSellerTurn(
+                $settings,
+                $session,
+                $conversation,
+                $state,
+                'العميل ضغط على «' . $product->name . '» من رسالة التوصيات اللي اتبعتت بعد تأكيد طلبه.',
+                $incoming,
+                'العميل مهتم بمنتج من توصيات ما بعد الطلب — اعرضه باختصار (مميزاته وسعره وعرضه لو فيه) وحوّل اهتمامه لطلب جديد: بياناته محفوظة في collected فمتسألهاش تاني، والكمية الافتراضية قطعة واحدة إلا لو قال غير كده.'
+            );
+            return;
+        }
+
         if (!preg_match('/^sbot_(confirm|cancel)_(\d+)$/', $buttonId, $m)) {
             // A foreign button (campaign/menu) — let the AI handle the tap text.
             $this->runSellerTurn($settings, $session, $conversation, $state, (string) ($button['text'] ?? $buttonId), $incoming);
@@ -771,6 +800,133 @@ class SellerBotService
         } catch (\Throwable $e) {
             Log::debug('SellerBot owner push failed: ' . $e->getMessage());
         }
+
+        // Cross-sell: a few seconds after the confirmation so it lands as a
+        // separate, natural follow-up. The job itself re-checks every gate
+        // (submit_failed, human takeover, bot disabled, already sent).
+        \App\Jobs\ProcessSellerBotUpsellJob::dispatch($order->id)->delay(now()->addSeconds(6));
+    }
+
+    /**
+     * Post-confirmation pitch: up to 3 catalog picks (same category first,
+     * then anything carrying an offer) rendered as quick-pick buttons. Each
+     * tap returns sbot_pick_<product_id> → handleButtonTap runs a seller turn
+     * on that product; a plain-text answer works too because the picks are
+     * seeded into last_products.
+     */
+    public function sendUpsell(
+        SellerBotSetting $settings,
+        WhatsAppSession $session,
+        WhatsAppConversation $conversation,
+        ?SellerBotConversation $state,
+        SellerBotOrder $order,
+    ): void {
+        if ($order->upsell_sent_at) {
+            return;
+        }
+
+        $recs = $this->pickUpsellProducts($settings, $order, 3);
+        $order->update(['upsell_sent_at' => now()]);
+        if (empty($recs)) {
+            return;
+        }
+
+        $name = $order->customer_name ?: 'فندم';
+        $currency = $order->currency ?: ($settings->currency ?: 'جنيه');
+        $lines = [];
+        foreach ($recs as $i => $p) {
+            $price = is_numeric($p['price'] ?? null) ? ' — ' . $this->money($p['price'], $currency) : '';
+            $offer = '';
+            $firstOffer = is_array($p['offers'] ?? null) ? ($p['offers'][0] ?? null) : null;
+            if (is_array($firstOffer)) {
+                $offer = ' (عرض: ' . ($firstOffer['label'] ?? ($firstOffer['qty'] ?? '?') . ' قطع')
+                    . ' بـ' . ($firstOffer['price'] ?? '?')
+                    . (!empty($firstOffer['save_text']) ? ' — ' . $firstOffer['save_text'] : '') . ')';
+            } elseif (is_string($firstOffer) && $firstOffer !== '') {
+                $offer = ' (' . $firstOffer . ')';
+            }
+            $lines[] = ($i + 1) . ') ' . ($p['name'] ?? '') . $price . $offer;
+        }
+        $body = "ومبروك الطلب يا {$name} 🎉\n"
+            . "قبل ما الشحنة تتجهز — دول أكتر حاجات الناس بتزودها مع الطلب:\n"
+            . implode("\n", $lines)
+            . "\n\nدوس على اللي يعجبك وأنا أضيفهولك على طول 👇";
+
+        $buttons = collect($recs)->map(fn ($p) => [
+            'id' => 'sbot_pick_' . ($p['id'] ?? ''),
+            'text' => mb_substr((string) ($p['name'] ?? ''), 0, 20),
+        ])->all();
+
+        $sent = $this->sendInteractive($session, $conversation, [
+            'title' => 'توصية ليك 🎁',
+            'body' => $body,
+            'footer' => 'متجر تريندات',
+            'buttons' => $buttons,
+        ], $settings->user_id);
+
+        if (!$sent) {
+            $this->sendText(
+                $settings,
+                $session,
+                $conversation,
+                $body . "\n\nاكتب اسم المنتج لو حابب تضيفه 🌹"
+            );
+        }
+
+        // Keep the picks in short-term memory — a bare "الأول" or a partial
+        // product name in the next message still resolves against them.
+        if ($state) {
+            $existing = collect($state->last_products ?: []);
+            $merged = collect($recs)
+                ->merge($existing)
+                ->unique(fn ($p) => (string) ($p['id'] ?? ''))
+                ->take(10)
+                ->values()
+                ->all();
+            $state->update(['last_products' => $merged]);
+        }
+
+        $this->log(
+            $settings,
+            $conversation,
+            null,
+            'upsell_sent',
+            "توصيات بعد طلب #{$order->id}: " . collect($recs)->pluck('name')->implode('، ')
+        );
+    }
+
+    /**
+     * Rank catalog rows for the upsell: exclude what was ordered, require
+     * stock (or unknown), then same-category picks first, offer-carrying
+     * products next — those are the easiest extra yes.
+     */
+    private function pickUpsellProducts(SellerBotSetting $settings, SellerBotOrder $order, int $limit = 3): array
+    {
+        $bought = collect($order->items ?? [])
+            ->pluck('product_id')->map(fn ($v) => (string) $v)->filter()->all();
+
+        $rows = \App\Models\SellerBotProduct::where('seller_bot_setting_id', $settings->id)
+            ->where(fn ($q) => $q->whereNull('stock')->orWhere('stock', '>', 0))
+            ->get();
+        if ($bought) {
+            $rows = $rows->reject(fn ($r) => in_array((string) $r->product_id, $bought, true))->values();
+        }
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $cats = \App\Models\SellerBotProduct::where('seller_bot_setting_id', $settings->id)
+            ->whereIn('product_id', $bought)
+            ->pluck('category')->filter()->unique()->all();
+
+        return $rows
+            ->sortByDesc(fn ($r) =>
+                (in_array($r->category, $cats, true) ? 2 : 0)
+                + (!empty($r->offers) ? 1 : 0))
+            ->take($limit)
+            ->map->toCatalogArray()
+            ->values()
+            ->all();
     }
 
     /** Cancellation → the bot goes into negotiation mode. */

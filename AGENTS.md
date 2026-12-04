@@ -37,6 +37,17 @@ Four systems layered on `SellerBotService` — read before touching bot code:
   echoes through `message.sent` so bot traffic never pauses itself). Each
   new human send renews the window; auto-resumes after 15 min.
 
+- **Post-confirm upsell.** `confirmOrder` dispatches
+  `ProcessSellerBotUpsellJob` (delay 6s) → `sendUpsell` picks up to 3
+  `seller_bot_products` rows (same category first, then offer-carrying,
+  in-stock only, excluding ordered ids) and sends them as quick-pick
+  buttons `sbot_pick_<product_id>` (fallback: numbered text). `handleButtonTap`
+  resolves the pick → seeds `last_products` → seller turn pitches it as a
+  NEW order (customer data already in `collected`). Once-per-order via
+  `seller_bot_orders.upsell_sent_at`; job self-gates on `submit_failed`,
+  `is_enabled`, and `ai_disabled_until` (human takeover wins). `offers`
+  rows are `{qty,label,price,save_text}` arrays — render `label بـprice`.
+
 Bot gotchas already burned in: `isConfirmText` accepts confirm words
 ANYWHERE in the sentence (leading-verb messages like «عايز ااكد اوردر»)
 with negation/question guards; `healItems` qty-parses «4 علب» from item
