@@ -1634,6 +1634,14 @@ class SellerBotService
     // Sending
     // ------------------------------------------------------------------
 
+    /**
+     * Visible AI tag prepended to every bot message — bold "*AI* ✦" then two
+     * blank lines so the customer always knows a bot wrote it. The stanza
+     * biz_bot label is unreliable (WhatsApp drops it for non-approved
+     * senders), so the disclosure lives in the text itself.
+     */
+    private const AI_TAG = "*AI* ✦\n\n\n";
+
     private function sendText(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation, string $text): WhatsAppMessage
     {
         $msg = WhatsAppMessage::create([
@@ -1642,12 +1650,14 @@ class SellerBotService
             'conversation_id' => $conversation->id,
             'from' => $session->phone_number,
             'to' => $conversation->contact_jid,
-            'message' => $text,
+            'message' => self::AI_TAG . $text,
             'message_type' => 'text',
-            // Marks the row as bot-authored: the send job forwards `ai`
-            // (WhatsApp AI badge) + `autoReply` (engine echoes it back in
-            // message-sent so the human-takeover pause ignores bot sends).
-            'payload' => ['bot' => true, 'ai' => true],
+            // Marks the row as bot-authored → the send job echoes `autoReply`
+            // back through message-sent so the human-takeover pause ignores
+            // bot sends. No `ai` stanza flag — a bare <bot biz_bot='1'/> gets
+            // silently dropped server-side since 2026-11 (acked, never
+            // delivered); the visible AI tag is in the text itself.
+            'payload' => ['bot' => true],
             'direction' => 'outgoing',
             'status' => WhatsAppMessage::STATUS_QUEUED,
             'queued_at' => now(),
@@ -1673,6 +1683,12 @@ class SellerBotService
             return null;
         }
 
+        // The AI disclosure tag rides inside the body — the stanza-level
+        // biz_bot marker gets silently dropped for non-approved senders.
+        if (!empty($spec['body']) && is_string($spec['body'])) {
+            $spec['body'] = "*AI* ✦\n\n\n" . $spec['body'];
+        }
+
         try {
             $res = Http::withHeaders(['Authorization' => 'Bearer ' . config('services.whatsapp.api_key')])
                 ->timeout(45)
@@ -1681,10 +1697,10 @@ class SellerBotService
                     'to' => $dest,
                     'type' => 'interactive',
                     'content' => $spec,
-                    // AI badge on the bubble + autoReply echo so the
-                    // human-takeover pause doesn't mute the bot on its
-                    // own send.
-                    'ai' => true,
+                    // autoReply echo so the human-takeover pause doesn't mute
+                    // the bot on its own send. No `ai` stanza flag — the bare
+                    // <bot> marker gets messages silently dropped; the visible
+                    // AI tag is in the body text.
                     'autoReply' => true,
                 ]);
 
