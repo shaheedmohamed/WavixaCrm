@@ -78,14 +78,28 @@ class WhatsAppWebhookController extends Controller
 
         if ($existing) {
             $existing->update($values);
-            return $existing->fresh() ?? $existing;
+            $row = $existing->fresh() ?? $existing;
+        } else {
+            $row = WhatsAppMessage::create($values + [
+                'user_id' => $session->user_id,
+                'session_id' => $session->id,
+                'message_id' => $messageId,
+            ]);
         }
 
-        return WhatsAppMessage::create($values + [
-            'user_id' => $session->user_id,
-            'session_id' => $session->id,
-            'message_id' => $messageId,
-        ]);
+        // Media rows with CDN coords but no stored file (history-sync writes
+        // meta only; receive-time engine downloads can fail silently) get a
+        // queued heal — delayed so an in-flight message.media patch wins and
+        // the job just no-ops. Only recent rows: backfill chunks would
+        // otherwise flood the queue, and the sweeper covers them.
+        if (($row->timestamp ?? $row->created_at) >= now()->subDay()
+            && \App\Jobs\ResolvePendingMediaJob::needsResolve($row)
+        ) {
+            dispatch(\App\Jobs\ResolvePendingMediaJob::forRow($row->id))
+                ->delay(now()->addSeconds(3));
+        }
+
+        return $row;
     }
 
     /**
@@ -626,6 +640,14 @@ class WhatsAppWebhookController extends Controller
                 // keyed by the same WhatsApp message id.
                 $status = \App\Models\WhatsAppStatus::where('message_id', $data['messageId'])->first();
                 if (!$status) {
+                    // message.media can outrun the message.received insert
+                    // when the CDN download resolves fast — park the URL and
+                    // re-apply it once the row lands instead of losing it.
+                    dispatch(\App\Jobs\ResolvePendingMediaJob::forMissingMessage(
+                        $data['messageId'],
+                        $data['mediaUrl'],
+                        $session?->id
+                    ))->delay(now()->addSeconds(5));
                     return response()->json(['success' => false, 'message' => 'Message not found'], 404);
                 }
                 $status->update(['media_url' => $data['mediaUrl']]);

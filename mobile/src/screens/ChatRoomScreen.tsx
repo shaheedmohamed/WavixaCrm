@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import {
   View,
   Text,
@@ -56,6 +56,7 @@ import { chatService } from '../services/chatService';
 import { chatCache } from '../services/chatCache';
 import { chatPrefs } from '../services/chatPrefs';
 import { mediaSrc, isPlaceholderText } from '../services/media';
+import { getCachedMediaUri, mediaCacheVersion, prefetchMediaFiles, subscribeMediaCache } from '../services/mediaCache';
 import { Config } from '../constants/config';
 import { playChatIncoming } from '../services/notifySound';
 import { realtime } from '../services/realtime';
@@ -333,6 +334,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   useEffect(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
   }, [selectionMode]);
+
+  // Auto-download voice notes / images to the on-device cache while the user
+  // reads — tapping play (or the viewer) then never waits on the network.
+  useEffect(() => {
+    prefetchMediaFiles(messages, token);
+  }, [messages, token]);
+  const mediaCacheTick = useSyncExternalStore(subscribeMediaCache, mediaCacheVersion);
   const selectedMessages = useMemo(
     () => messages.filter((m) => selectedIds.has(msgKeyOf(m) as any)),
     [messages, selectedIds]
@@ -2306,13 +2314,16 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
       if (['image', 'video', 'sticker'].includes(m.message_type)) {
-        const uri = mediaSrc(m, token);
+        const cachedUri = getCachedMediaUri(m);
+        const uri = cachedUri || mediaSrc(m, token);
         if (uri) {
           list.push({
             id: m.id || m.message_id || `idx_${i}`,
             uri,
+            // A prefetched file:// downloads to the gallery instantly — no
+            // second fetch through the resolver.
             downloadUri:
-              m.id > 0 && token ? Config.getMediaUrl(m.id, token, true) : uri,
+              cachedUri || (m.id > 0 && token ? Config.getMediaUrl(m.id, token, true) : uri),
             kind: m.message_type === 'video' ? 'video' : 'image',
             caption: m.media_caption || (!isPlaceholderText(m) ? m.message : null),
             senderName:
@@ -2323,11 +2334,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       }
     }
     return list;
-  }, [messages, token, contactTitle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mediaCacheTick rebuilds when prefetched files land
+  }, [messages, token, contactTitle, mediaCacheTick]);
 
   const handleViewMedia = useCallback(
     (m: Message) => {
-      const mUri = mediaSrc(m, token);
+      const cachedUri = getCachedMediaUri(m);
+      const mUri = cachedUri || mediaSrc(m, token);
       if (!mUri) return;
       const idx = galleryItems.findIndex((it) => it.id === m.id || it.uri === mUri);
       setViewerState({
@@ -2337,7 +2350,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               {
                 id: m.id,
                 uri: mUri,
-                downloadUri: m.id > 0 && token ? Config.getMediaUrl(m.id, token, true) : mUri,
+                downloadUri: cachedUri || (m.id > 0 && token ? Config.getMediaUrl(m.id, token, true) : mUri),
                 kind: m.message_type === 'video' ? 'video' : 'image',
                 caption: m.media_caption || m.message,
                 senderName: m.direction === 'outgoing' ? 'أنت' : m.sender_name || contactTitle,

@@ -3793,7 +3793,9 @@ class CrmController extends Controller
             $engineData = $res->json();
         } else {
             // Media forward: re-upload the file we stored on send/receive.
-            $mediaUrl = $source->media_url;
+            // Rows whose file never landed (history-sync/meta-only rows) get
+            // one lazy resolve through the engine before giving up.
+            $mediaUrl = $source->media_url ?: $this->resolveLazyMediaUrl($source);
             if (!$mediaUrl) {
                 throw new \RuntimeException('الوسائط غير متوفرة للتحويل');
             }
@@ -3813,11 +3815,28 @@ class CrmController extends Controller
                         $path = $alt;
                     }
                 }
-                if (!is_file($path)) {
+                if (!is_file($path) && ($healed = $this->resolveLazyMediaUrl($source))) {
+                    $mediaUrl = $healed;
+                    if (str_starts_with($mediaUrl, 'http')) {
+                        $content = $mediaUrl;
+                    } else {
+                        $rel = ltrim($mediaUrl, '/');
+                        $path = public_path($rel);
+                        if (!is_file($path)) {
+                            $alt = '/var/www/Wavixa/backend/public/' . $rel;
+                            if (is_file($alt)) {
+                                $path = $alt;
+                            }
+                        }
+                    }
+                }
+                if (!$content && !is_file($path)) {
                     throw new \RuntimeException('ملف الوسائط غير موجود على الخادم');
                 }
-                $mime = explode(';', (string) ($source->media_mime_type ?: 'application/octet-stream'))[0];
-                $content = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
+                if (!$content) {
+                    $mime = explode(';', (string) ($source->media_mime_type ?: 'application/octet-stream'))[0];
+                    $content = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
+                }
             }
 
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", [
@@ -4860,6 +4879,37 @@ class CrmController extends Controller
             Log::warning("CRM streamMedia engine error for message {$id}: " . $e->getMessage());
             return response()->json(['success' => false, 'message' => 'Media download failed'], 502);
         }
+    }
+
+    /**
+     * Resolve a message's WhatsApp CDN media into local storage through the
+     * engine — the same lazy decrypt streamMedia does. Patches media_url on
+     * the row and returns the stored path; null when the meta is absent or
+     * the CDN copy is gone.
+     */
+    private function resolveLazyMediaUrl(WhatsAppMessage $message): ?string
+    {
+        $meta = $message->media_meta;
+        if (!is_array($meta) || empty($meta['mediaKey'])) {
+            return null;
+        }
+        try {
+            $res = $this->engineClient()->post("{$this->engineUrl}/internal/media/download", [
+                'mediaKey' => $meta['mediaKey'],
+                'directPath' => $meta['directPath'] ?? null,
+                'url' => $meta['url'] ?? null,
+                'type' => $meta['type'] ?? 'document',
+                'mimetype' => $meta['mimetype'] ?? null,
+            ]);
+            $mediaUrl = $res->json('mediaUrl');
+            if ($mediaUrl) {
+                $message->update(['media_url' => $mediaUrl]);
+                return $mediaUrl;
+            }
+        } catch (\Throwable $e) {
+            Log::info("CRM lazy media resolve failed for message {$message->id}: " . $e->getMessage());
+        }
+        return null;
     }
 
     /**

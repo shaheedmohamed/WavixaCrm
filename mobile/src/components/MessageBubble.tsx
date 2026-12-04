@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useSyncExternalStore } from 'react';
 import {
   Animated,
   View,
@@ -30,6 +30,7 @@ import {
 } from '../services/media';
 import { Conversation, MentionRef, Message } from '../types/crm';
 import { Colors } from '../constants/theme';
+import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
 
 interface MessageBubbleProps {
   message: Message;
@@ -257,7 +258,28 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const videoPosterUri = videoThumbSrc(message, token);
 
   const mediaUri = mediaSrc(message, token);
+  // Background prefetch drops the file on disk ahead of the view — a file://
+  // source renders/plays instantly where the remote URI would fetch first.
+  const cachedMediaUri = useSyncExternalStore(subscribeMediaCache, () => getCachedMediaUri(message));
+  const resolvedMediaUri = cachedMediaUri || mediaUri;
   const contactAvatarUri = avatarSrc(conversation, token);
+
+  // Lazy media (/crm/media/{id}) resolves through a decrypt download — show a
+  // spinner while it lands, and a retry tile if the fetch fails: RN Image
+  // caches the failure on the stable URI, so a retry has to change the query.
+  const [imgState, setImgState] = useState<'loading' | 'ok' | 'error'>(resolvedMediaUri ? 'loading' : 'error');
+  const [imgRetry, setImgRetry] = useState(0);
+  const [imgStateUri, setImgStateUri] = useState(resolvedMediaUri);
+  if (imgStateUri !== resolvedMediaUri) {
+    // media_url healed/changed (or the prefetched file landed) under us —
+    // reset the tile state with the URI, but don't flicker a shown image.
+    setImgStateUri(resolvedMediaUri);
+    setImgState(resolvedMediaUri ? (imgState === 'ok' ? 'ok' : 'loading') : 'error');
+    setImgRetry(0);
+  }
+  const retryableUri = (uri: string, n: number) =>
+    n === 0 || !/^https?:/i.test(uri) ? uri : `${uri}${uri.includes('?') ? '&' : '?'}r=${n}`;
+  const displayImageUri = resolvedMediaUri ? retryableUri(resolvedMediaUri, imgRetry) : null;
 
   const isUploading =
     message.status === 'pending' && typeof message.upload_progress === 'number';
@@ -321,7 +343,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     : null;
 
   const openDoc = () => {
-    if (!isUploading && mediaUri) Linking.openURL(mediaUri).catch(() => {});
+    if (!isUploading && resolvedMediaUri) Linking.openURL(resolvedMediaUri).catch(() => {});
   };
 
   // Missed/declined calls get WhatsApp's red handset; connected ones stay green.
@@ -609,7 +631,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             </View>
           ) : null}
 
-          {isImage && mediaUri ? (
+          {isImage && displayImageUri ? (
             <TouchableOpacity
               style={type === 'sticker' ? styles.stickerWrap : styles.imageWrap}
               onPress={() =>
@@ -625,7 +647,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             >
               <Image
                 source={{
-                  uri: mediaUri,
+                  uri: displayImageUri,
                 }}
                 style={[
                   styles.mediaImage,
@@ -634,15 +656,42 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     : null,
                 ]}
                 resizeMode={type === 'sticker' ? 'contain' : 'cover'}
+                onLoad={() => setImgState('ok')}
+                onError={() => setImgState('error')}
               />
+              {imgState === 'loading' && !isUploading && !isFailed ? (
+                <View style={styles.mediaStateOverlay} pointerEvents="none">
+                  <ActivityIndicator size="small" color="#8696A0" />
+                </View>
+              ) : null}
+              {imgState === 'error' ? (
+                <TouchableOpacity
+                  style={styles.mediaStateOverlay}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    setImgState('loading');
+                    setImgRetry((n) => n + 1);
+                  }}
+                >
+                  <Ionicons name="refresh" size={22} color="#8696A0" />
+                  <Text style={styles.mediaMissingText}>اضغط لإعادة التحميل</Text>
+                </TouchableOpacity>
+              ) : null}
               {renderMediaUploadOverlay()}
             </TouchableOpacity>
           ) : null}
 
-          {isVideo && mediaUri ? (
+          {isImage && !displayImageUri ? (
+            <View style={[type === 'sticker' ? styles.stickerWrap : styles.imageWrap, styles.mediaMissingWrap]}>
+              <Ionicons name="image-outline" size={26} color="#8696A0" />
+              <Text style={styles.mediaMissingText}>الصورة غير متاحة</Text>
+            </View>
+          ) : null}
+
+          {isVideo && resolvedMediaUri ? (
             <View style={styles.videoWrapOuter}>
               <VideoMessageBubble
-                uri={mediaUri}
+                uri={resolvedMediaUri}
                 durationSeconds={message.media_meta?.seconds}
                 fileName={message.media_meta?.fileName}
                 posterUri={videoPosterUri}
@@ -660,11 +709,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             </View>
           ) : null}
 
-          {isAudio && mediaUri ? (
+          {isAudio && resolvedMediaUri ? (
             <View>
               <AudioMessageBubble
                 message={message}
-                uri={mediaUri}
+                uri={resolvedMediaUri}
                 isOutgoing={isOutgoing}
                 avatarUri={audioAvatarUri}
                 avatarFallback={audioAvatarFallback}
@@ -713,7 +762,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   !message.client_temp_id && onToggleSelect?.(message)
                 }
                 delayLongPress={240}
-                disabled={!mediaUri || isUploading}
+                disabled={!resolvedMediaUri || isUploading}
                 activeOpacity={0.8}
               >
                 <View style={[styles.docIcon, { backgroundColor: doc.color }]}>
@@ -734,7 +783,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 </View>
                 {isUploading ? (
                   <ActivityIndicator size="small" color={Colors.primary} />
-                ) : mediaUri ? (
+                ) : resolvedMediaUri ? (
                   <Ionicons name="download-outline" size={18} color="#667781" />
                 ) : null}
               </TouchableOpacity>
@@ -787,11 +836,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             />
           ) : null}
 
-          {showText && !mediaUri ? (
+          {showText && !resolvedMediaUri ? (
             <LinkPreviewCard text={displayCaption} outgoing={isOutgoing} />
           ) : null}
 
-          {isAudio && mediaUri ? null : (
+          {isAudio && resolvedMediaUri ? null : (
             <View style={styles.metaRow}>
               {renderTicks()}
               <Text style={styles.timeText}>
@@ -1134,6 +1183,22 @@ const styles = StyleSheet.create({
   mediaImage: {
     width: '100%',
     height: '100%',
+  },
+  mediaStateOverlay: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(233, 237, 239, 0.65)',
+  },
+  mediaMissingWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  mediaMissingText: {
+    fontSize: 12,
+    color: '#8696A0',
   },
   uploadOverlay: {
     ...StyleSheet.absoluteFill,

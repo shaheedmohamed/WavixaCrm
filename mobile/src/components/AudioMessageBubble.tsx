@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { View, Text, StyleSheet, Pressable, Image } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { createAudioPlayer, AudioPlayer, AudioStatus, setAudioModeAsync } from 'expo-audio';
 import { Message } from '../types/crm';
 import { Colors } from '../constants/theme';
 import { formatAudioSeconds, waveformBars } from '../services/media';
+import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
 
 // Only one voice note plays at a time — starting one pauses the previous.
 let activePlayer: { key: string; pause: () => void } | null = null;
@@ -48,6 +49,9 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   footer,
 }) => {
   const key = String(message.id || message.message_id);
+  // The prefetch cache drops the file on disk ahead of the tap — a file://
+  // player loads instantly where the remote URI would buffer first.
+  const cachedUri = useSyncExternalStore(subscribeMediaCache, () => getCachedMediaUri(message));
   const playerRef = useRef<AudioPlayer | null>(null);
   const subRef = useRef<{ remove: () => void } | null>(null);
   // User intent to hear audio — survives the load/buffer gap where the
@@ -99,7 +103,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
 
   const ensurePlayer = (): AudioPlayer => {
     if (!playerRef.current) {
-      const p = createAudioPlayer({ uri }, { updateInterval: 120 });
+      const p = createAudioPlayer({ uri: cachedUri || uri }, { updateInterval: 120 });
       try {
         p.shouldCorrectPitch = true;
         p.setPlaybackRate(rateRef.current, 'high');

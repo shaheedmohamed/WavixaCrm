@@ -26,3 +26,8 @@ Schedule::command('crm:check-alerts')->everyMinute()->withoutOverlapping();
 // search is a strict phrase match, so a synced local copy is what keeps
 // "مش موجود" replies honest and new products sellable.
 Schedule::command('crm:sync-bot-catalog')->everyFifteenMinutes()->withoutOverlapping();
+
+// Media rows that only carry CDN coords (media_meta) heal through the engine
+// in the background — without this they sit as blank bubbles until a lucky
+// lazy view. The command bounds each pass; the job caps retries per row.
+Schedule::command('crm:resolve-pending-media')->everyMinute()->withoutOverlapping();
