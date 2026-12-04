@@ -21,3 +21,8 @@ Schedule::command('crm:send-scheduled')->everyMinute()->withoutOverlapping();
 // Manager watchdog — unanswered-chat / device-down / agent-cap / keyword /
 // daily-report alerts. Dedupes on recent crm_alerts rows so nothing spams.
 Schedule::command('crm:check-alerts')->everyMinute()->withoutOverlapping();
+
+// Mirror the store catalog for every enabled seller bot — the store's `q`
+// search is a strict phrase match, so a synced local copy is what keeps
+// "مش موجود" replies honest and new products sellable.
+Schedule::command('crm:sync-bot-catalog')->everyFifteenMinutes()->withoutOverlapping();

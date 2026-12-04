@@ -25,6 +25,7 @@ class SellerBotSetting extends Model
         'currency',
         'required_fields',
         'context_limit',
+        'human_pause_minutes',
     ];
 
     protected $casts = [

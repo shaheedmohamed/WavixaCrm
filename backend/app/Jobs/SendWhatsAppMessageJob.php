@@ -231,7 +231,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
         }
 
         $result = match ($message->message_type) {
-            'text' => $this->sendTextMessage($serviceUrl, $nodeUserId, $to, $messageContent),
+            'text' => $this->sendTextMessage($serviceUrl, $nodeUserId, $to, $messageContent, $message),
             'image', 'video', 'voice' => $this->sendMediaMessage(
                 $serviceUrl,
                 $nodeUserId,
@@ -534,12 +534,17 @@ class SendWhatsAppMessageJob implements ShouldQueue
     /**
      * Send a text message via WhatsApp service.
      */
-    private function sendTextMessage(string $serviceUrl, string $nodeUserId, string $to, string $messageText): array
+    private function sendTextMessage(string $serviceUrl, string $nodeUserId, string $to, string $messageText, ?WhatsAppMessage $message = null): array
     {
         $response = $this->request(100)->post("{$serviceUrl}/api/whatsapp/send-message", [
             'userId' => $nodeUserId,
             'to' => $to,
             'message' => $messageText,
+            // Bot-authored rows (seller bot payload flags, or any
+            // auto-reply dispatch) get the WhatsApp AI badge and an
+            // autoReply echo so CRM pause logic ignores them.
+            ...(((bool) ($message?->payload['ai'] ?? false)) ? ['ai' => true] : []),
+            ...(($this->isAutoReply || (bool) ($message?->payload['bot'] ?? false)) ? ['autoReply' => true] : []),
         ]);
 
         return $this->parseServiceResponse($response, 'text');

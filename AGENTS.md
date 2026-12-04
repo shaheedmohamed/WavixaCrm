@@ -1,5 +1,50 @@
 # WavixaCRM — Project Notes
 
+## البياع seller bot — production mechanisms (2026-12-03)
+
+Four systems layered on `SellerBotService` — read before touching bot code:
+
+- **Local catalog mirror.** `seller_bot_products` syncs from the store's
+  `GET /api/bot/products?q=&limit=N` (empty q = full catalog, ~31 rows) via
+  `crm:sync-bot-catalog`, scheduled every 15 min in `routes/console.php`.
+  `SellerBotService::searchCachedCatalog()` does Arabic-normalized
+  (hamza/taa-marbuta/ya) token-overlap matching and is consulted FIRST in
+  `runSellerTurn` and inside `healItems`/`matchProductByName` — the store's
+  strict `?q=` search is the fallback. Fixes "المنتج مش موجود" on offer
+  phrasing («عرض الاربع علب» → كنوكي). `landing_url` on each row is the
+  product's ad subdomain (`msds-ghsyl-laslky.suqlive.com`).
+- **CTWA ad context.** A customer's first message after tapping a Meta
+  Click-to-WhatsApp ad carries `contextInfo.externalAdReply` + conversion
+  fields. Engine `normalizeMessageContent` (HistorySyncProcessor.ts) emits
+  `adContext {source,title,body,sourceUrl,advertiserName,ctwaClid}` →
+  `message.received` → `messageReceived` stores it as
+  `whatsapp_messages.payload['ad']`. `runSellerTurn` → `resolveAdProduct`
+  matches it 3 ways: `sourceUrl` host === a product's `landing_url` host
+  (most precise), slug-token overlap vs product `url`/`landing_url`, then
+  title/body keyword search of the local catalog. The matched product is
+  prepended to `$products` and a systemNote tells the model "العميل داخل
+  من إعلان المنتج ده بالظبط" — no more guessing on «معلومات عن هذا».
+- **AI badge.** `sendWAMessage` accepts `sendOpts.aiLabel` → pushes
+  `{tag:'bot', attrs:{biz_bot:'1'}}` into the stanza (WhatsApp renders
+  "AI ✦", private chats only). Routes take `ai`/`aiLabel` body params;
+  every bot send is tagged via `sendText`/`sendInteractive` +
+  `SendWhatsAppMessageJob` pass-through.
+- **Human takeover.** `whatsapp_conversations.ai_disabled_until` pauses
+  the bot (checked at `handleIncoming` ~line 53). Feeders: `messageReceived`
+  sets +15 min on `fromMe` phone-side sends whose `message_id` was never
+  stored (not a CRM/engine send); `messageSent` sets it for any non-bot
+  send (engine marks sends with `autoReply:true`/`bot:true` → `sentByBot`
+  echoes through `message.sent` so bot traffic never pauses itself). Each
+  new human send renews the window; auto-resumes after 15 min.
+
+Bot gotchas already burned in: `isConfirmText` accepts confirm words
+ANYWHERE in the sentence (leading-verb messages like «عايز ااكد اوردر»)
+with negation/question guards; `healItems` qty-parses «4 علب» from item
+names and live-resolves unknown product names via keyword search before
+quoting; order phone resolves collected→PN JID→contact_phone and ASKS the
+customer rather than submitting a LID (274641952219173-style digits =
+`invalid_phone` at SuqLive).
+
 ## Message rows are ACCOUNT-scoped, never user-scoped (2026-12-01)
 
 `whatsapp_messages` dedupe key = the WhatsApp **account** (all
@@ -237,3 +282,37 @@ in sync:
   of the SAME number, or merged into the live twin when one already formed.
   Without it, resolved chats under a re-paired device can never resurface
   and new traffic forks context-free twin rows.
+
+## Seller bot — catalog mirror, AI badge, human takeover (2026-12-03)
+
+Three reliability systems live on top of the core bot:
+
+- **Synced catalog (`seller_bot_products`)** — `crm:sync-bot-catalog` runs
+  every 15 min (routes/console.php) for EVERY settings row with a
+  `store_base_url` (disabled bots too, keeps the mirror warm). The store's
+  `/api/bot/products?q=` is a strict phrase match — a bare `q=""` with a
+  big limit returns the whole catalog (~31 rows on Trendat). Rows missing
+  from a sync response are deleted (delisted products must stop selling).
+  `SellerBotProduct::normalizeName()` is the shared Arabic normalizer
+  (hamza/taa-marbuta/ya folding) — sync writes `name_search` with it and
+  `SellerBotService::searchCachedCatalog()` + `matchProductByName()` use it
+  on both sides, so «عرض 4 علب لاصقات» still resolves كنوكي (5920).
+  `healItems($items, $products, $client, $settings)` — always pass the
+  settings so the cached lookup runs before the live per-name fallback.
+- **AI badge** — engine `sendWAMessage(…, sendOpts{aiLabel})` pushes a
+  `<bot biz_bot='1'/>` stanza node (1:1 sends only — that's exactly how
+  WhatsApp renders the "AI ✦" business-AI label). HTTP: `ai:true` on
+  `/api/whatsapp/send-message`. Bot sends are tagged in
+  `SellerBotService::sendText` (row `payload.ai`) + `sendInteractive`
+  (`ai:true` on the POST) and `SendWhatsAppMessageJob::sendTextMessage`
+  forwards `payload.ai` — any NEW bot send path must set the same flags.
+- **Human takeover** — reuse `whatsapp_conversations.ai_disabled_until`
+  (the seller bot already gates on it in `handleIncoming`). It is set by
+  `WhatsAppWebhookController::pauseSellerBotForHumanReply` for
+  `human_pause_minutes` (default 15, per-settings column) on ANY non-bot
+  outgoing: `messageSent` when the engine didn't echo `autoReply`, and
+  `messageReceived` fromMe stanzas whose `message_id` has no stored row
+  (phone-app sends). Bot sends carry `autoReply:true` through the job/
+  engine → echoed back in the webhook → they never self-pause. Each human
+  message extends the window; expiry alone resumes the bot on the next
+  customer text. `human_pause_minutes=0` disables the feature.

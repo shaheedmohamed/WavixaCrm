@@ -256,6 +256,7 @@ class WhatsAppWebhookController extends Controller
                 'messageType' => 'nullable|string',
                 'messageId' => 'required|string',
                 'mediaUrl' => 'nullable|string',
+                'autoReply' => 'nullable',
                 'timestamp' => 'nullable',
             ]);
 
@@ -413,6 +414,13 @@ class WhatsAppWebhookController extends Controller
                 'status' => 'sent',
                 'status_reason' => 'تم إرسال الرد التلقائي للعميل بنجاح',
             ]);
+
+            // Human takeover — a send that wasn't flagged autoReply came
+            // from a human (CRM UI, API, campaign): pause the seller bot
+            // on this chat so the agent can negotiate undisturbed.
+            if ($conversation && empty($data['autoReply']) && !($message?->payload['bot'] ?? false)) {
+                $this->pauseSellerBotForHumanReply($session, $conversation);
+            }
 
             Log::info("WhatsApp message sent: {$data['messageId']}");
 
@@ -989,6 +997,37 @@ class WhatsAppWebhookController extends Controller
             ->orderByDesc('id')
             ->first(['id', 'sent_by_user_id']);
         return $lastOut ? $this->outgoingIsSystemSend($lastOut) : false;
+    }
+
+    /**
+     * Human takeover for the seller bot: any outgoing message a human sent
+     * (WhatsApp phone app, CRM UI, API, campaign — i.e. not flagged
+     * autoReply and not a bot-authored row) pauses the bot on this chat for
+     * `human_pause_minutes`. Each human message pushes the window out, so
+     * the bot only resumes once the agent has actually stepped away. The
+     * pause writes the shared ai_disabled_until gate — the seller bot
+     * already honors it, and the legacy AI auto-reply does too.
+     */
+    private function pauseSellerBotForHumanReply(WhatsAppSession $session, WhatsAppConversation $conversation): void
+    {
+        try {
+            $settings = \App\Models\SellerBotSetting::where('session_id', $session->id)
+                ->where('is_enabled', true)
+                ->first(['id', 'human_pause_minutes']);
+            $minutes = (int) ($settings->human_pause_minutes ?? 15);
+            if (!$settings || $minutes <= 0) {
+                return;
+            }
+            $until = now()->addMinutes($minutes);
+            // Never shorten an existing mute — a longer manual/AI handoff
+            // already parked this chat further out.
+            if ($conversation->ai_disabled_until && $conversation->ai_disabled_until->gt($until)) {
+                return;
+            }
+            $conversation->update(['ai_disabled_until' => $until]);
+        } catch (\Throwable $e) {
+            Log::debug('seller-bot human pause failed: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -2123,6 +2162,7 @@ public function messageRevoked(Request $request)
                 'messageId' => 'nullable|string',
                 'isGroup' => 'nullable|boolean',
                 'replyToId' => 'nullable|string',
+                'adContext' => 'nullable|array',
                 'isForwarded' => 'nullable|boolean',
                 'pin' => 'nullable|array',
                 'mentionedJids' => 'nullable|array',
@@ -2355,6 +2395,17 @@ public function messageRevoked(Request $request)
                     $convUpdate['assigned_agent_id'] = null;
                     $convUpdate['assigned_at'] = null;
                 }
+                // Human takeover — a reply typed on the phone (this stanza
+                // has no stored CRM row, so it's not an engine/job send)
+                // means the owner is handling the chat personally. Engine
+                // sends reach the same pause through message-sent instead.
+                if ($messageId
+                    && !tap(
+                        WhatsAppMessage::where('message_id', $messageId),
+                        fn ($q) => $this->scopeToAccount($q, $session)
+                    )->exists()) {
+                    $this->pauseSellerBotForHumanReply($session, $conversation);
+                }
             }
             if ($senderName && (!$conversation->contact_name || str_starts_with($conversation->contact_name, '+'))) {
                 $convUpdate['contact_name'] = $senderName;
@@ -2475,6 +2526,9 @@ public function messageRevoked(Request $request)
                     'event' => $data['event'] ?? null,
                     'invite' => $data['invite'] ?? null,
                     'button' => $data['button'] ?? null,
+                    // Click-to-WhatsApp ad context — the bot reads this to
+                    // know exactly which product the customer tapped in on.
+                    'ad' => $data['adContext'] ?? null,
                 ], fn ($v) => $v !== null);
                 if ($payloadExtra) {
                     $msgValues['payload'] = $payloadExtra;

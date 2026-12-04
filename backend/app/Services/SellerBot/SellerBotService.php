@@ -128,6 +128,7 @@ class SellerBotService
         if (!$products) {
             $products = $this->searchProductsRanked($settings, $body);
         }
+        $recent = '';
         if (!$products) {
             // A bare follow-up ("موجود؟", "أيوة", "بكام؟", "اعمل الاوردر")
             // names no product — resolve against the conversation itself:
@@ -139,6 +140,44 @@ class SellerBotService
                 ->implode(' ');
             if (trim($recent) !== '' && trim($recent) !== trim($body)) {
                 $products = $this->searchProductsRanked($settings, $body . ' ' . $recent);
+            }
+        }
+
+        // Synced catalog — the store's phrase-match `q` misses constantly
+        // ("عرض الاربع علب" → 0 hits even though كنوكي exists). The local
+        // mirror token-matches anything in the shop, so merge its hits in:
+        // products the live search found stay first (freshest stock), the
+        // rest fill in what the API dropped.
+        $cached = $this->searchCachedCatalog($settings, $body);
+        if (!$cached && $recent !== '') {
+            $cached = $this->searchCachedCatalog($settings, $body . ' ' . $recent);
+        }
+        foreach ($cached as $cp) {
+            $cid = (string) ($cp['id'] ?? '');
+            if ($cid === '' || collect($products)->contains(fn ($p) => (string) ($p['id'] ?? '') === $cid)) {
+                continue;
+            }
+            $products[] = $cp;
+        }
+        $products = array_slice(array_values($products), 0, 12);
+
+        // CTWA ad click — the customer's opener ("أريد معلومات عن هذا")
+        // names nothing, but the message carries the ad card: landing
+        // domain + title resolve the exact product, and it leads the list.
+        $ad = is_array($incoming?->payload ?? null) ? ($incoming->payload['ad'] ?? null) : null;
+        if (is_array($ad)) {
+            $adProduct = $this->resolveAdProduct($settings, $ad);
+            if ($adProduct) {
+                $aid = (string) ($adProduct['id'] ?? '');
+                $products = array_values(array_merge(
+                    [$adProduct],
+                    collect($products)->reject(fn ($p) => (string) ($p['id'] ?? '') === $aid)->all()
+                ));
+                $adHint = 'العميل ضغط على إعلان المنتج «' . ($adProduct['name'] ?? '') . '» — هو جاي يسأل عنه بالظبط، افتح بيه على طول متسألوش يعني إيه.';
+                $systemNote = trim(($systemNote ? $systemNote . ' ' : '') . $adHint);
+                $this->log($settings, $conversation, $incoming, 'ad_click', 'إعلان → ' . ($adProduct['name'] ?? '?'));
+            } else {
+                $this->log($settings, $conversation, $incoming, 'ad_click_unmatched', 'إعلان بدون منتج متطابق: ' . mb_substr(json_encode($ad, JSON_UNESCAPED_UNICODE), 0, 200));
             }
         }
 
@@ -333,7 +372,7 @@ class SellerBotService
      * against the catalog actually fetched: unknown ids get remapped by name,
      * and prices always come from the store, not the model's memory.
      */
-    private function healItems(array $items, array $products, ?SellerStoreClient $client = null): array
+    private function healItems(array $items, array $products, ?SellerStoreClient $client = null, ?SellerBotSetting $settings = null): array
     {
         $byId = collect($products)->keyBy(fn ($p) => (string) ($p['id'] ?? ''));
 
@@ -343,6 +382,15 @@ class SellerBotService
 
             if (!$match) {
                 $match = $this->matchProductByName($it, $products);
+            }
+
+            // The synced catalog knows every product in the shop — a token
+            // match there resolves items the live `q` search keeps missing.
+            if (!$match && $settings) {
+                $match = $this->matchProductByName(
+                    $it,
+                    $this->searchCachedCatalog($settings, (string) ($it['name'] ?? ''), 5)
+                );
             }
 
             // Last resort: the item name may be agreed in chat but absent
@@ -390,7 +438,7 @@ class SellerBotService
     private function matchProductByName(array $item, array $products): ?array
     {
         $tokens = array_values(array_filter(
-            preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(trim((string) ($item['name'] ?? '')))) ?: [],
+            preg_split('/[^\p{L}\p{N}]+/u', \App\Models\SellerBotProduct::normalizeName((string) ($item['name'] ?? ''))) ?: [],
             fn ($t) => mb_strlen($t) >= 3
         ));
         if (!$tokens || !$products) {
@@ -400,7 +448,7 @@ class SellerBotService
         $best = null;
         $bestScore = 0;
         foreach ($products as $p) {
-            $pn = mb_strtolower((string) ($p['name'] ?? ''));
+            $pn = \App\Models\SellerBotProduct::normalizeName((string) ($p['name'] ?? ''));
             $score = 0;
             foreach ($tokens as $t) {
                 if (str_contains($pn, $t)) {
@@ -557,7 +605,7 @@ class SellerBotService
         }
 
         $client = $this->stores->for($settings);
-        $items = $this->healItems($result['items'] ?? [], $products, $client);
+        $items = $this->healItems($result['items'] ?? [], $products, $client, $settings);
 
         // Exact store-side pricing first (same engine as /orders), local
         // estimate as fallback — never the model's bare bundle figure.
@@ -646,7 +694,8 @@ class SellerBotService
             $items = $this->healItems(
                 $order->items ?? [],
                 $itemNames !== '' ? $client->searchProducts($itemNames) : [],
-                $client
+                $client,
+                $settings
             );
             if ($items !== ($order->items ?? [])) {
                 $order->update(['items' => $items]);
@@ -897,6 +946,105 @@ class SellerBotService
 
         uasort($found, fn ($a, $b) => $b['hits'] <=> $a['hits']);
         return array_values(array_map(fn ($f) => $f['product'], array_slice($found, 0, $limit)));
+    }
+
+    /**
+     * Token-match the locally synced catalog (seller_bot_products). Runs in
+     * PHP over ~30 rows — far more forgiving than the store's phrase-match:
+     * "عرض 4 علب كنوكي" still lands on the kinoki product. Arabic spellings
+     * are normalized on both sides so أ/إ/ة/ى drift never misses.
+     */
+    private function searchCachedCatalog(SellerBotSetting $settings, string $text, int $limit = 8): array
+    {
+        $words = array_values(array_filter(array_map(
+            fn ($w) => \App\Models\SellerBotProduct::normalizeName($w),
+            $this->keywords($text)
+        ), fn ($w) => mb_strlen($w) >= 3));
+        if (!$words) {
+            return [];
+        }
+
+        $scored = [];
+        foreach (\App\Models\SellerBotProduct::where('seller_bot_setting_id', $settings->id)->get() as $row) {
+            $hay = (string) $row->name_search;
+            if ($hay === '') {
+                continue;
+            }
+            $score = 0;
+            foreach ($words as $w) {
+                if (str_contains($hay, $w)) {
+                    $score++;
+                }
+            }
+            if ($score > 0) {
+                $scored[] = ['row' => $row, 'score' => $score];
+            }
+        }
+
+        usort($scored, fn ($a, $b) => $b['score'] <=> $a['score']);
+        return array_values(array_map(
+            fn ($s) => $s['row']->toCatalogArray(),
+            array_slice($scored, 0, $limit)
+        ));
+    }
+
+    /**
+     * Resolve the product a clicked Meta ad points at. Three tries, most
+     * precise first: the landing domain matches a product's landing_url
+     * host-for-host (msds-ghsyl-laslky.suqlive.com), then slug-token
+     * overlap against product URLs, then ad title/body keyword search.
+     */
+    private function resolveAdProduct(SellerBotSetting $settings, array $ad): ?array
+    {
+        $rows = \App\Models\SellerBotProduct::where('seller_bot_setting_id', $settings->id)->get();
+        if ($rows->isEmpty()) {
+            return null;
+        }
+
+        $urls = array_filter([$ad['sourceUrl'] ?? null, $ad['title'] ?? null]);
+        foreach ($urls as $u) {
+            $u = (string) $u;
+            $host = parse_url(str_contains($u, '://') ? $u : 'https://' . $u, PHP_URL_HOST);
+            if ($host) {
+                $exact = $rows->first(fn ($r) => $r->landing_url
+                    && parse_url($r->landing_url, PHP_URL_HOST) === $host);
+                if ($exact) {
+                    return $exact->toCatalogArray();
+                }
+            }
+
+            // Slug tokens from the ad URL (host label OR path) vs each
+            // product's url slug — "msds-ghsyl-laslky" ⊂ "6282-msds-ghsyl-laslky".
+            preg_match_all('/[a-z]{3,}/i', $u, $am);
+            $adTokens = array_unique($am[0] ?? []);
+            if (count($adTokens) >= 2) {
+                $best = null;
+                $bestScore = 1;
+                foreach ($rows as $r) {
+                    $slug = (string) ($r->url ?? '') . ' ' . (string) ($r->landing_url ?? '');
+                    $score = 0;
+                    foreach ($adTokens as $t) {
+                        if (str_contains($slug, $t)) {
+                            $score++;
+                        }
+                    }
+                    if ($score > $bestScore) {
+                        $bestScore = $score;
+                        $best = $r;
+                    }
+                }
+                if ($best) {
+                    return $best->toCatalogArray();
+                }
+            }
+        }
+
+        $text = trim((string) ($ad['title'] ?? '') . ' ' . (string) ($ad['body'] ?? ''));
+        if ($text !== '') {
+            $hits = $this->searchCachedCatalog($settings, $text, 1);
+            return $hits[0] ?? null;
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------
@@ -1340,6 +1488,10 @@ class SellerBotService
             'to' => $conversation->contact_jid,
             'message' => $text,
             'message_type' => 'text',
+            // Marks the row as bot-authored: the send job forwards `ai`
+            // (WhatsApp AI badge) + `autoReply` (engine echoes it back in
+            // message-sent so the human-takeover pause ignores bot sends).
+            'payload' => ['bot' => true, 'ai' => true],
             'direction' => 'outgoing',
             'status' => WhatsAppMessage::STATUS_QUEUED,
             'queued_at' => now(),
@@ -1373,6 +1525,11 @@ class SellerBotService
                     'to' => $dest,
                     'type' => 'interactive',
                     'content' => $spec,
+                    // AI badge on the bubble + autoReply echo so the
+                    // human-takeover pause doesn't mute the bot on its
+                    // own send.
+                    'ai' => true,
+                    'autoReply' => true,
                 ]);
 
             $data = $res->json();
