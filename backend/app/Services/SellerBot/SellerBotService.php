@@ -48,7 +48,9 @@ class SellerBotService
      */
     public static function isBotStopText(string $body): bool
     {
-        $t = mb_strtolower(trim($body));
+        // Hamza-folded lowercase — «أشتغل/أوقف/إيقاف» must match the plain-ا
+        // forms below; Egyptians type both spellings interchangeably.
+        $t = str_replace(['أ', 'إ', 'آ'], 'ا', mb_strtolower(trim($body)));
         if ($t === '') {
             return false;
         }
@@ -56,7 +58,7 @@ class SellerBotService
             return true;
         }
         return (bool) preg_match(
-            '/\bstop\b|(?<![\p{L}])(يوقف|يوقفوا|أوقف|اوقف|أوقفوا|اوقفوا|إيقاف|ايقاف|وقف|وقفوا|قف|سيبه|سيبوه|اسيبه|اسيبوه|اتركه|اتركوه|خليه بالأمر|خلوه بالأمر|اصمت|اسكت|سكت|بلاش)(?![\p{L}])/u',
+            '/\bstop\b|(?<![\p{L}])(يوقف|يوقفوا|اوقف|اوقفوا|ايقاف|وقف|وقفوا|قف|سيبه|سيبوه|اسيبه|اسيبوه|اتركه|اتركوه|خليه بالامر|خلوه بالامر|اصمت|اسكت|سكت|بلاش)(?![\p{L}])/u',
             $t
         );
     }
@@ -67,12 +69,13 @@ class SellerBotService
      */
     public static function isBotResumeText(string $body): bool
     {
-        $t = mb_strtolower(trim($body));
+        // Same hamza folding as isBotStopText — «أشتغل» must hit «اشتغل».
+        $t = str_replace(['أ', 'إ', 'آ'], 'ا', mb_strtolower(trim($body)));
         if ($t === '') {
             return false;
         }
         return (bool) preg_match(
-            '/\b(resume|continue|go)\b|(?<![\p{L}])(اشتغل|اشتغلي|اشتغال|رجّع البوت|ارجع البوت|كمل|كمّل)(?![\p{L}])/u',
+            '/\b(resume|continue|go)\b|(?<![\p{L}])(اشتغل|اشتغلي|اشتغلوا|اشتغال|رجّع البوت|رجع البوت|ارجع البوت|كمل|كمّل|كملوا|استئناف|استناف)(?![\p{L}])/u',
             $t
         );
     }
