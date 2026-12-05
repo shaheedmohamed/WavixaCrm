@@ -86,6 +86,26 @@ class ProcessSellerBotMessageJob implements ShouldQueue
                 return;
             }
 
+            // Customer stop/resume commands — scanned on RAW text before the
+            // burst-merge rewrite. «stop/يوقف/بلاش» from the customer pauses
+            // this chat (opt-out honored); «اشتغل/resume» clears it and the
+            // turn proceeds normally.
+            if ($batch->contains(fn ($m) => SellerBotService::isBotResumeText((string) $m->message))
+                && $conversation->ai_disabled_until) {
+                $conversation->update(['ai_disabled_until' => null]);
+            }
+            if ($batch->contains(fn ($m) => SellerBotService::isBotStopText((string) $m->message))) {
+                // Ack first (sendText suppresses once the pause is set), then
+                // park the chat, then mark the whole burst handled.
+                $bot->sendOptOutAck($settings, $session, $conversation);
+                $conversation->update([
+                    'ai_disabled_until' => now()->addMinutes((int) ($settings->human_pause_minutes ?? 15)),
+                ]);
+                SellerBotConversation::where('whatsapp_conversation_id', $conversation->id)
+                    ->update(['last_incoming_id' => $batch->last()->id]);
+                return;
+            }
+
             $anchor = $batch->last();
             // CTWA context usually rides the FIRST burst message — carry it
             // to the anchor so the merged turn still resolves the ad product.

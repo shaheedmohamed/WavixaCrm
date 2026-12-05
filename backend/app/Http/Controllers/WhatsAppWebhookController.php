@@ -450,9 +450,9 @@ class WhatsAppWebhookController extends Controller
             // running side-by-side. «اشتغل / resume» clears a live pause.
             if ($conversation && empty($data['autoReply']) && !($message?->payload['bot'] ?? false)) {
                 $sentBody = (string) ($data['message'] ?? '');
-                if ($this->isBotResumeText($sentBody)) {
+                if (\App\Services\SellerBot\SellerBotService::isBotResumeText($sentBody)) {
                     $conversation->update(['ai_disabled_until' => null]);
-                } elseif ($this->isBotStopText($sentBody)) {
+                } elseif (\App\Services\SellerBot\SellerBotService::isBotStopText($sentBody)) {
                     $this->pauseSellerBotForHumanReply($session, $conversation);
                 }
             }
@@ -1098,44 +1098,6 @@ class WhatsAppWebhookController extends Controller
             return false;
         }
         return true;
-    }
-
-    /**
-     * Explicit bot stop commands — the ONLY way a human silences the bot.
-     * Ordinary owner replies never pause it (the owner asked for a manual
-     * kill-switch, not auto-takeover): «يوقف / stop / سيبه / اتركه /
-     * خليه بالأمر / قف / اصمت / بلاش / 🛑».
-     */
-    private function isBotStopText(string $body): bool
-    {
-        $t = mb_strtolower(trim($body));
-        if ($t === '') {
-            return false;
-        }
-        if (str_contains($t, '🛑') || str_contains($t, '⛔')) {
-            return true;
-        }
-        return (bool) preg_match(
-            '/\bstop\b|(?<![\p{L}])(يوقف|يوقفوا|أوقف|اوقف|أوقفوا|اوقفوا|إيقاف|ايقاف|وقف|وقفوا|قف|سيبه|سيبوه|اسيبه|اسيبوه|اتركه|اتركوه|خليه بالأمر|خلوه بالأمر|اصمت|اسكت|سكت|بلاش)(?![\p{L}])/u',
-            $t
-        );
-    }
-
-    /**
-     * Resume commands — bring the bot back before the pause window ends:
-     * «اشتغل / resume / كمّل» — a stored-echo guard isn't needed, clearing
-     * the pause is idempotent.
-     */
-    private function isBotResumeText(string $body): bool
-    {
-        $t = mb_strtolower(trim($body));
-        if ($t === '') {
-            return false;
-        }
-        return (bool) preg_match(
-            '/\b(resume|continue|go)\b|(?<![\p{L}])(اشتغل|اشتغلي|اشتغال|رجّع البوت|ارجع البوت|كمل|كمّل)(?![\p{L}])/u',
-            $t
-        );
     }
 
     /**
@@ -2513,9 +2475,9 @@ public function messageRevoked(Request $request)
                         WhatsAppMessage::where('message_id', $messageId),
                         fn ($q) => $this->scopeToAccount($q, $session)
                     )->exists()) {
-                    if ($this->isBotResumeText($body)) {
+                    if (\App\Services\SellerBot\SellerBotService::isBotResumeText($body)) {
                         $conversation->update(['ai_disabled_until' => null]);
-                    } elseif ($this->isBotStopText($body)) {
+                    } elseif (\App\Services\SellerBot\SellerBotService::isBotStopText($body)) {
                         $this->pauseSellerBotForHumanReply($session, $conversation);
                     }
                 }

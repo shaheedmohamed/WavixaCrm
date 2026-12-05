@@ -38,11 +38,13 @@ Four systems layered on `SellerBotService` — read before touching bot code:
   وقف / قف / stop / سيبه / اسيبه / اتركه / اتركوه / خليه بالأمر /
   خلوه بالأمر / اصمت / اسكت / سكت / بلاش / 🛑 / ⛔» (word-bounded) and
   pauses +`human_pause_minutes` (15). `isBotResumeText` («اشتغل / اشتغلي /
-  كمل / resume / continue / go») clears the flag early. Both fire in
-  `messageReceived` (unstored fromMe stanzas = real phone sends) and
-  `messageSent` (non-bot engine/CRM sends). The `sendTyping` composing→pause
-  hold was REMOVED with the auto-pause (bot must not stop while the owner
-  types). `fromMeLooksHumanReply` is now unused.
+  كمل / resume / continue / go») clears the flag early. Fires from BOTH
+  sides — owner sends (`messageReceived` unstored fromMe, `messageSent`
+  non-bot sends) AND customer texts (`ProcessSellerBotMessageJob` scans
+  raw burst rows pre-merge: stop → `sendOptOutAck` then pause; resume →
+  clear then normal turn). The `sendTyping` composing→pause hold was
+  REMOVED with the auto-pause (bot must not stop while the owner types).
+  `fromMeLooksHumanReply` is now unused.
   **Send-time recheck:** `sendText`/`sendInteractive` re-read the flag right
   before dispatch — a stop command landing during the AI call still kills
   the in-flight reply (`send_suppressed` log event).

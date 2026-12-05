@@ -41,6 +41,43 @@ class SellerBotService
     // ------------------------------------------------------------------
 
     /**
+     * Explicit bot stop commands — the ONLY way a chat is silenced.
+     * Works from either side: the owner typing «يوقف/stop/سيبه» from the
+     * phone or CRM, OR the customer texting «stop/بلاش» — a customer who
+     * asks to stop is honored too.
+     */
+    public static function isBotStopText(string $body): bool
+    {
+        $t = mb_strtolower(trim($body));
+        if ($t === '') {
+            return false;
+        }
+        if (str_contains($t, '🛑') || str_contains($t, '⛔')) {
+            return true;
+        }
+        return (bool) preg_match(
+            '/\bstop\b|(?<![\p{L}])(يوقف|يوقفوا|أوقف|اوقف|أوقفوا|اوقفوا|إيقاف|ايقاف|وقف|وقفوا|قف|سيبه|سيبوه|اسيبه|اسيبوه|اتركه|اتركوه|خليه بالأمر|خلوه بالأمر|اصمت|اسكت|سكت|بلاش)(?![\p{L}])/u',
+            $t
+        );
+    }
+
+    /**
+     * Resume commands — bring the bot back before the pause window ends:
+     * «اشتغل / resume / كمّل» — clearing the flag is idempotent.
+     */
+    public static function isBotResumeText(string $body): bool
+    {
+        $t = mb_strtolower(trim($body));
+        if ($t === '') {
+            return false;
+        }
+        return (bool) preg_match(
+            '/\b(resume|continue|go)\b|(?<![\p{L}])(اشتغل|اشتغلي|اشتغال|رجّع البوت|ارجع البوت|كمل|كمّل)(?![\p{L}])/u',
+            $t
+        );
+    }
+
+    /**
      * True when the conversation's contact is one of the account's own
      * WhatsApp numbers — another device on the same CRM account. Replying
      * makes two bots/auto-greetings ping-pong (own numbers carry their own
@@ -1812,6 +1849,17 @@ class SellerBotService
     {
         $conversation->refresh();
         return (bool) ($conversation->ai_disabled_until && $conversation->ai_disabled_until->isFuture());
+    }
+
+    /**
+     * Fixed opt-out acknowledgment — one last line when a customer says
+     * «stop», telling them how to bring the bot back. Static text on
+     * purpose: no model call, instant, and the resume hint is exact.
+     */
+    public function sendOptOutAck(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation): void
+    {
+        $this->sendText($settings, $session, $conversation,
+            'تمام يا فندم، هسكت دلوقتي — لو احتجتني في أي وقت ابعتلي «اشتغل» ✋');
     }
 
     private function sendText(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation, string $text): ?WhatsAppMessage
