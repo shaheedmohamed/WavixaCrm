@@ -63,6 +63,26 @@ class CrmApkPublish extends Command
             $fileName = "wavixa-v{$vc}-{$vn}.apk";
         }
 
+        // ABI splits staged beside the universal file (<name>-arm64.apk /
+        // <name>-armv7.apk — the convention AppReleaseController::latest
+        // reads). Validate BEFORE anything is copied — a stray/mismatched
+        // sibling would feed phones a file that fails the app's size+sha
+        // check forever.
+        $splits = [];
+        foreach (['arm64', 'armv7'] as $abi) {
+            $abiName = preg_replace('/\.apk$/', "-{$abi}.apk", $fileName);
+            $abiPath = self::APK_DIR . '/' . $abiName;
+            if ($abiName === $fileName || ! is_file($abiPath)) {
+                continue;
+            }
+            $abiMeta = $this->readBadging($abiPath);
+            if (! $abiMeta || $abiMeta['package'] !== $package || $abiMeta['vc'] !== $vc) {
+                $this->error("{$abi} sibling {$abiName} doesn't match {$fileName} (package/versionCode) — fix or delete it and retry");
+                return self::FAILURE;
+            }
+            $splits[$abi] = [$abiName, $abiPath];
+        }
+
         $dest = self::APK_DIR . '/' . $fileName;
         // Publishing a file that already lives in the served directory is a
         // no-op copy — comparing inode-safe via realpath on both sides.
@@ -76,6 +96,12 @@ class CrmApkPublish extends Command
         copy($dest, self::APK_DIR . '/wavixa-latest.apk');
         copy($dest, self::APK_DIR . '/carebot-latest.apk');
 
+        // NOTE: the always-latest pointers stay on the UNIVERSAL build —
+        // manual links can't self-select an ABI, and non-arm64 devices (a
+        // real case hit 12-05: a 32-bit-userspace phone) would fail the
+        // install outright on an arm64-only file. Splits are only ever
+        // consumed via apk_url_arm64/apk_url_armv7, which the app requests
+        // after checking Device.supportedCpuArchitectures itself.
         $sha = hash_file('sha256', $dest) ?: null;
 
         $release = AppRelease::updateOrCreate(
@@ -101,6 +127,14 @@ class CrmApkPublish extends Command
             'mandatory' => $release->mandatory,
             'apk_url' => 'https://crm.wavixa.net/apk/' . $release->file_name,
         ];
+
+        foreach ($splits as $abi => [$abiName, $abiPath]) {
+            $payload += [
+                "apk_url_{$abi}" => 'https://crm.wavixa.net/apk/' . $abiName,
+                "size_bytes_{$abi}" => filesize($abiPath) ?: null,
+                "sha256_{$abi}" => hash_file('sha256', $abiPath) ?: null,
+            ];
+        }
 
         // Push the wall to every account owner — agents subscribe to their
         // owner's channel, so one event per owner reaches the whole fleet.

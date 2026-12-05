@@ -46,12 +46,28 @@ echo "==> Building v$VN (vc $VC)…"
 cd "$ANDROID"
 ./gradlew --quiet assembleRelease
 
-SRC_APK="$OUT_DIR/app-release.apk"
+SRC_APK="$OUT_DIR/app-universal-release.apk"
+ARM64_APK="$OUT_DIR/app-arm64-v8a-release.apk"
+ARMV7_APK="$OUT_DIR/app-armeabi-v7a-release.apk"
 [[ -f "$SRC_APK" ]] || { echo "Build output missing: $SRC_APK" >&2; exit 1; }
 
 DEST="$APK_DIR/wavixa-v${VC}-${VN}.apk"
 cp "$SRC_APK" "$DEST"
 echo "==> APK staged at $DEST"
+
+# ABI splits — staged beside the universal file under the <name>-arm64.apk /
+# <name>-armv7.apk conventions; /app-release/latest exposes them as
+# apk_url_arm64/apk_url_armv7 and devices pull the ~3x smaller binary.
+# Old versions' splits are dropped so only the current release keeps siblings.
+rm -f "$APK_DIR"/wavixa-v*-*-arm64.apk "$APK_DIR"/wavixa-v*-*-armv7.apk
+if [[ -f "$ARM64_APK" ]]; then
+  cp "$ARM64_APK" "$APK_DIR/wavixa-v${VC}-${VN}-arm64.apk"
+  echo "==> arm64 APK staged at $APK_DIR/wavixa-v${VC}-${VN}-arm64.apk"
+fi
+if [[ -f "$ARMV7_APK" ]]; then
+  cp "$ARMV7_APK" "$APK_DIR/wavixa-v${VC}-${VN}-armv7.apk"
+  echo "==> armv7 APK staged at $APK_DIR/wavixa-v${VC}-${VN}-armv7.apk"
+fi
 
 PUBLISH_ARGS=("$DEST")
 [[ -n "$NOTES" ]] && PUBLISH_ARGS+=(--notes="$NOTES")

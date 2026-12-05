@@ -183,11 +183,33 @@ module stays disabled (`expo.modules.updates.ENABLED=false` in the manifest).
 
 - **Release (the normal flow):** `bash mobile/scripts/release-apk.sh
   [--notes="…"] [--name X.Y.Z] [--optional]`. Builds
-  `android/app/build/outputs/apk/release/app-release.apk` with gradle
-  (JAVA_HOME=/opt/jdk-17.0.21.1+2 — not on PATH by default), stages it as
-  `apk/wavixa-v<vc>-<name>.apk`, publishes, then auto-bumps
+  `android/app/build/outputs/apk/release/app-universal-release.apk` with
+  gradle (JAVA_HOME=/opt/jdk-17.0.21.1+2 — not on PATH by default), stages it
+  as `apk/wavixa-v<vc>-<name>.apk`, publishes, then auto-bumps
   `android/version.properties` (VERSION_CODE +1, patch +1) which
   `app/build.gradle` reads — versions never collide and need no manual edits.
+- **ABI splits (2026-12-05):** gradle `splits.abi` emits
+  `app-arm64-v8a-release.apk` (~50MB, ~2.6× lighter than universal) next to
+  the universal build. The script stages it as
+  `apk/wavixa-v<vc>-<name>-arm64.apk` (old-version siblings are deleted at
+  stage time). `crm:apk-publish` validates the sibling's package+vc via aapt
+  BEFORE copying anything (a mismatched stray file fails the publish).
+  `wavixa-latest.apk`/`carebot-latest.apk` STAY on universal — manual links
+  can't self-select ABI and non-arm64 devices exist in the fleet (hit live
+  12-05: a phone running 32-bit userspace failed the arm64 install with
+  "app isn't compatible"). arm64 is only served via `apk_url_arm64`, which
+  the app picks after checking Device.supportedCpuArchitectures itself.
+  `GET /api/app-release/latest` exposes `apk_url_arm64`/`size_bytes_arm64`/
+  `sha256_arm64` when the sibling exists (sha cached 24h); appUpdate picks it
+  when `Device.supportedCpuArchitectures` includes an `arm64*` entry.
+- **App-side installer fixes (vc29):** APKs download to `Paths.document`
+  (NOT cache — OS cache eviction mid-install was killing the installer
+  window on low-storage phones), `launchInstaller` drops
+  FLAG_ACTIVITY_NEW_TASK so the install window lives on our task (separate
+  task = OEM cleaners could reap it alone → "dialog disappears"), stale
+  `wavixa-v*.apk` files are reaped in document+cache, and the
+  unknown-sources auto-fallback sets `wentToSettingsRef` so returning from
+  settings resumes the install without a second tap.
 - **Publish (standalone, when the APK is already on the server):**
   `php artisan crm:apk-publish <path-to.apk> [--notes="…"] [--optional] [--force]`
   in `backend/`. Reads package/versionCode/versionName from the APK binary via

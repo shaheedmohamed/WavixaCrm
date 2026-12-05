@@ -48,6 +48,7 @@ export const UpdateGate: React.FC = () => {
   // unknown-sources screen. Re-firing on every foreground return loops
   // the settings intent forever — the app pops back up by itself.
   const wentToSettingsRef = useRef(false);
+  const [installBusy, setInstallBusy] = useState(false);
   const installBusyRef = useRef(false);
   const lastCheckRef = useRef(0);
   const latestRef = useRef<LatestApk | null>(null);
@@ -98,14 +99,32 @@ export const UpdateGate: React.FC = () => {
   const install = useCallback(async () => {
     const file = fileRef.current;
     if (!file || installBusyRef.current) return;
+    // The cache/files eviction ate the file since the download — refetch
+    // instead of handing the installer a dead URI (shows as a dialog that
+    // opens and instantly dies).
+    if (!file.exists) {
+      fileRef.current = null;
+      setPhase('idle');
+      if (latestRef.current) startDownload(latestRef.current);
+      return;
+    }
     installBusyRef.current = true;
+    setInstallBusy(true);
     try {
       const res = await launchInstaller(file);
-      if (res !== 'installer') setPhase('install_blocked');
+      if (res === 'settings') {
+        // We auto-fell into the unknown-sources screen — flag it so coming
+        // back foregrounds the installer without a second tap.
+        wentToSettingsRef.current = true;
+        setPhase('install_blocked');
+      } else if (res !== 'installer') {
+        setPhase('install_blocked');
+      }
     } finally {
       installBusyRef.current = false;
+      setInstallBusy(false);
     }
-  }, []);
+  }, [startDownload]);
 
   const dismiss = useCallback((versionCode: number) => {
     setDismissedFor(versionCode);
@@ -211,6 +230,7 @@ export const UpdateGate: React.FC = () => {
         <TouchableOpacity
           style={styles.actionBtn}
           activeOpacity={0.85}
+          disabled={installBusy}
           onPress={blocked
             ? () => {
                 wentToSettingsRef.current = true;
@@ -221,7 +241,9 @@ export const UpdateGate: React.FC = () => {
               }
             : install}
         >
-          <Text style={styles.actionText}>{blocked ? 'الإعدادات' : 'ثبّت'}</Text>
+          <Text style={styles.actionText}>
+            {blocked ? 'الإعدادات' : installBusy ? 'جاري…' : 'ثبّت'}
+          </Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.dismissBtn}
