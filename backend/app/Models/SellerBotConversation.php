@@ -22,6 +22,7 @@ class SellerBotConversation extends Model
         'state',
         'collected',
         'last_products',
+        'last_incoming_id',
         'active_order_id',
         'text_fallback',
         'last_message_at',

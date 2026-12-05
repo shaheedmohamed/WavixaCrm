@@ -40,6 +40,53 @@ class SellerBotService
     // Incoming customer message
     // ------------------------------------------------------------------
 
+    /**
+     * True when the conversation's contact is one of the account's own
+     * WhatsApp numbers — another device on the same CRM account. Replying
+     * makes two bots/auto-greetings ping-pong (own numbers carry their own
+     * auto-replies), so every bot entry point skips these chats.
+     * @lid contacts can't be resolved to a phone — they pass through.
+     */
+    public static function isOwnDevice(WhatsAppSession $session, WhatsAppConversation $conversation, ?SellerBotSetting $settings = null): bool
+    {
+        $jid = (string) $conversation->contact_jid;
+        if (str_ends_with($jid, '@lid')) {
+            return false;
+        }
+        $contactDigits = preg_replace('/\D/', '', $jid);
+        if (strlen($contactDigits) < 10) {
+            return false;
+        }
+        // Exempt numbers (the owner's own test phone) still get replies even
+        // though they may also be hosted on this CRM.
+        if ($settings && self::isExemptContact($settings, $contactDigits)) {
+            return false;
+        }
+        // Any number hosted on this CRM cluster — hosted lines can belong to
+        // different users (the pharmacy line is a different user than the
+        // store) and each may run its own auto-replies/greeting bot.
+        return WhatsAppSession::whereNotNull('phone_number')
+            ->get(['phone_number'])
+            ->contains(fn ($s) => str_ends_with($contactDigits, (string) $s->phone_number)
+                || str_ends_with((string) $s->phone_number, $contactDigits));
+    }
+
+    /**
+     * True when the contact's digits match the settings' guard_exempt_phones
+     * list — hosted numbers the owner still wants the bot to answer (their
+     * own test line). Also used to relax the per-chat reply cap for them.
+     */
+    public static function isExemptContact(SellerBotSetting $settings, string $contactDigits): bool
+    {
+        foreach ((array) ($settings->guard_exempt_phones ?? []) as $exempt) {
+            $exemptDigits = preg_replace('/\D/', '', (string) $exempt);
+            if ($exemptDigits !== '' && str_ends_with($contactDigits, $exemptDigits)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function handleIncoming(
         SellerBotSetting $settings,
         WhatsAppSession $session,
@@ -49,9 +96,40 @@ class SellerBotService
     ): void {
         $conversation->refresh();
 
+        // Own-device guard — same check lives in ProcessSellerBotMessageJob;
+        // repeated here so button taps / future dispatchers can't slip past.
+        if (self::isOwnDevice($session, $conversation, $settings)) {
+            return;
+        }
+
         // Human handoff — an agent is handling this chat right now.
         if ($conversation->ai_disabled_until && $conversation->ai_disabled_until->isFuture()) {
             $this->log($settings, $conversation, $incoming, 'handoff', 'رد بشري نشط — البوت صامت');
+            return;
+        }
+
+        // Anti-loop governor — if the far side is itself automated, replies
+        // would ping-pong forever and the sustained 1:1 send rate looks like
+        // spam to WhatsApp. Sustained-volume cap: forced quiet after 25 bot
+        // replies in a single hour on one chat. Exempt contacts (the owner's
+        // test line) skip the conv cap — testing burns it in minutes.
+        $contactDigits = preg_replace('/\D/', '', (string) $conversation->contact_jid);
+        $exemptChat = self::isExemptContact($settings, $contactDigits);
+        $recentReplies = SellerBotLog::where('conversation_id', $conversation->id)
+            ->where('event', 'ai_reply')
+            ->where('created_at', '>=', now()->subHour())
+            ->count();
+        if (!$exemptChat && $recentReplies >= 25) {
+            $this->log($settings, $conversation, $incoming, 'rate_limited', 'سقف 25 رد/ساعة على الشات — هدوء إجباري مضاد للحظر');
+            return;
+        }
+        // Session-wide runaway backstop — only fires if something is
+        // fundamentally broken (a bug loop), never on real customer traffic.
+        if (SellerBotLog::where('session_id', $settings->session_id)
+            ->where('event', 'ai_reply')
+            ->where('created_at', '>=', now()->subHour())
+            ->count() >= 200) {
+            $this->log($settings, $conversation, $incoming, 'rate_limited_session', 'سقف 200 رد/ساعة للحساب — هدوء إجباري');
             return;
         }
 
@@ -148,9 +226,18 @@ class SellerBotService
         // mirror token-matches anything in the shop, so merge its hits in:
         // products the live search found stay first (freshest stock), the
         // rest fill in what the API dropped.
-        $cached = $this->searchCachedCatalog($settings, $body);
+        $topTied = 0;
+        $cached = $this->searchCachedCatalog($settings, $body, 8, $topTied);
         if (!$cached && $recent !== '') {
-            $cached = $this->searchCachedCatalog($settings, $body . ' ' . $recent);
+            $cached = $this->searchCachedCatalog($settings, $body . ' ' . $recent, 8, $topTied);
+        }
+        // Several catalog products tie on the same vague phrase («جهاز
+        // المساج» → مساج الأصابع + جهاز التدليك) — the model must show all
+        // top candidates and let the customer confirm one, never guess.
+        if ($topTied >= 2) {
+            $names = collect($cached)->take(4)->pluck('name')->implode(' / ');
+            $systemNote = trim(($systemNote ? $systemNote . ' ' : '')
+                . "سؤال العميل عام — في {$topTied} منتجات مطابقة ({$names}). اعرضهم كلهم بأسعارهم وخليه يأكد أنهي واحد يقصده، متختارش مكانه.");
         }
         foreach ($cached as $cp) {
             $cid = (string) ($cp['id'] ?? '');
@@ -315,7 +402,10 @@ class SellerBotService
     private function cleanReply(string $text): string
     {
         $text = str_replace(['**', '__', '`', '###', '##'], '', $text);
-        $text = preg_replace('/\s+/u', ' ', $text);
+        // Collapse spaces/tabs but KEEP line breaks — replies read as short
+        // WhatsApp-style lines, not one run-on blob.
+        $text = preg_replace('/[^\S\n]+/u', ' ', $text);
+        $text = preg_replace('/\n{3,}/', "\n\n", (string) $text);
         return trim((string) $text);
     }
 
@@ -466,10 +556,10 @@ class SellerBotService
     /** Best catalog product for an item by name-token overlap, or null. */
     private function matchProductByName(array $item, array $products): ?array
     {
-        $tokens = array_values(array_filter(
-            preg_split('/[^\p{L}\p{N}]+/u', \App\Models\SellerBotProduct::normalizeName((string) ($item['name'] ?? ''))) ?: [],
-            fn ($t) => mb_strlen($t) >= 3
-        ));
+        $tokens = array_values(array_filter(array_map(
+            fn ($t) => $this->stemToken($t),
+            preg_split('/[^\p{L}\p{N}]+/u', \App\Models\SellerBotProduct::normalizeName((string) ($item['name'] ?? ''))) ?: []
+        ), fn ($t) => mb_strlen($t) >= 3));
         if (!$tokens || !$products) {
             return null;
         }
@@ -1072,7 +1162,56 @@ class SellerBotService
             $parts,
             fn ($w) => mb_strlen($w) >= 3 && !in_array($w, ['اللي', 'فيه', 'عندك', 'عندكم', 'عايز', 'عاوز', 'عايزة', 'عاوزة', 'اشتري', 'اشترى', 'شراء', 'محتاج', 'محتاجة', 'ايه', 'ازاي', 'بكام', 'كام', 'لو', 'من', 'على', 'عن', 'مع', 'ده', 'دي', 'انا', 'انت', 'فين', 'هل', 'طيب', 'very'], true)
         )));
+        // Query-side stemming — «المساج» must hit «مساج». Product names keep
+        // their ال (substring matching bridges it); only the keyword sheds it.
+        $words = array_values(array_unique(array_map(
+            fn ($w) => $this->stemToken(\App\Models\SellerBotProduct::normalizeName($w)),
+            $words
+        )));
         return array_slice($words, 0, 6);
+    }
+
+    /**
+     * Strip the Arabic definite article when the stem stays meaningful:
+     * «المساج»→«مساج», «الهوائيه»→«هوائيه». Short stems («الي»→«ي»)
+     * stay untouched — a 1-char token would match everything.
+     */
+    private function stemToken(string $w): string
+    {
+        // «والمساج» → «مساج» — و + ال conjunction prefix counts too.
+        if (mb_strlen($w) >= 6 && mb_substr($w, 0, 3) === 'وال') {
+            return mb_substr($w, 3);
+        }
+        if (mb_strlen($w) >= 5 && mb_substr($w, 0, 2) === 'ال') {
+            $stem = mb_substr($w, 2);
+            return mb_strlen($stem) >= 3 ? $stem : $w;
+        }
+        return $w;
+    }
+
+    /**
+     * UTF-8 levenshtein on ≤2 distance — catches one-edit misspellings
+     * like «ماساج»↔«مساج» that substring matching can't bridge.
+     */
+    private function levUtf(string $a, string $b): int
+    {
+        $ca = preg_split('//u', $a, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $cb = preg_split('//u', $b, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $na = count($ca); $nb = count($cb);
+        if (abs($na - $nb) > 2) {
+            return 3;
+        }
+        $dp = range(0, $nb);
+        for ($i = 1; $i <= $na; $i++) {
+            $prev = $dp[0];
+            $dp[0] = $i;
+            for ($j = 1; $j <= $nb; $j++) {
+                $cur = $dp[$j];
+                $dp[$j] = min($dp[$j] + 1, $dp[$j - 1] + 1, $prev + ($ca[$i - 1] === $cb[$j - 1] ? 0 : 1));
+                $prev = $cur;
+            }
+        }
+        return $dp[$nb];
     }
 
     /**
@@ -1110,8 +1249,9 @@ class SellerBotService
      * "عرض 4 علب كنوكي" still lands on the kinoki product. Arabic spellings
      * are normalized on both sides so أ/إ/ة/ى drift never misses.
      */
-    private function searchCachedCatalog(SellerBotSetting $settings, string $text, int $limit = 8): array
+    private function searchCachedCatalog(SellerBotSetting $settings, string $text, int $limit = 8, ?int &$topTied = null): array
     {
+        $topTied = 0;
         $words = array_values(array_filter(array_map(
             fn ($w) => \App\Models\SellerBotProduct::normalizeName($w),
             $this->keywords($text)
@@ -1126,10 +1266,24 @@ class SellerBotService
             if ($hay === '') {
                 continue;
             }
+            $hayTokens = preg_split('/[^\p{L}\p{N}]+/u', $hay) ?: [];
             $score = 0;
             foreach ($words as $w) {
                 if (str_contains($hay, $w)) {
                     $score++;
+                    continue;
+                }
+                // Fuzzy: a ≥4-char stem one edit away from a name token still
+                // counts («ماساج»→«مساج», «كنوكى»→«كنوكي») — half weight.
+                if (mb_strlen($w) >= 4) {
+                    foreach ($hayTokens as $t) {
+                        foreach ([$t, $this->stemToken($t)] as $tt) {
+                            if (mb_strlen($tt) >= 3 && $this->levUtf($tt, $w) <= 1) {
+                                $score += 0.5;
+                                break 2;
+                            }
+                        }
+                    }
                 }
             }
             if ($score > 0) {
@@ -1138,6 +1292,9 @@ class SellerBotService
         }
 
         usort($scored, fn ($a, $b) => $b['score'] <=> $a['score']);
+        if ($scored) {
+            $topTied = count(array_filter($scored, fn ($s) => $s['score'] === $scored[0]['score']));
+        }
         return array_values(array_map(
             fn ($s) => $s['row']->toCatalogArray(),
             array_slice($scored, 0, $limit)
@@ -1317,6 +1474,9 @@ class SellerBotService
                 if (!empty($p['description'])) {
                     $line .= "\n  تفاصيل: {$p['description']}";
                 }
+                if (!empty($p['url'])) {
+                    $line .= "\n  لينك: {$p['url']}";
+                }
                 return $line;
             })->implode("\n")
             : 'لم يتم العثور على منتجات مطابقة في المتجر لهذا السؤال';
@@ -1337,7 +1497,7 @@ class SellerBotService
         $parts = [
             $persona !== '' ? $persona : implode("\n", [
                 'أنت "البياع" — موظف مبيعات شاطر جداً لمتجر تريندات على واتساب. هدفك الأول والأخير تحويل كل محادثة لعملية شراء حقيقية.',
-                'شخصيتك: مصري، ودود، محترف، مقنع من غير إلحاح مزعج. بتتكلم العامية المصرية بشكل طبيعي زي بياع حقيقي، وردودك قصيرة ومباشرة ومن غير أي markdown ومن غير سطور جديدة — ردك سطر واحد متصل زي رسايل الواتساب العادية.',
+                'شخصيتك: مصري، ودود، محترف، مقنع من غير إلحاح مزعج. بتتكلم العامية المصرية بشكل طبيعي زي بياع حقيقي. شكل ردك مهم للقراءة: قسّمه لجمل قصيرة ونزّل سطر بين كل فكرة والتانية زي رسايل الواتساب الطبيعية — ممنوع كتلة نص واحدة متصلة، وممنوع رموز markdown زي ** أو ### أو نقاط بولت بعلامة -.',
             ]),
             'مصادر معلوماتك بالترتيب: 1) "معلومات البياع" المدخلة من المدير — ملزمة ولها الأولوية القصوى. 2) "منتجات المتجر" — بيانات حية من قاعدة بيانات المتجر، والأسعار والمخزون تُؤخذ منها فقط. ممنوع تماماً تخترع منتجاً أو سعراً غير موجود في البيانات.',
             'أسلوب البيع المطلوب: لو العميل سأل على منتج أبرز مميزاته وفايدته العملية واربطها باحتياجه. لو اتردد أو اعترض على السعر عالج الاعتراض بذكاء (قيمة مقابل سعر/جودة/مميزات) وحافظ على البيع. شجّع على إتمام الشراء بشكل طبيعي وسط الكلام، واجمع بيانات الطلب تدريجياً.',
@@ -1348,6 +1508,7 @@ class SellerBotService
             'ذاكرتك حديد: ممنوع تسأل العميل «فكرني/ذكّرني/قولي تاني» عن حاجة اتقالت في المحادثة — المنتجات اللي اتكلمنا عنها في قائمة "منتجات المتجر" قدامك دايماً، وبياناته في collected، وطلبه في "الطلب الجاري". افترض إنك فاكر كل حاجة ورد منها.',
             'لو العميل أكد طلب منتج اتفقتوا عليه في المحادثة ومش لاقيه في قائمة "منتجات المتجر" دلوقتي — ممنوع تقول مش موجود. املأ items بالاسم اللي اتفق عليه بالظبط (زي ما في الكلام) والسعر المعروف، product_id لو فاكره من القائمة، وأرجع order_ready — النظام بيطابق الاسم على المتجر من وراك.',
             'التسعير للعميل: أي إجمالي تقوله لازم يشمل سعر المنتجات + شحن المحافظة + رسوم تحصيل الدفع عند الاستلام 9 جنيه. ممنوع تقول «الإجمالي X» وأنت قاصد سعر المنتج لوحده — العميل بيدفع الإجمالي الشامل عند الاستلام ولو فُوجئ بفرق ممكن يرفض الطلب.',
+            'لينكات المنتجات: كل منتج في القائمة ليه حقل «لينك» — تقدر تبعته للعميل لما يسأل عن صور/تفاصيل المنتج أو يطلب لينك صراحة، زي «ده لينك المنتج لو حابب تشوفه». ممنوع تخترع لينك مش موجود، وممنوع تزحم الرد بالينكات — لينك واحد للمنتج المطلوب بس.',
             $stateNote,
             $orderNote,
             "بيانات العميل المجمّعة حتى الآن:\n{$collectedText}",
@@ -1640,10 +1801,25 @@ class SellerBotService
      * biz_bot label is unreliable (WhatsApp drops it for non-approved
      * senders), so the disclosure lives in the text itself.
      */
-    private const AI_TAG = "*AI* ✦\n\n\n";
+    private const AI_TAG = "*مساعد سوقلايف AI* ✦\n\n\n";
 
-    private function sendText(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation, string $text): WhatsAppMessage
+    /**
+     * Last-line pause check right before a send — the AI call takes seconds,
+     * and a human send landing mid-generation must still win. Covers every
+     * bot reply path, not just the turn-start gate.
+     */
+    private function humanPauseActive(WhatsAppConversation $conversation): bool
     {
+        $conversation->refresh();
+        return (bool) ($conversation->ai_disabled_until && $conversation->ai_disabled_until->isFuture());
+    }
+
+    private function sendText(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation, string $text): ?WhatsAppMessage
+    {
+        if ($this->humanPauseActive($conversation)) {
+            $this->log($settings, $conversation, null, 'send_suppressed', 'رد اتولد واتلغى قبل الإرسال — استيلاء بشري');
+            return null;
+        }
         $msg = WhatsAppMessage::create([
             'user_id' => $settings->user_id,
             'session_id' => $session->id,
@@ -1677,6 +1853,18 @@ class SellerBotService
      */
     private function sendInteractive(WhatsAppSession $session, WhatsAppConversation $conversation, array $spec, int $userId): ?WhatsAppMessage
     {
+        if ($this->humanPauseActive($conversation)) {
+            try {
+                SellerBotLog::create([
+                    'user_id' => $userId,
+                    'session_id' => $session->id,
+                    'conversation_id' => $conversation->id,
+                    'event' => 'send_suppressed',
+                    'detail' => 'رسالة تفاعلية اتلغت قبل الإرسال — استيلاء بشري',
+                ]);
+            } catch (\Throwable $e) {}
+            return null;
+        }
         $engineUrl = rtrim(config('services.whatsapp.url', 'http://127.0.0.1:3005'), '/');
         $dest = $conversation->contact_jid;
         if (!preg_match('/^[^@]+@[^@]+$/', (string) $dest)) {
@@ -1686,7 +1874,7 @@ class SellerBotService
         // The AI disclosure tag rides inside the body — the stanza-level
         // biz_bot marker gets silently dropped for non-approved senders.
         if (!empty($spec['body']) && is_string($spec['body'])) {
-            $spec['body'] = "*AI* ✦\n\n\n" . $spec['body'];
+            $spec['body'] = self::AI_TAG . $spec['body'];
         }
 
         try {

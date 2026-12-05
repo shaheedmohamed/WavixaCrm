@@ -26,12 +26,14 @@ class SellerBotSetting extends Model
         'required_fields',
         'context_limit',
         'human_pause_minutes',
+        'guard_exempt_phones',
     ];
 
     protected $casts = [
         'is_enabled' => 'boolean',
         'required_fields' => 'array',
         'context_limit' => 'integer',
+        'guard_exempt_phones' => 'array',
     ];
 
     protected $hidden = [

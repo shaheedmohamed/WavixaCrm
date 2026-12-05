@@ -98,6 +98,24 @@ class SendWhatsAppMessageJob implements ShouldQueue
             return;
         }
 
+        // Global send pacing for automated traffic — parallel queue workers
+        // must not machine-gun several outbound stanzas inside one second;
+        // ~1.4s between automated sends keeps the shape human on Meta's side.
+        if ($this->isAutoReply) {
+            $gapKey = 'wa_send_gap:' . ($message->session_id ?? 0);
+            try {
+                Cache::lock($gapKey . ':lk', 10)->block(5, function () use ($gapKey) {
+                    $wait = ((float) (Cache::get($gapKey) ?: 0)) + 1.4 - microtime(true);
+                    if ($wait > 0) {
+                        usleep((int) ($wait * 1e6));
+                    }
+                    Cache::put($gapKey, microtime(true), 60);
+                });
+            } catch (\Throwable $e) {
+                // A stuck pacing lock must never block a send.
+            }
+        }
+
         try {
             $this->processMessage($message, $subscriptionService);
         } catch (\RuntimeException $e) {
@@ -222,8 +240,14 @@ class SendWhatsAppMessageJob implements ShouldQueue
         $messageContent = $message->message;
         if ($message->message_type === 'text') {
             $messageContent = self::parseSpintax($message->message);
-            // Dynamic Link Masking: replace any URLs with unique trackable redirect links
-            $messageContent = LinkMaskerService::maskUrlsInText($messageContent, $message->user_id);
+            // Dynamic Link Masking: replace any URLs with unique trackable
+            // redirect links. Bot replies are exempt — the seller bot's
+            // product links must show the raw suqlive.com URL (brand trust +
+            // WhatsApp renders the store's product preview); a masked
+            // crm.wavixa.net/r/ link looked foreign to customers.
+            if (!is_array($message->payload) || empty($message->payload['bot'])) {
+                $messageContent = LinkMaskerService::maskUrlsInText($messageContent, $message->user_id);
+            }
         }
 
         if ($this->isAutoReply) {

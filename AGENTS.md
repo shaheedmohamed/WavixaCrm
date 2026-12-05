@@ -29,13 +29,97 @@ Four systems layered on `SellerBotService` — read before touching bot code:
   "AI ✦", private chats only). Routes take `ai`/`aiLabel` body params;
   every bot send is tagged via `sendText`/`sendInteractive` +
   `SendWhatsAppMessageJob` pass-through.
-- **Human takeover.** `whatsapp_conversations.ai_disabled_until` pauses
-  the bot (checked at `handleIncoming` ~line 53). Feeders: `messageReceived`
-  sets +15 min on `fromMe` phone-side sends whose `message_id` was never
-  stored (not a CRM/engine send); `messageSent` sets it for any non-bot
-  send (engine marks sends with `autoReply:true`/`bot:true` → `sentByBot`
-  echoes through `message.sent` so bot traffic never pauses itself). Each
-  new human send renews the window; auto-resumes after 15 min.
+- **Human takeover — kill-switch semantics (2026-12-05 rewrite).**
+  `whatsapp_conversations.ai_disabled_until` pauses the bot (checked at
+  `handleIncoming` ~line 53), but ONLY an explicit stop command sets it —
+  ordinary owner sends (phone or CRM) leave the bot running side-by-side
+  with the human; the old "any human send pauses +15min" behavior was
+  removed on owner request. `isBotStopText` matches «يوقف / أوقف / ايقاف /
+  وقف / قف / stop / سيبه / اسيبه / اتركه / اتركوه / خليه بالأمر /
+  خلوه بالأمر / اصمت / اسكت / سكت / بلاش / 🛑 / ⛔» (word-bounded) and
+  pauses +`human_pause_minutes` (15). `isBotResumeText` («اشتغل / اشتغلي /
+  كمل / resume / continue / go») clears the flag early. Both fire in
+  `messageReceived` (unstored fromMe stanzas = real phone sends) and
+  `messageSent` (non-bot engine/CRM sends). The `sendTyping` composing→pause
+  hold was REMOVED with the auto-pause (bot must not stop while the owner
+  types). `fromMeLooksHumanReply` is now unused.
+  **Send-time recheck:** `sendText`/`sendInteractive` re-read the flag right
+  before dispatch — a stop command landing during the AI call still kills
+  the in-flight reply (`send_suppressed` log event).
+  **False-pause guards (2026-12-05):** `fromMeLooksHumanReply()` gates the
+  phone-side path — a `fromMe` stanza is ignored when an identical-body
+  outgoing row exists in the conv within 2 min (our own send echoing back
+  before its message_id is stored) or when it lands <5s after the latest
+  incoming (WA Business greeting/away + storefront auto-texts — no human
+  types that fast). This stopped the constant unintended muting.
+
+- **Burst batching (2026-12-05).** `ProcessSellerBotMessageJob` dispatch is
+  delayed 8s; inside the per-conv lock it pulls every incoming row newer
+  than `seller_bot_conversations.last_incoming_id` (6-min window) and runs
+  ONE seller turn on the newest row — its body rewritten to
+  "العميل بعت N رسايل ورا بعض…\n1) … 2) …" so the model answers all
+  fragments in one reply. First `payload['ad']` in the batch is carried to
+  the anchor; latest `payload['button']` wins if any row carries a tap.
+  Cursor advances after the turn → sibling debounced jobs find an empty
+  batch and exit (idempotent — no double replies).
+
+- **Smarter product matching (2026-12-05).** Query keywords get stemmed
+  in `keywords()` via `stemToken()` («المساج»→«مساج», «والمساج»→«مساج» —
+  «جهاز المساج» used to miss BOTH catalog massagers). `searchCachedCatalog`
+  adds a fuzzy lane: a ≥4-char keyword one UTF-8 edit from any name token
+  scores 0.5 («ماساج»→«مساج», «كنوكى»→«كنوكي»). `matchProductByName` stems
+  item-name tokens the same way. When ≥2 products tie at the top score,
+  `$topTied` (out-param) triggers a systemNote forcing the model to list
+  all candidates with prices and let the customer confirm — «تحب تفاصيل
+  أكتر عن جهاز الجسم ولا اليد؟»
+
+- **Anti-ban governors.** Bot traffic is reply-only, one merged turn per
+  burst, no links, no proactive sends except the 6s post-confirm upsell
+  (once/order). Backstop: `handleIncoming` skips + logs `rate_limited`
+  after 25 `ai_reply` log rows in one conversation-hour — kills any
+  bot↔bot ping-pong before it patterns as spam. Verified clean at
+  onboarding: no pending sends, no auto-reply rows, no campaigns, no
+  queued jobs on the store session.
+
+- **Own-device guard (2026-12-05).** `SellerBotService::isOwnDevice` —
+  checked in `ProcessSellerBotMessageJob` (before the turn lock) and again
+  at the top of `handleIncoming` — skips any conversation whose contact
+  JID digits match a `whatsapp_sessions.phone_number` on THIS CRM cluster
+  (any user — the pharmacy line is user 158 vs store's 184). Hosted
+  numbers run their own WhatsApp-Business greetings/auto-replies;
+  answering them makes two bots ping-pong (the 12-03/12-05 صيدليات طلعت
+  loop). `seller_bot_settings.guard_exempt_phones` (JSON digit list)
+  whitelists hosted numbers that should still get replies — the owner's
+  test line `201024520482` is exempt on settings #3. Side effect: a hosted
+  number that is ALSO a real customer (شهيد/pharmacy placed orders
+  1205/1208) no longer gets bot replies — exempt it if that trade-off is
+  wrong. `@lid` contacts can't resolve to a phone → pass through.
+
+- **Short links were dead on arrival (2026-12-05).** `LinkMaskerService`
+  rewrites every URL in outgoing text to `crm.wavixa.net/r/{code}` — but
+  nginx's SPA fallback swallowed `/r/` (Laravel's `web.php` route never
+  fired), so tapped links landed on the CRM homepage. Fix: nginx
+  `location ^~ /r/` → fastcgi to the CRM backend, same as `/api/`. All
+  previously-sent links work now. `/api/r/{code}` remains a valid alias.
+- **Model/tag (2026-12-05).** `ai_model` on settings #3 =
+  `anthropic/claude-sonnet-4.5` (OpenRouter; falls back to direct
+  `gemini-2.5-flash` if OpenRouter dies — GEMINI_API_KEY is set). Outgoing
+  tag text is now `*مساعد سوقلايف AI* ✦` (`AI_TAG` const — the `*…*`
+  asterisks are WhatsApp bold markers, keep them). `guard_exempt_phones`
+  contacts also skip the 25-replies/hour per-chat cap so owner testing
+  can't trip the anti-loop governor.
+
+- **Outgoing twin rows (2026-12-05).** Every `*AI*` reply was stored
+  TWICE: `sendText` creates a queued row, then the engine's
+  `message.sent` echo lands while `SendWhatsAppMessageJob` stamps the
+  `message_id` — the echo's pending-row adoption required
+  `message_id IS NULL` and an EXACT text match (always missed the
+  `*AI* ✦` prefix) → twin insert. `messageSent` now adopts
+  conversation-scoped candidates that are pending **or already stamped
+  with this id** (the stamp can race between the two queries), matched by
+  exact text or last-20-chars tail, single-candidate fallback for empty
+  bodies. Same hazard lives in `messageReceived`'s fromMe upsert — left
+  as-is since the engine doesn't echo API sends back through it.
 
 - **Post-confirm upsell.** `confirmOrder` dispatches
   `ProcessSellerBotUpsellJob` (delay 6s) → `sendUpsell` picks up to 3
@@ -47,6 +131,18 @@ Four systems layered on `SellerBotService` — read before touching bot code:
   `seller_bot_orders.upsell_sent_at`; job self-gates on `submit_failed`,
   `is_enabled`, and `ai_disabled_until` (human takeover wins). `offers`
   rows are `{qty,label,price,save_text}` arrays — render `label بـprice`.
+
+**Re-pairing wipes the bot (burned twice — sessions 24→25→26).** Every
+new pairing mints a NEW `crm_dev_<uuid>` session (`initDevice`,
+`pairing-sessions`) → the engine's one-client-per-phone dedupe retires the
+old session AND wipes its creds → the `whatsapp_sessions` row gets deleted
+→ `seller_bot_settings.session_id` FK `onDelete('cascade')` kills the
+settings row AND `seller_bot_conversations`/`seller_bot_orders` (same FK).
+`seller_bot_products` (`setting_id` FK) and `seller_bot_knowledge`
+(`user_id`) survive — rebuild = new settings row + repoint products.
+**Never re-pair the store number casually**: two paired sockets fight →
+WhatsApp unlinks BOTH → repeated cycles look suspicious on the account.
+Live session is **26** (`crm_dev_ad391c5f…`, user 184, settings id=3).
 
 Bot gotchas already burned in: `isConfirmText` accepts confirm words
 ANYWHERE in the sentence (leading-verb messages like «عايز ااكد اوردر»)

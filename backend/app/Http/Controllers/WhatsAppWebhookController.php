@@ -355,21 +355,37 @@ class WhatsAppWebhookController extends Controller
                     // Queued/CRM sends create the row before (or right after) the
                     // engine responds, sometimes without the engine message_id
                     // stamped yet. Adopt that in-flight row instead of duplicating.
-                    $message = WhatsAppMessage::where('session_id', $sessionId)
+                    // Match is conversation-scoped + tail-based: bot rows carry a
+                    // "*AI* ✦" prefix the echo's bare `message` never equals, and
+                    // an exact-text compare used to miss them → twin rows.
+                    $tail = mb_substr(trim((string) ($data['message'] ?? '')), -20);
+                    $candidates = WhatsAppMessage::where('session_id', $sessionId)
                         ->where('direction', 'outgoing')
-                        ->where(function ($q) {
-                            $q->whereNull('message_id')->orWhere('message_id', '');
-                        })
+                        // Pending rows (no id yet) AND rows the send job
+                        // stamped with THIS id mid-flight — the stamp can
+                        // land between the lookup above and this query,
+                        // which is exactly how twin rows happened.
                         ->where(function ($q) use ($data) {
-                            $q->where('message', $data['message'] ?? '')
-                              ->orWhere(function ($q2) use ($data) {
-                                  $t = $data['messageType'] ?? 'text';
-                                  if ($t !== 'text') $q2->where('message_type', $t);
-                              });
+                            $q->whereNull('message_id')->orWhere('message_id', '')
+                              ->orWhere('message_id', $data['messageId']);
                         })
+                        ->when($conversation, fn ($q) => $q->where('conversation_id', $conversation->id))
                         ->where('created_at', '>=', now()->subMinutes(10))
                         ->orderByDesc('id')
-                        ->first();
+                        ->limit(3)
+                        ->get();
+                    $message = $candidates->first(function ($m) use ($data, $tail) {
+                        if ($m->message === ($data['message'] ?? '')) {
+                            return true;
+                        }
+                        return $tail !== '' && str_contains((string) $m->message, $tail);
+                    });
+                    // No text to discriminate on (media/empty body): adopt only
+                    // when a single row is pending — picking the newest of
+                    // several could claim the wrong send.
+                    if (!$message && $candidates->count() === 1) {
+                        $message = $candidates->first();
+                    }
                 }
 
                 if ($message) {
@@ -429,11 +445,16 @@ class WhatsAppWebhookController extends Controller
                 'status_reason' => 'تم إرسال الرد التلقائي للعميل بنجاح',
             ]);
 
-            // Human takeover — a send that wasn't flagged autoReply came
-            // from a human (CRM UI, API, campaign): pause the seller bot
-            // on this chat so the agent can negotiate undisturbed.
+            // Human takeover — ONLY an explicit stop command pauses the bot
+            // («يوقف / stop / سيبه / 🛑»); ordinary human sends leave it
+            // running side-by-side. «اشتغل / resume» clears a live pause.
             if ($conversation && empty($data['autoReply']) && !($message?->payload['bot'] ?? false)) {
-                $this->pauseSellerBotForHumanReply($session, $conversation);
+                $sentBody = (string) ($data['message'] ?? '');
+                if ($this->isBotResumeText($sentBody)) {
+                    $conversation->update(['ai_disabled_until' => null]);
+                } elseif ($this->isBotStopText($sentBody)) {
+                    $this->pauseSellerBotForHumanReply($session, $conversation);
+                }
             }
 
             Log::info("WhatsApp message sent: {$data['messageId']}");
@@ -1050,6 +1071,71 @@ class WhatsAppWebhookController extends Controller
         } catch (\Throwable $e) {
             Log::debug('seller-bot human pause failed: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Should a fromMe stanza with no stored row pause the seller bot?
+     * Two machine-send shapes must not count as "the owner is typing":
+     *  - self-echo: an engine/job send bounced back before its message_id
+     *    was stored — identical body went out moments ago.
+     *  - instant templated sends (WhatsApp Business greeting/away texts,
+     *    storefront auto-replies): they fire seconds after the customer's
+     *    message — far faster than a human can read and type.
+     */
+    private function fromMeLooksHumanReply(WhatsAppConversation $conversation, string $body): bool
+    {
+        if ($body !== '' && WhatsAppMessage::where('conversation_id', $conversation->id)
+            ->where('direction', 'outgoing')
+            ->where('created_at', '>=', now()->subMinutes(2))
+            ->where('message', $body)
+            ->exists()) {
+            return false;
+        }
+        $lastIn = WhatsAppMessage::where('conversation_id', $conversation->id)
+            ->where('direction', 'incoming')
+            ->max('created_at');
+        if ($lastIn && \Carbon\Carbon::parse($lastIn)->gt(now()->subSeconds(5))) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Explicit bot stop commands — the ONLY way a human silences the bot.
+     * Ordinary owner replies never pause it (the owner asked for a manual
+     * kill-switch, not auto-takeover): «يوقف / stop / سيبه / اتركه /
+     * خليه بالأمر / قف / اصمت / بلاش / 🛑».
+     */
+    private function isBotStopText(string $body): bool
+    {
+        $t = mb_strtolower(trim($body));
+        if ($t === '') {
+            return false;
+        }
+        if (str_contains($t, '🛑') || str_contains($t, '⛔')) {
+            return true;
+        }
+        return (bool) preg_match(
+            '/\bstop\b|(?<![\p{L}])(يوقف|يوقفوا|أوقف|اوقف|أوقفوا|اوقفوا|إيقاف|ايقاف|وقف|وقفوا|قف|سيبه|سيبوه|اسيبه|اسيبوه|اتركه|اتركوه|خليه بالأمر|خلوه بالأمر|اصمت|اسكت|سكت|بلاش)(?![\p{L}])/u',
+            $t
+        );
+    }
+
+    /**
+     * Resume commands — bring the bot back before the pause window ends:
+     * «اشتغل / resume / كمّل» — a stored-echo guard isn't needed, clearing
+     * the pause is idempotent.
+     */
+    private function isBotResumeText(string $body): bool
+    {
+        $t = mb_strtolower(trim($body));
+        if ($t === '') {
+            return false;
+        }
+        return (bool) preg_match(
+            '/\b(resume|continue|go)\b|(?<![\p{L}])(اشتغل|اشتغلي|اشتغال|رجّع البوت|ارجع البوت|كمل|كمّل)(?![\p{L}])/u',
+            $t
+        );
     }
 
     /**
@@ -2417,16 +2503,21 @@ public function messageRevoked(Request $request)
                     $convUpdate['assigned_agent_id'] = null;
                     $convUpdate['assigned_at'] = null;
                 }
-                // Human takeover — a reply typed on the phone (this stanza
-                // has no stored CRM row, so it's not an engine/job send)
-                // means the owner is handling the chat personally. Engine
-                // sends reach the same pause through message-sent instead.
+                // Human takeover — only an EXPLICIT stop command pauses the
+                // bot («يوقف / stop / سيبه / 🛑»). Ordinary phone replies
+                // stay live alongside the bot; «اشتغل / resume» brings it
+                // back early. Engine/CRM sends reach the same gate through
+                // message-sent instead.
                 if ($messageId
                     && !tap(
                         WhatsAppMessage::where('message_id', $messageId),
                         fn ($q) => $this->scopeToAccount($q, $session)
                     )->exists()) {
-                    $this->pauseSellerBotForHumanReply($session, $conversation);
+                    if ($this->isBotResumeText($body)) {
+                        $conversation->update(['ai_disabled_until' => null]);
+                    } elseif ($this->isBotStopText($body)) {
+                        $this->pauseSellerBotForHumanReply($session, $conversation);
+                    }
                 }
             }
             if ($senderName && (!$conversation->contact_name || str_starts_with($conversation->contact_name, '+'))) {
@@ -2779,10 +2870,15 @@ public function messageRevoked(Request $request)
                 ->exists();
             if ($sellerBotEnabled) {
                 if ($incomingMessage) {
+                    // Debounce: the job waits a few seconds then merges every
+                    // fragment of the burst into ONE seller turn — a customer
+                    // firing 4 rapid messages gets one coherent reply, not 4.
+                    // 4s balances batching vs snappy replies; stragglers land
+                    // in the next turn via the per-conv lock + release cycle.
                     \App\Jobs\ProcessSellerBotMessageJob::dispatch(
                         $incomingMessage->id,
                         is_array($data['button'] ?? null) ? $data['button'] : null,
-                    );
+                    )->delay(now()->addSeconds(4));
                 }
                 return response()->json(['success' => true, 'auto_replied' => false, 'seller_bot' => true]);
             }
