@@ -113,9 +113,16 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     // pops above the composer — tapping it routes into the media composer.
     const [clipImg, setClipImg] = useState<ClipboardImage | null>(null);
     const clipDismissedRef = useRef(false);
+    // onPasteImage arrives as an inline closure — a new identity every
+    // parent render — so it lives in a ref. Depending on it here re-ran
+    // the clipboard probe on EVERY chat event, and each Android clipboard
+    // read can pop the "pasted" toast, momentarily stealing window focus —
+    // the keyboard visibly closed and reopened while typing.
+    const onPasteImageRef = useRef(onPasteImage);
+    onPasteImageRef.current = onPasteImage;
 
     const checkClipboardImage = useCallback(async () => {
-      if (!onPasteImage) return;
+      if (!onPasteImageRef.current) return;
       try {
         const has = await Clipboard.hasImageAsync();
         if (!has) {
@@ -126,7 +133,7 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         const img = await Clipboard.getImageAsync({ format: 'png' });
         setClipImg(img?.data ? img : null);
       } catch {}
-    }, [onPasteImage]);
+    }, []);
 
     useEffect(() => {
       void checkClipboardImage();

@@ -207,6 +207,27 @@ class CrmController extends Controller
     }
 
     /**
+     * A human send from the CRM is live traffic on the thread — reopen a
+     * completed chat exactly like a phone-side reply does in the webhook
+     * (re-pool: clear the resolved flag AND the stale assignment). The
+     * webhook can't do this for CRM sends: those arrive with a stored
+     * message_id, which it must ignore or campaign echoes would empty the
+     * resolved tab. Merged into the send path's own conversation update.
+     */
+    private function humanSendReopenPatch(WhatsAppConversation $conversation): array
+    {
+        if (!$conversation->resolved_at) {
+            return [];
+        }
+        return [
+            'resolved_at' => null,
+            'resolved_by' => null,
+            'assigned_agent_id' => null,
+            'assigned_at' => null,
+        ];
+    }
+
+    /**
      * Atomically claim a conversation for an agent. Returns null when the
      * caller may proceed (owners/admins never hold chats) or the claim
      * succeeded; an error array when the chat is held by a colleague or the
@@ -1641,7 +1662,12 @@ class CrmController extends Controller
                 } else {
                     $query->where(function ($q) use ($request) {
                         $q->whereNull('contact_jid')
-                          ->orWhere('contact_jid', 'not like', '%@g.us');
+                          ->orWhere('contact_jid', 'not like', '%@g.us')
+                          // A pinned chat always earns a seat on the main
+                          // board — the pin is an explicit "keep on top"
+                          // (same as WhatsApp), stronger than the
+                          // chats/groups tab split.
+                          ->orWhere('is_pinned', true);
                         if ($request->boolean('include_groups')) {
                             $q->orWhere('contact_jid', 'like', '%@g.us');
                         }
@@ -1685,9 +1711,15 @@ class CrmController extends Controller
                         !$request->boolean('include_groups'),
                         fn ($q) => $q->where(function ($w) {
                             $w->whereNull('contact_jid')
-                              ->orWhere('contact_jid', 'not like', '%@g.us');
+                              ->orWhere('contact_jid', 'not like', '%@g.us')
+                              // Pinned threads surface on the main list —
+                              // same rule the agent pool applies above.
+                              ->orWhere('is_pinned', true);
                         })
-                    )->whereNull('resolved_at'),
+                    // A pinned chat also survives its "مكتمل" state on the
+                    // owner's board — it stays visible (with the resolved
+                    // badge) instead of vanishing into the resolved tab.
+                    )->where(fn ($q) => $q->whereNull('resolved_at')->orWhere('is_pinned', true)),
                     'groups' => $query->where('contact_jid', 'like', '%@g.us'),
                     'unassigned', 'available' => $query->whereNull('assigned_agent_id')->whereNull('resolved_at'),
                     'mine' => $query->where('assigned_agent_id', $user->id)->whereNull('resolved_at'),
@@ -2924,7 +2956,7 @@ class CrmController extends Controller
             // push lines so the next burst starts clean.
             \App\Services\ExpoPushService::clearConversation($request->user()->id, $conversation->id);
 
-            $conversation->update([
+            $conversation->update(array_merge([
                 'last_message' => $text,
                 'last_message_type' => 'text',
                 'last_message_direction' => 'outgoing',
@@ -2932,7 +2964,7 @@ class CrmController extends Controller
                 'last_message_at' => now(),
                 'last_outgoing_user_id' => $request->user()->id,
                 'unread_count' => 0,
-            ]);
+            ], $this->humanSendReopenPatch($conversation)));
 
             // Replying implies reading — blue-tick the sender's pending
             // incoming messages and clear the unread badge on the owner's
@@ -3311,7 +3343,7 @@ class CrmController extends Controller
 
             \App\Services\ExpoPushService::clearConversation($request->user()->id, $conversation->id);
 
-            $conversation->update([
+            $conversation->update(array_merge([
                 'last_message' => $caption ?: ($type === 'image' ? '📷 صورة' : ($type === 'video' ? '🎥 فيديو' : '🎤 تسجيل صوتي')),
                 'last_message_type' => $type,
                 'last_message_direction' => 'outgoing',
@@ -3319,7 +3351,7 @@ class CrmController extends Controller
                 'last_message_at' => now(),
                 'last_outgoing_user_id' => $request->user()->id,
                 'unread_count' => 0,
-            ]);
+            ], $this->humanSendReopenPatch($conversation)));
 
             // Replying implies reading — clear the unread badge on the
             // owner's phone (markChatAsRead), same as a text reply.
@@ -3930,7 +3962,7 @@ class CrmController extends Controller
 
         \App\Services\ExpoPushService::clearConversation($sender->id, $conv->id);
 
-        $conv->update([
+        $conv->update(array_merge([
             'last_message' => $label ?: "[{$type}]",
             'last_message_type' => $type,
             'last_message_direction' => 'outgoing',
@@ -3938,7 +3970,7 @@ class CrmController extends Controller
             'last_message_at' => now(),
             'last_outgoing_user_id' => $sender->id,
             'unread_count' => 0,
-        ]);
+        ], $this->humanSendReopenPatch($conv)));
 
         // Forwarding into this chat is an outgoing send — mirror the cleared
         // unread badge to the owner's phone too.
@@ -3953,6 +3985,7 @@ class CrmController extends Controller
                         'id', 'session_id', 'contact_jid', 'contact_name', 'contact_phone',
                         'contact_avatar', 'last_message', 'last_message_at',
                         'last_message_direction', 'last_message_type', 'last_message_status', 'unread_count', 'is_pinned',
+                        'assigned_agent_id', 'assigned_at', 'resolved_at', 'resolved_by',
                         'last_outgoing_user_id',
                     ]),
                     ['last_outgoing_user' => ['id' => $sender->id, 'name' => $sender->name]]

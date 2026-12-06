@@ -71,6 +71,13 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
     }).start();
   };
 
+  // Android fires DidHide→DidShow pairs for keyboard height changes
+  // (Gboard suggestion strip, resize settling) — dropping the lift on the
+  // spurious hide collapses then re-opens the composer: the "keyboard
+  // flicker". Hold the lift ~200ms so a real close still lands but a
+  // height-change pair is swallowed.
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const measureLift = () => {
@@ -85,6 +92,10 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
       });
     };
     const show = (e: { endCoordinates: { screenY: number } }) => {
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
       lastKbTop.current = e.endCoordinates.screenY;
       onKeyboardVisibleChange?.(true);
       measureLift();
@@ -95,9 +106,13 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
       }, 160);
     };
     const hide = () => {
-      lastKbTop.current = null;
-      applyLift(0);
-      onKeyboardVisibleChange?.(false);
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      hideTimer.current = setTimeout(() => {
+        hideTimer.current = null;
+        lastKbTop.current = null;
+        applyLift(0);
+        onKeyboardVisibleChange?.(false);
+      }, 200);
     };
     // Android: Will-events fire while the resize is still animating, so the
     // mid-animation keyboard top produces a wrong (usually too big) lift.
@@ -114,7 +129,10 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
             Keyboard.addListener('keyboardWillHide', hide),
             Keyboard.addListener('keyboardDidHide', hide),
           ];
-    return () => subs.forEach((s) => s.remove());
+    return () => {
+      subs.forEach((s) => s.remove());
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onKeyboardVisibleChange, extraOffset]);
 

@@ -413,6 +413,25 @@ After engine changes: `npm run build` there, then
 `systemctl restart wavixa-engine`. CRM webhooks arrive on
 `http://127.0.0.1:8088/api` (loopback, `wavixa-internal` vhost).
 
+## Pinned convs + send-side reopen (2026-12-06)
+
+- `getConversations`: `is_pinned` rows bypass the chats/groups tab split in
+  BOTH the agent pool and the owner 'chats' scope — a pinned group sits on
+  top of the main list like WhatsApp instead of hiding under the
+  «المجموعات» chip. On the OWNER's 'chats' scope a pin also survives
+  `resolved_at` — the row shows on top with its «✓ مكتمل» badge (agents
+  keep the strict resolved exclusion: their pool is workflow-driven).
+  Archive/snooze still hide pinned chats — an explicit hide beats the pin.
+- `sendMessage`/`sendMedia`/`forwardToConversation` merge
+  `humanSendReopenPatch()` into the conversation update: a CRM human send
+  reopens a resolved chat AND re-pools it (`resolved_at/resolved_by/
+  assigned_agent_id/assigned_at` → null), mirroring the webhook's
+  phone-side reopen. The webhook itself still skips stored-`message_id`
+  echoes (campaign protection) — so the send path is the only place CRM
+  sends can reopen. Agents were already covered via `attemptClaim`
+  (claim-as-mine); this mainly fixed owner sends, which used to leave the
+  chat invisible in «الشاتات» forever.
+
 ## Resolved-chat reopen + orphan adoption (2026-11-30)
 
 The "مكتمل" auto-reopen contract exists in THREE webhook paths — keep them
