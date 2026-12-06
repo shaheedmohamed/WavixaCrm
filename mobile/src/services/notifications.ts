@@ -56,7 +56,13 @@ export const consumeInitialNotificationResponse = async () => {
     const d = response?.notification?.request?.content?.data as
       | { conversation_id?: string | number }
       | undefined;
-    if (d?.conversation_id) requestOpenConversation(d.conversation_id);
+    // Freshness gate — a stale last-response surviving a kill/crash must not
+    // reopen a chat the agent closed long ago. `date` is ms on current
+    // builds but seconds on some older platforms — normalize.
+    const raw = (response?.notification as any)?.date ?? 0;
+    const when = raw > 1e12 ? raw : raw * 1000;
+    const fresh = when > 0 && Date.now() - when < 5 * 60 * 1000;
+    if (d?.conversation_id && fresh) requestOpenConversation(d.conversation_id);
   } catch {}
   try {
     await Notifications.clearLastNotificationResponseAsync();

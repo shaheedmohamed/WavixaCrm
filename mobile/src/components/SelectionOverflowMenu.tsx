@@ -3,7 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
-  Modal,
+  BackHandler,
   TouchableOpacity,
   TouchableWithoutFeedback,
   ScrollView,
@@ -55,17 +55,34 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   onTranslate,
 }) => {
   const insets = useSafeAreaInsets();
-  const now = useNow(15_000);
+  // Ticks only while the card is actually open (drives the edit-window check).
+  const now = useNow(15_000, !!message);
   const [pop] = React.useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (!message) {
+      pop.setValue(0);
+      return;
+    }
     Animated.spring(pop, {
       toValue: 1,
       useNativeDriver: true,
       speed: 30,
       bounciness: 4,
     }).start();
-  }, [pop]);
+  }, [pop, message]);
+
+  // In-tree dropdown (not an RN Modal) — a native Modal would steal window
+  // focus and dismiss the keyboard. Handle Back ourselves for the same
+  // reason: nothing else would consume it while this is open.
+  useEffect(() => {
+    if (!message) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [message, onClose]);
 
   if (!message) return null;
 
@@ -181,7 +198,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   const translateY = pop.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] });
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <View style={styles.overlay}>
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.backdrop}>
           {/* Anchored under the ⋮ — the icon sits at the far left of the
@@ -230,11 +247,20 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
           </TouchableWithoutFeedback>
         </View>
       </TouchableWithoutFeedback>
-    </Modal>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+    elevation: 40,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.18)',

@@ -372,6 +372,29 @@ pins the moment a message landed. Real phone-side pin/archive changes
 flow through the app-state mutation events `chatPinned`/`chatArchived` —
 those stay two-way.
 
+## Incoming-call push is a full-screen intent — dedupe or it relaunches the app (2026-12-06)
+
+Every `call.incoming` FCM → notifee `fullScreenAction` — each display pops the
+app over whatever the user was doing, even fully exited ("بيفتح لوحده").
+One ring can be signalled 3× (WALOG line + 10s `WAWebCallCollection` probe +
+peer-resolve re-notify at bridge.js ~line 825). Dedupe at all three layers:
+
+- **Bridge** (`/var/www/Wavixa/whatsapp-callbridge/bridge.js`): stale
+  `pendingOffers` entries stop being "fresh" but never hit the offer-gone
+  branch → `callState='incoming'` stuck forever → every app
+  `syncFromBridge()` re-rings. The 10s interval now sweeps `incoming`
+  >75s → `idle` (`incoming-timeout`), and `/state` exposes `incomingSince`
+  so `callService.syncFromBridge()` refuses to hydrate a ring >75s old.
+- **Backend** (`CrmCallController::pushIncomingCall`): `Cache::add(
+  callpush_in_{session}_{peer}, 1, 75)` — one FCM per ringing call.
+- **App** (`callPush.ts`): `getDisplayedNotifications()` + persisted
+  `wavixa_call_ring` `{peer, ts}` (90s window — outlives the bridge's
+  90s fresh-offer window). `dismissCallNotification()` clears the key so a
+  post-`call.end` redial still rings.
+
+Restart `wavixa-callbridge.service` + `wavixa-callbridge@<phone>.service`
+after touching bridge.js — each runs its own Puppeteer WA session.
+
 ## Queue worker must be restarted after code changes
 
 `wavixa-crm-queue.service` is a LONG-RUNNING `queue:work` daemon — PHP keeps

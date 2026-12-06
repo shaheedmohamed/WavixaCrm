@@ -427,6 +427,14 @@ class CallService {
     try {
       const { data } = await apiClient.get('/crm/call/state');
       if (data?.callState && data.callState !== 'idle') {
+        // A stale 'incoming' (a dead offer the bridge never saw terminate)
+        // used to hydrate a phantom ring every time the app opened. The
+        // bridge sweeps it at 75s — anything reporting older than that is
+        // already over, don't ring.
+        const since = Number(data?.incomingSince) || 0;
+        if (data.callState === 'incoming' && since > 0 && Date.now() - since > 75000) {
+          return;
+        }
         this.applyPhase(data.callState === 'ringing' && data.peer && this.state.phase === 'idle'
           ? 'incoming' : data.callState, data.peer);
       }

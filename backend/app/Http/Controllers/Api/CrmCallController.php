@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\WhatsAppSession;
 use App\Services\CallBridgeManager;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -278,6 +279,13 @@ class CrmCallController extends Controller
     {
         try {
             $peer = preg_replace('/\D/', '', (string) $request->input('peer'));
+            // WALOG emit + the 10s collection probe + the peer-resolve
+            // re-notify can each POST 'incoming' for a single ringing call —
+            // every FCM re-fires the app's full-screen intent, which is the
+            // "app reopens itself" complaint. One push per ring.
+            if (!Cache::add("callpush_in_{$session->id}_{$peer}", 1, 75)) {
+                return;
+            }
             [$conv, $targets] = $this->callTargets($session, $peer);
             $caller = $conv?->contact_name ?: "+{$peer}";
             foreach ($targets as $uid) {

@@ -47,6 +47,42 @@ try {
 export const CALL_CHANNEL_ID = 'wavixa_calls';
 const CALL_NOTIF_ID = 'incoming-call';
 const BG_TASK = 'WAVIXA_CALL_PUSH_TASK';
+// One ringing call can be signalled several times (WALOG emit + the 10s
+// collection probe + the peer-resolve re-notify) — each FCM re-display of
+// the call card re-fires the full-screen intent and pops the app back over
+// whatever the user was doing, even after they backed out of it. Dedupe so
+// a single ring can only launch the UI once. The marker is persisted so a
+// headless-restarted runtime can't double-ring either; 90s covers the
+// bridge's whole "fresh offer" window.
+const RING_KEY = 'wavixa_call_ring';
+const RING_DEDUPE_MS = 90_000;
+
+const ringDedupeRead = async (): Promise<{ peer: string; ts: number } | null> => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    const raw = await AsyncStorage.getItem(RING_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
+const ringDedupeWrite = async (peer: string) => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    await AsyncStorage.setItem(RING_KEY, JSON.stringify({ peer, ts: Date.now() }));
+  } catch {}
+};
+
+const ringDedupeClear = async () => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    await AsyncStorage.removeItem(RING_KEY);
+  } catch {}
+};
 
 /** One-time channel creation (ringtone loop lives on the channel). */
 export const initCallChannel = async () => {
@@ -69,6 +105,19 @@ const showIncomingCall = async (d: any) => {
   if (!notifee) return;
   const peer = String(d?.peer || '');
   const caller = String(d?.caller || (peer ? `+${peer}` : 'مكالمة واردة'));
+  // Already ringing for this call → a re-signal, not a new ring.
+  try {
+    const shown = await notifee.getDisplayedNotifications();
+    if (
+      Array.isArray(shown) &&
+      shown.some((n: any) => n.notification?.id === CALL_NOTIF_ID)
+    ) {
+      return;
+    }
+  } catch {}
+  const last = await ringDedupeRead();
+  if (last && last.peer === peer && Date.now() - last.ts < RING_DEDUPE_MS) return;
+  await ringDedupeWrite(peer);
   await notifee.displayNotification({
     id: CALL_NOTIF_ID,
     title: caller,
@@ -101,6 +150,9 @@ const showIncomingCall = async (d: any) => {
 
 export const dismissCallNotification = async () => {
   try { await notifee?.cancelNotification(CALL_NOTIF_ID); } catch {}
+  // Ring ended (hang-up, answer, bridge sweep) — a later push for the same
+  // peer is a genuinely new call and must be allowed to ring.
+  await ringDedupeClear();
 };
 
 /** The logged-in account owning this device — pushes for other accounts on

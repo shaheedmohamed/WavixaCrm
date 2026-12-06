@@ -73,6 +73,9 @@ interface ChatListScreenProps {
   onOpenScheduled?: () => void;
   onOpenManager?: () => void;
   onOpenWaitingRoom?: () => void;
+  /** True while an overlay screen (chat room, starred, settings…) covers
+   *  the list — pauses the poll + thread prefetch churn underneath it. */
+  suspended?: boolean;
 }
 
 const sortConversations = (list: Conversation[]): Conversation[] =>
@@ -190,6 +193,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   onOpenScheduled,
   onOpenManager,
   onOpenWaitingRoom,
+  suspended = false,
 }) => {
   const { user, token, refreshUser } = useAuth();
   const isStatusViewerAccount = (user?.email ?? '').trim().toLowerCase() === 'demo@crm.com';
@@ -512,9 +516,19 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     });
   }, [fetchConversations]);
 
+  // While an overlay screen covers the list, the 6.5s poll + prefetch churn
+  // keeps the JS thread busy underneath it — pause it. Realtime patches
+  // still land, so the list stays warm for the moment it is uncovered.
+  const suspendedRef = useRef(!!suspended);
+  useEffect(() => {
+    const was = suspendedRef.current;
+    suspendedRef.current = !!suspended;
+    if (was && !suspended) fetchConversations('silent');
+  }, [suspended, fetchConversations]);
+
   useEffect(() => {
     const timer = setInterval(() => {
-      fetchConversations('silent');
+      if (!suspendedRef.current) fetchConversations('silent');
     }, 6500);
     return () => clearInterval(timer);
   }, [fetchConversations]);

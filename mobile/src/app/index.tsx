@@ -71,7 +71,7 @@ export default function IndexPage() {
       slideAnim.setValue(1);
       Animated.timing(slideAnim, {
         toValue: 0,
-        duration: 175,
+        duration: 210,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
@@ -82,7 +82,7 @@ export default function IndexPage() {
   const closeOverlay = useCallback(() => {
     Animated.timing(slideAnim, {
       toValue: 1,
-      duration: 150,
+      duration: 190,
       easing: Easing.in(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
@@ -246,9 +246,11 @@ export default function IndexPage() {
     );
   }
 
+  // Slide the full screen width — a 30% parallax used to leave the overlay
+  // half-onscreen at unmount, which read as a broken split view mid-pop.
   const translateX = slideAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -screenWidth * 0.3],
+    outputRange: [0, -screenWidth],
   });
 
   return (
@@ -261,6 +263,7 @@ export default function IndexPage() {
           activeConversationId={
             overlayView === 'chat-room' ? selectedConversation?.id ?? null : null
           }
+          suspended={overlayView !== 'none'}
           onOpenConversation={handleOpenConversation}
           onOpenProfile={handleOpenProfile}
           onOpenStats={handleOpenStats}

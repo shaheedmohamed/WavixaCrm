@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  BackHandler,
   Image,
   TextInput,
   Modal,
@@ -38,7 +39,6 @@ import { AttachmentSheet, AttachmentKind } from '../components/AttachmentSheet';
 import { MediaComposerModal, PendingMedia } from '../components/MediaComposerModal';
 import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import { MediaViewerModal, GalleryMediaItem } from '../components/MediaViewerModal';
-import { MessageActionsSheet } from '../components/MessageActionsSheet';
 import { SelectionOverflowMenu } from '../components/SelectionOverflowMenu';
 import { MessageInfoModal } from '../components/MessageInfoModal';
 import { ContactInfoModal } from '../components/ContactInfoModal';
@@ -305,7 +305,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const [mediaQueue, setMediaQueue] = useState<PendingMedia[]>([]);
   const [mediaQueueTotal, setMediaQueueTotal] = useState(0);
   const [viewerState, setViewerState] = useState<{ items: GalleryMediaItem[]; index: number } | null>(null);
-  const [actionsFor, setActionsFor] = useState<Message | null>(null);
   // The ⋮ overflow dropdown in the selection bar — opens without clearing
   // the selection so the agent can peek at more options and bail out.
   const [overflowFor, setOverflowFor] = useState<Message | null>(null);
@@ -347,7 +346,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   );
   // Single-selection "can this message still be edited" — same 15-minute
   // window WhatsApp enforces; mirrors the actions sheet's rule.
-  const nowEdit = useNow(15_000);
+  // Only ticks while exactly one message is selected (the edit-window check)
+  // — an always-on 15s timer used to re-render the whole room forever.
+  const nowEdit = useNow(15_000, selectedIds.size === 1);
   const canEditSelected = useMemo(() => {
     if (selectedIds.size !== 1) return false;
     const m = selectedMessages[0];
@@ -1752,30 +1753,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     setTimeout(() => composerRef.current?.focus(), 80);
   }, []);
 
-  const handleActionForward = useCallback((m: Message) => {
-    setForwardTarget(m);
-  }, []);
-
   // WhatsApp edit flow — the composer prefills the old text under an
   // "تعديل الرسالة" bar; sending patches the same row instead of sending new.
-  // ChatInputBar is unmounted while the selection bar is up, so a setText
-  // issued from the overflow menu hits a dead ref. Stash it and flush once
-  // the composer remounts (selection cleared by the action wrapper).
-  const pendingComposerText = useRef<string | null>(null);
   const handleActionEdit = useCallback((m: Message) => {
     setEditingMsg(m);
     setReplyTarget(null);
-    const t = m.message || '';
-    if (composerRef.current) composerRef.current.setText(t);
-    else pendingComposerText.current = t;
+    composerRef.current?.setText(m.message || '');
   }, []);
-
-  useEffect(() => {
-    if (pendingComposerText.current != null && !selectionMode && composerRef.current) {
-      composerRef.current.setText(pendingComposerText.current);
-      pendingComposerText.current = null;
-    }
-  }, [selectionMode]);
 
   // Group member header tap — WhatsApp-style member card first; the
   // "مراسلة" action inside it resolves the number into a 1:1 chat.
@@ -1898,6 +1882,28 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     setSearchMatches([]);
     setSearchIdx(0);
   }, []);
+
+  // Android back — the in-tree states (overflow menu, search, selection)
+  // have no native onRequestClose, so swallow them here before Back falls
+  // through to index.tsx's overlay handler and closes the whole room.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (overflowFor) {
+        setOverflowFor(null);
+        return true;
+      }
+      if (searchMode) {
+        closeSearch();
+        return true;
+      }
+      if (selectionMode) {
+        clearSelection();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [overflowFor, searchMode, selectionMode, closeSearch, clearSelection]);
 
   // Scheduled messages.
   const openSchedule = useCallback(async () => {
@@ -2371,10 +2377,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     return map;
   }, [messages]);
 
-  const handleOpenActions = useCallback((m: Message) => {
-    setActionsFor(m);
-  }, []);
-
   const renderMessageItem = useCallback(
     ({ item, index }: { item: Message; index: number }) => {
       const olderMsg = index + 1 < invertedMessages.length ? invertedMessages[index + 1] : null;
@@ -2453,7 +2455,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   ? messagesByWamid.get(String(item.reply_to_id)) || null
                   : null
               }
-              onActions={handleOpenActions}
               onViewMedia={handleViewMedia}
               onPressQuoted={jumpToMessageKey}
               onRetry={handleRetryMessage}
@@ -2502,7 +2503,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       conversation,
       contactTitle,
       messagesByWamid,
-      handleOpenActions,
       handleViewMedia,
       jumpToMessageKey,
       handleRetryMessage,
@@ -2961,7 +2961,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             </View>
           ) : null}
 
-          {!selectionMode && (
+          {/* Stays mounted during selection — unmounting it dropped the
+              open keyboard every time a message was long-pressed. */}
           <ChatInputBar
             ref={composerRef}
             bottomInset={insets.bottom}
@@ -2981,7 +2982,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             conversationId={conversation?.id}
             mentionMembers={isGroup ? groupMembers : undefined}
           />
-          )}
         </KeyboardSafeView>
       </View>
 
@@ -3120,24 +3120,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         selfName={user?.name}
         onClose={() => setReactionSheetKey(null)}
         onRemoveMine={handleRemoveMyReaction}
-      />
-
-      <MessageActionsSheet
-        message={actionsFor}
-        onClose={() => setActionsFor(null)}
-        onReact={(emoji) => actionsFor && handleActionReaction(actionsFor, emoji)}
-        onReply={handleActionReply}
-        onForward={handleActionForward}
-        onPin={handleActionPin}
-        onStar={handleActionStar}
-        onDelete={handleActionDelete}
-        onEdit={handleActionEdit}
-        onInfo={(m) => setInfoFor(m)}
-        onSelect={toggleSelect}
-        isGroup={isGroup}
-        onReplyPrivately={handleReplyPrivately}
-        onInternalNote={handleInternalNote}
-        onTranslate={handleTranslate}
       />
 
       <MessageInfoModal message={infoFor} onClose={() => setInfoFor(null)} />

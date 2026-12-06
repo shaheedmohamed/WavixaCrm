@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Keyboard,
   Platform,
   StyleProp,
@@ -10,12 +11,21 @@ import {
   ViewStyle,
 } from 'react-native';
 
-// react-native-keyboard-controller only exists in dev builds / release
+// react-native-keyboard-controller is only present in dev-client/production
 // APKs — Expo Go does not bundle it. Probe the turbo module directly so
 // _layout can skip the provider there.
 export const HAS_KEYBOARD_SYNC =
   Platform.OS !== 'web' &&
   TurboModuleRegistry.get('KeyboardController') != null;
+
+const coreModule = Platform.OS === 'android' ? TurboModuleRegistry.get('PlatformConstants') : null;
+const edgeToEdge = (() => {
+  try {
+    return Boolean((coreModule as any)?.getConstants?.()?.isEdgeToEdge);
+  } catch {
+    return false;
+  }
+})();
 
 interface KeyboardSafeViewProps {
   children: React.ReactNode;
@@ -25,17 +35,15 @@ interface KeyboardSafeViewProps {
 }
 
 /**
- * Keyboard-safe wrapper — pure geometric measurement, no KAV library.
+ * Geometric keyboard lift for adjustResize Androids: keyboardDidShow reports
+ * the keyboard top on screen, we measure how much this view's bottom
+ * overlaps it, and pad by exactly that — nothing when the composer already
+ * sits above it. Bottom-inset consumers keep their inset and get no padding.
  *
- * When the keyboard shows we measure this view's bottom edge on the
- * screen and compare it to the keyboard's top edge (`screenY`). The
- * overlap is exactly how much we need to lift:
- *
- * - Edge-to-edge → our bottom edge sits at the screen bottom, overlap =
- *   full IME height → we pad up ourselves.
- * - adjustResize active → the window already shrank, our bottom edge is
- *   at/above the keyboard top, overlap = 0 → we do nothing (no double
- *   lift, whatever the OS/OEM decides).
+ * The lift lives on an Animated.Value — a state-driven lift re-rendered the
+ * whole chat tree (~400 bubbles) inside the keyboard frame and the view
+ * visibly froze for a beat on open. Animating the padding directly keeps the
+ * JS thread out of the frame entirely.
  */
 export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
   children,
@@ -44,78 +52,98 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
   onKeyboardVisibleChange,
 }) => {
   const rootRef = useRef<React.ComponentRef<typeof View>>(null);
-  const [lift, setLift] = useState(0);
-  // Recompute the lift if the window geometry itself changes (resize
-  // finishing after the keyboard event, rotation, split-screen…).
+  // Native animated padding — never a React re-render on keyboard events.
+  const [lift] = useState(() => new Animated.Value(0));
+  const liftRef = useRef(0); // last applied px, to dedupe repeat events
   const { height: windowH } = useWindowDimensions();
+  // Last keyboard top reported — Android edge-to-edge can remeasure the
+  // window while the keyboard stays up, so we re-measure on height changes.
   const lastKbTop = useRef<number | null>(null);
+
+  const applyLift = (overlap: number) => {
+    const target = overlap > 0 ? overlap + extraOffset : 0;
+    if (target === liftRef.current) return;
+    liftRef.current = target;
+    Animated.timing(lift, {
+      toValue: target,
+      duration: 110,
+      useNativeDriver: false,
+    }).start();
+  };
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const measureLift = () => {
       const top = lastKbTop.current;
       if (top == null) return;
-      // Defer one frame so an in-flight window resize settles into layout.
+      // Defer to the next frame — at event time on Android the layout is
+      // already final, but a frame of slack costs nothing.
       requestAnimationFrame(() => {
-        rootRef.current?.measure(
-          (_x: number, _y: number, _w: number, h: number, _pageX: number, pageY: number) => {
-            const overlap = Math.max(0, pageY + h - top);
-            setLift(overlap);
-          }
-        );
+        rootRef.current?.measure((_x, _y, _w, h, _px, py) => {
+          applyLift(Math.max(0, py + h - top));
+        });
       });
     };
-
     const show = (e: { endCoordinates: { screenY: number } }) => {
       lastKbTop.current = e.endCoordinates.screenY;
       onKeyboardVisibleChange?.(true);
       measureLift();
+      // Some OEMs deliver the adjustResize a frame or two after DidShow —
+      // re-measure once the resize has settled so no dead gap stays below.
+      setTimeout(() => {
+        if (lastKbTop.current != null) measureLift();
+      }, 160);
     };
     const hide = () => {
       lastKbTop.current = null;
-      setLift(0);
+      applyLift(0);
       onKeyboardVisibleChange?.(false);
     };
-    const subs = [
-      Keyboard.addListener('keyboardDidShow', show),
-      Keyboard.addListener('keyboardDidHide', hide),
-      // iOS (and newer Android RN) fire the Will events — harmless
-      // duplicates that let the lift start a beat earlier.
-      Keyboard.addListener('keyboardWillShow', show),
-      Keyboard.addListener('keyboardWillHide', hide),
-    ];
-    return () => {
-      subs.forEach((s) => s.remove());
-    };
-  }, [onKeyboardVisibleChange]);
+    // Android: Will-events fire while the resize is still animating, so the
+    // mid-animation keyboard top produces a wrong (usually too big) lift.
+    // Did-events carry the final geometry — those are the only reliable ones.
+    const subs =
+      Platform.OS === 'android'
+        ? [
+            Keyboard.addListener('keyboardDidShow', show),
+            Keyboard.addListener('keyboardDidHide', hide),
+          ]
+        : [
+            Keyboard.addListener('keyboardWillShow', show),
+            Keyboard.addListener('keyboardDidShow', show),
+            Keyboard.addListener('keyboardWillHide', hide),
+            Keyboard.addListener('keyboardDidHide', hide),
+          ];
+    return () => subs.forEach((s) => s.remove());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onKeyboardVisibleChange, extraOffset]);
 
-  // Window changed while the keyboard is open (delayed resize, rotation,
-  // split-screen drag) → the earlier overlap math is stale; re-measure.
+  // The resize can land a beat after keyboardDidShow (or never fire an
+  // event while the window still reflows, e.g. edge-to-edge) — re-measure
+  // whenever the window height settles so the composer is never buried.
   useEffect(() => {
-    if (lastKbTop.current == null) return;
-    const id = setTimeout(() => {
-      const top = lastKbTop.current;
-      rootRef.current?.measure((_x: number, _y: number, _w: number, h: number, _px: number, py: number) => {
-        setLift(top == null ? 0 : Math.max(0, py + h - top));
+    const top = lastKbTop.current;
+    if (top == null) return;
+    requestAnimationFrame(() => {
+      rootRef.current?.measure((_x, _y, _w, h, _px, py) => {
+        applyLift(Math.max(0, py + h - top));
       });
-    }, 60);
-    return () => clearTimeout(id);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [windowH]);
 
+  const active = !edgeToEdge;
   return (
-    <View
-      ref={rootRef}
-      style={[
-        styles.root,
-        style,
-        { paddingBottom: lift > 0 ? lift + extraOffset : 0 },
-      ]}
-    >
-      {children}
+    <View ref={rootRef} style={[styles.flex, style]} collapsable={false}>
+      <Animated.View
+        style={[styles.flex, active && { paddingBottom: lift }]}
+      >
+        {children}
+      </Animated.View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  flex: { flex: 1 },
 });

@@ -109,9 +109,11 @@ export const chatCache = {
 
     if (saveMsgsTimer) clearTimeout(saveMsgsTimer);
     saveMsgsTimer = setTimeout(() => {
+      // Prefetch cycles touch a dozen threads at once — a long debounce keeps
+      // this multi-MB stringify off the JS thread while the queue drains.
       const entries = Array.from(msgsMemory.entries())
         .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-        .slice(0, 50);
+        .slice(0, 30);
       const serializable: Record<string, CachedThread> = {};
       for (const [id, thread] of entries) {
         serializable[String(id)] = {
@@ -120,7 +122,7 @@ export const chatCache = {
         };
       }
       AsyncStorage.setItem(MSGS_STORAGE_KEY, JSON.stringify(serializable)).catch(() => {});
-    }, 800);
+    }, 3000);
     return persistedMessages;
   },
 
