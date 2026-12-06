@@ -15,7 +15,11 @@ class WhatsAppWarmupService
      */
     public static function dailyLimit(WhatsAppSession $session): int
     {
-        $connectedAt = $session->connected_at ?? $session->created_at;
+        // Age anchors on the session row's creation (first link), NOT
+        // connected_at — that timestamp is refreshed on every socket
+        // reconnect, which kept every long-lived session pinned at day 0
+        // of the ramp forever.
+        $connectedAt = $session->created_at ?? $session->connected_at;
 
         if (!$connectedAt) {
             return 0;

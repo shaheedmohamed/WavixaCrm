@@ -38,9 +38,9 @@ class SellerStoreClient
         return rtrim((string) $this->settings->store_base_url, '/');
     }
 
-    private function request()
+    private function request(int $timeout = 8)
     {
-        $req = Http::timeout(15)->acceptJson();
+        $req = Http::timeout($timeout)->acceptJson();
         $key = (string) ($this->settings->store_api_key ?? '');
 
         if ($key !== '') {
@@ -151,9 +151,9 @@ class SellerStoreClient
 
         $path = $this->settings->store_products_path ?: '/api/bot/products';
         try {
-            $response = $this->request()->get($this->baseUrl() . $path, array_merge($this->authQuery(), [
-                'q' => 'test',
-                'limit' => 3,
+            $response = $this->request()->timeout(8)->get($this->baseUrl() . $path, array_merge($this->authQuery(), [
+                'q' => '',
+                'limit' => 5,
                 'store' => $this->settings->store_slug ?: 'trendat',
             ]));
 

@@ -23,6 +23,7 @@ class ProcessSellerBotMessageJob implements ShouldQueue
 
     public int $tries = 3;
     public int $backoff = 5;
+    public int $timeout = 120;
 
     public function __construct(
         public int $incomingMessageId,
@@ -53,16 +54,15 @@ class ProcessSellerBotMessageJob implements ShouldQueue
         }
 
         // Own-device guard — never sell to ourselves. Other numbers on the
-        // same CRM account (a second store line, the pharmacy line) run their
-        // own auto-replies/greetings; replying makes two bots ping-pong
-        // forever and the sustained 1:1 traffic reads as spam to WhatsApp.
+        // same CRM account run their own auto-replies/greetings; replying
+        // makes two bots ping-pong forever and risks WhatsApp spam flags.
         if (SellerBotService::isOwnDevice($session, $conversation, $settings)) {
             return;
         }
 
         // Serialize turns per conversation — two rapid customer messages must
         // not produce two interleaved AI replies (or a double order).
-        $lock = Cache::lock('seller_bot_conv_' . $conversation->id, 90);
+        $lock = Cache::lock('seller_bot_conv_' . $conversation->id, 110);
         if (!$lock->get()) {
             $this->release(8);
             return;
@@ -78,7 +78,7 @@ class ProcessSellerBotMessageJob implements ShouldQueue
             $batch = WhatsAppMessage::where('conversation_id', $conversation->id)
                 ->where('direction', 'incoming')
                 ->where('id', '>', $cursor)
-                ->where('created_at', '>=', now()->subMinutes(6))
+                ->where('created_at', '>=', now()->subMinutes(15))
                 ->orderBy('id')
                 ->get();
 
@@ -87,22 +87,34 @@ class ProcessSellerBotMessageJob implements ShouldQueue
             }
 
             // Customer stop/resume commands — scanned on RAW text before the
-            // burst-merge rewrite. «stop/يوقف/بلاش» from the customer pauses
-            // this chat (opt-out honored); «اشتغل/resume» clears it and the
-            // turn proceeds normally.
-            if ($batch->contains(fn ($m) => SellerBotService::isBotResumeText((string) $m->message))
-                && $conversation->ai_disabled_until) {
+            // burst-merge rewrite. Owner-initiated pauses cannot be overridden
+            // by a customer saying «اشتغل/كمل» (paused_by === 'owner').
+            $pausedBy = is_array($state?->memory) ? ($state->memory['paused_by'] ?? null) : null;
+            if ($batch->contains(fn ($m) => SellerBotService::isCustomerResumeText((string) $m->message))
+                && $conversation->ai_disabled_until
+                && $pausedBy !== 'owner') {
                 $conversation->update(['ai_disabled_until' => null]);
+                if ($state) {
+                    $mem = is_array($state->memory) ? $state->memory : [];
+                    unset($mem['paused_by']);
+                    $state->update(['memory' => $mem]);
+                }
             }
-            if ($batch->contains(fn ($m) => SellerBotService::isBotStopText((string) $m->message))) {
-                // Ack first (sendText suppresses once the pause is set), then
-                // park the chat, then mark the whole burst handled.
+            if ($batch->contains(fn ($m) => SellerBotService::isCustomerStopText((string) $m->message))) {
                 $bot->sendOptOutAck($settings, $session, $conversation);
                 $conversation->update([
                     'ai_disabled_until' => now()->addMinutes((int) ($settings->human_pause_minutes ?? 15)),
                 ]);
-                SellerBotConversation::where('whatsapp_conversation_id', $conversation->id)
-                    ->update(['last_incoming_id' => $batch->last()->id]);
+                $stateRow = SellerBotConversation::firstOrCreate(
+                    ['session_id' => $session->id, 'whatsapp_conversation_id' => $conversation->id],
+                    ['user_id' => $settings->user_id, 'state' => SellerBotConversation::STATE_IDLE, 'collected' => []]
+                );
+                $mem = is_array($stateRow->memory) ? $stateRow->memory : [];
+                $mem['paused_by'] = 'customer';
+                $stateRow->update([
+                    'last_incoming_id' => $batch->last()->id,
+                    'memory' => $mem,
+                ]);
                 return;
             }
 
@@ -128,16 +140,39 @@ class ProcessSellerBotMessageJob implements ShouldQueue
             }
 
             if ($batch->count() > 1 && !$this->button) {
-                $lines = $batch->map(
-                    fn ($m, $i) => ($i + 1) . ') ' . trim((string) $m->message)
-                )->implode("\n");
-                $anchor->message =
-                    "العميل بعت {$batch->count()} رسايل ورا بعض — دي كلها رسالة واحدة متقطعة، اقرأها كسياق واحد ورد عليها رد واحد شامل:\n{$lines}";
+                $lines = [];
+                foreach ($batch as $m) {
+                    $txt = trim((string) $m->message);
+                    if ($txt === '') {
+                        $txt = match ($m->message_type) {
+                            'image' => '[صورة مرسلة]',
+                            'video' => '[فيديو مرسل]',
+                            'audio', 'voice', 'ptt' => '[رسالة صوتية]',
+                            'document' => '[ملف مرسل]',
+                            'location' => ($m->latitude !== null && $m->longitude !== null)
+                                ? "[موقع على الخريطة: {$m->latitude}, {$m->longitude}]"
+                                : '[موقع جغرافي]',
+                            default => '',
+                        };
+                    }
+                    if ($txt !== '') {
+                        $lines[] = (count($lines) + 1) . ') ' . $txt;
+                    }
+                }
+                if (count($lines) > 1) {
+                    $anchor->message =
+                        "العميل بعت " . count($lines) . " رسايل ورا بعض — دي كلها رسالة واحدة متقطعة، اقرأها كسياق واحد ورد عليها رد واحد شامل:\n"
+                        . implode("\n", $lines);
+                } elseif (count($lines) === 1 && trim((string) $anchor->message) === '') {
+                    // Single meaningful text fragment followed by an empty sticker/media.
+                    $textRow = $batch->reverse()->first(fn ($m) => trim((string) $m->message) !== '');
+                    if ($textRow) {
+                        $anchor->message = trim((string) $textRow->message);
+                    }
+                }
             }
 
             $bot->handleIncoming($settings, $session, $conversation, $anchor, $this->button);
-            // Re-fetch — handleIncoming firstOrCreates the state on a new
-            // chat, so the pre-turn lookup above can come back null.
             SellerBotConversation::where('whatsapp_conversation_id', $conversation->id)
                 ->update(['last_incoming_id' => $anchor->id]);
         } catch (Throwable $e) {

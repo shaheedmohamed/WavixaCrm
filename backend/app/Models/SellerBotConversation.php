@@ -22,6 +22,7 @@ class SellerBotConversation extends Model
         'state',
         'collected',
         'last_products',
+        'memory',
         'last_incoming_id',
         'active_order_id',
         'text_fallback',
@@ -31,6 +32,7 @@ class SellerBotConversation extends Model
     protected $casts = [
         'collected' => 'array',
         'last_products' => 'array',
+        'memory' => 'array',
         'text_fallback' => 'boolean',
         'last_message_at' => 'datetime',
     ];

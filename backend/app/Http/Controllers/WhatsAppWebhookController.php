@@ -452,6 +452,7 @@ class WhatsAppWebhookController extends Controller
                 $sentBody = (string) ($data['message'] ?? '');
                 if (\App\Services\SellerBot\SellerBotService::isBotResumeText($sentBody)) {
                     $conversation->update(['ai_disabled_until' => null]);
+                    $this->setSellerBotPausedBy($session, $conversation, null);
                 } elseif (\App\Services\SellerBot\SellerBotService::isBotStopText($sentBody)) {
                     $this->pauseSellerBotForHumanReply($session, $conversation);
                 }
@@ -1065,11 +1066,42 @@ class WhatsAppWebhookController extends Controller
             // Never shorten an existing mute — a longer manual/AI handoff
             // already parked this chat further out.
             if ($conversation->ai_disabled_until && $conversation->ai_disabled_until->gt($until)) {
+                $this->setSellerBotPausedBy($session, $conversation, 'owner');
                 return;
             }
             $conversation->update(['ai_disabled_until' => $until]);
+            $this->setSellerBotPausedBy($session, $conversation, 'owner');
         } catch (\Throwable $e) {
             Log::debug('seller-bot human pause failed: ' . $e->getMessage());
+        }
+    }
+
+    private function setSellerBotPausedBy(WhatsAppSession $session, WhatsAppConversation $conversation, ?string $by): void
+    {
+        try {
+            $state = \App\Models\SellerBotConversation::where('whatsapp_conversation_id', $conversation->id)->first();
+            if (!$state && $by === null) {
+                return;
+            }
+            if (!$state) {
+                $state = \App\Models\SellerBotConversation::create([
+                    'user_id' => $session->user_id,
+                    'session_id' => $session->id,
+                    'whatsapp_conversation_id' => $conversation->id,
+                    'state' => \App\Models\SellerBotConversation::STATE_IDLE,
+                    'collected' => [],
+                    'memory' => [],
+                ]);
+            }
+            $mem = is_array($state->memory) ? $state->memory : [];
+            if ($by === null) {
+                unset($mem['paused_by']);
+            } else {
+                $mem['paused_by'] = $by;
+            }
+            $state->update(['memory' => $mem]);
+        } catch (\Throwable $e) {
+            Log::debug('seller-bot paused_by update failed: ' . $e->getMessage());
         }
     }
 
@@ -2477,6 +2509,7 @@ public function messageRevoked(Request $request)
                     )->exists()) {
                     if (\App\Services\SellerBot\SellerBotService::isBotResumeText($body)) {
                         $conversation->update(['ai_disabled_until' => null]);
+                        $this->setSellerBotPausedBy($session, $conversation, null);
                     } elseif (\App\Services\SellerBot\SellerBotService::isBotStopText($body)) {
                         $this->pauseSellerBotForHumanReply($session, $conversation);
                     }

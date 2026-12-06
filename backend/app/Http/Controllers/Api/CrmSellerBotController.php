@@ -79,7 +79,10 @@ class CrmSellerBotController extends Controller
             'currency' => 'nullable|string|max:30',
             'required_fields' => 'nullable|array',
             'required_fields.*' => 'in:name,phone,address,notes',
-            'context_limit' => 'nullable|integer|min:4|max:40',
+            'context_limit' => 'nullable|integer|min:4|max:60',
+            'human_pause_minutes' => 'nullable|integer|min:0|max:1440',
+            'guard_exempt_phones' => 'nullable|array',
+            'guard_exempt_phones.*' => 'string|max:30',
         ]);
 
         $owner = $this->owner();
@@ -268,6 +271,8 @@ class CrmSellerBotController extends Controller
             'currency' => $s->currency,
             'required_fields' => $s->requiredFields(),
             'context_limit' => $s->context_limit,
+            'human_pause_minutes' => $s->human_pause_minutes,
+            'guard_exempt_phones' => $s->guard_exempt_phones,
         ];
     }
 }

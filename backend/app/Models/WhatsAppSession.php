@@ -15,6 +15,7 @@ class WhatsAppSession extends Model
         'api_key_id',
         'session_token',
         'status',
+        'warmup_exempt',
         'phone_number',
         'device_name',
         'browser',
@@ -31,6 +32,7 @@ class WhatsAppSession extends Model
     ];
 
     protected $casts = [
+        'warmup_exempt' => 'boolean',
         'connected_at' => 'datetime',
         'last_activity_at' => 'datetime',
         'qr_generated_at' => 'datetime',

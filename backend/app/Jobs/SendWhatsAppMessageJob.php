@@ -29,9 +29,13 @@ class SendWhatsAppMessageJob implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     /**
-     * The number of times the job may be attempted.
+     * High try ceiling — the anti-ban THROTTLE release cycle (one send per
+     * ~60s per device) burns one job attempt per pickup, so a deep backlog
+     * (65+ queued notifications) would hit a small tries cap and die before
+     * its slot arrived. retryUntil() still bounds the job to 48h.
+     * NOTE: 0 would fall back to the worker's own --tries flag (0 ?: N).
      */
-    public int $tries = 5;
+    public int $tries = 1000;
 
     /**
      * The number of seconds to wait before retrying the job.
@@ -388,8 +392,12 @@ class SendWhatsAppMessageJob implements ShouldQueue
 
         // Warm-up calculation for newly connected devices.
         // Auto-replies and system messages bypass the graduated warm-up and
-        // use the global anti-ban limits instead.
-        if ($warmupEnabled && !$this->isSystem && !$this->isAutoReply) {
+        // use the global anti-ban limits instead. Sessions flagged
+        // warmup_exempt (long-established business numbers like the SuqLive
+        // store line) also bypass it — the cap is meant to protect NEW
+        // numbers, and connected_at resets on every socket reconnect so an
+        // old number on a fresh session row would never graduate otherwise.
+        if ($warmupEnabled && !$this->isSystem && !$this->isAutoReply && !$session->warmup_exempt) {
             $warmup = WhatsAppWarmupService::limits($session);
 
             if ($warmup['per_day'] <= 0) {
