@@ -89,6 +89,7 @@ function b64ToU8(b64: string): Uint8Array {
 // ---------------------------------------------------------------------------
 class CallAudio {
   ws: WebSocket | null = null;
+  private queuedUntil = 0;
   muted = false;
   onEvent: ((m: any) => void) | null = null;
 
@@ -167,7 +168,16 @@ class CallAudio {
       }
       const buf = this.playCtx.createBuffer(1, outLen, dstRate);
       buf.getChannelData(0).set(f);
+      // Jitter-buffer cap — enqueueBuffer never drops on its own, so any
+      // burst (cellular stall, page main-thread jank) would keep piling on
+      // and the remote voice drifts further behind real-time for the rest
+      // of the call. Track queued duration ourselves and drop blocks past
+      // ~450ms — a dropped 85ms block beats seconds of lag.
+      const now = this.playCtx.currentTime;
+      if (this.queuedUntil < now) this.queuedUntil = now;
+      if (this.queuedUntil - now > 0.45) return;
       this.playNode.enqueueBuffer(buf);
+      this.queuedUntil += buf.duration;
     } catch {}
   }
 
@@ -211,6 +221,13 @@ class CallAudio {
 
   private flush() {
     if (!this.sendLen || !this.ws || this.ws.readyState !== 1) return;
+    // Uplink congestion — a WS send backlog means the peer already hears us
+    // late; keep adding to it only makes the lag grow. ~24KB ≈ 0.75s of
+    // PCM16@16kHz — drop the frame instead.
+    if (this.ws.bufferedAmount > 24000) {
+      this.sendLen = 0;
+      return;
+    }
     const i16 = new Int16Array(this.sendLen);
     for (let i = 0; i < this.sendLen; i++) {
       const s = Math.max(-1, Math.min(1, this.sendBuf[i]));
@@ -231,6 +248,7 @@ class CallAudio {
     try { await this.playCtx?.close(); } catch {}
     this.playCtx = null;
     this.playNode = null;
+    this.queuedUntil = 0;
     try { this.ws?.close(); } catch {}
     this.ws = null;
   }

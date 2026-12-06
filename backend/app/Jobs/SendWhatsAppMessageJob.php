@@ -19,6 +19,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -572,6 +573,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             'userId' => $nodeUserId,
             'to' => $to,
             'message' => $messageText,
+            ...$this->peerLidParams($to),
             // Bot-authored rows (seller bot payload flags, or any
             // auto-reply dispatch) get the WhatsApp AI badge and an
             // autoReply echo so CRM pause logic ignores them.
@@ -610,6 +612,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             'to' => $to,
             'type' => $serviceType,
             'content' => $mediaContent,
+            ...$this->peerLidParams($to),
         ];
         if ($caption !== '') {
             $params['caption'] = $caption;
@@ -642,6 +645,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             'type' => 'document',
             'content' => $data['content'],
             'fileName' => $fileName,
+            ...$this->peerLidParams($to),
         ];
         if ($caption !== '') {
             $params['caption'] = $caption;
@@ -666,7 +670,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             $phone = $to;
         }
 
-        $response = $this->request(30)->post("{$serviceUrl}/api/whatsapp/send-media", [
+        $response = $this->request(100)->post("{$serviceUrl}/api/whatsapp/send-media", [
             'userId' => $nodeUserId,
             'to' => $to,
             'type' => 'contact',
@@ -674,6 +678,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 'displayName' => $displayName,
                 'phone' => $phone,
             ],
+            ...$this->peerLidParams($to),
         ]);
 
         return $this->parseServiceResponse($response, 'contact');
@@ -695,7 +700,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             $longitude = 0;
         }
 
-        $response = $this->request(30)->post("{$serviceUrl}/api/whatsapp/send-media", [
+        $response = $this->request(100)->post("{$serviceUrl}/api/whatsapp/send-media", [
             'userId' => $nodeUserId,
             'to' => $to,
             'type' => 'location',
@@ -705,6 +710,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
                 'name' => $name,
                 'address' => '',
             ],
+            ...$this->peerLidParams($to),
         ]);
 
         return $this->parseServiceResponse($response, 'location');
@@ -728,6 +734,7 @@ class SendWhatsAppMessageJob implements ShouldQueue
             'userId' => $nodeUserId,
             'to' => $to,
             'type' => 'interactive',
+            ...$this->peerLidParams($to),
             'content' => [
                 'title' => $spec['title'] ?? null,
                 'body' => $spec['body'] ?? $message->message,
@@ -766,6 +773,27 @@ class SendWhatsAppMessageJob implements ShouldQueue
     private function normalizePhone(string $phone): string
     {
         return PhoneNormalizer::normalize($phone);
+    }
+
+    /**
+     * Known PN↔LID pair for this destination — the engine seeds its mapping
+     * cache from it, so sends never depend on the flaky `lid` usync lookup
+     * (one bad <user> node silently drops the whole iq, and since Dec-04 that
+     * costs ~60s per send plus wrong-form addressing on migrated contacts).
+     */
+    private function peerLidParams(string $to): array
+    {
+        if (str_ends_with($to, '@g.us')) {
+            return [];
+        }
+        $jid = str_contains($to, '@')
+            ? $to
+            : preg_replace('/\D/', '', $to) . '@s.whatsapp.net';
+        $row = DB::table('whatsapp_lid_mappings')
+            ->where('pn', $jid)
+            ->orWhere('lid', $jid)
+            ->first();
+        return $row ? ['lid' => $row->lid, 'pn' => $row->pn] : [];
     }
 
     private function setTyping(?WhatsAppSession $session, string $contactJid, bool $composing): void

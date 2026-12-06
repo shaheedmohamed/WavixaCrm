@@ -43,6 +43,27 @@ class CrmController extends Controller
     }
 
     /**
+     * Known PN↔LID pair for this destination — the engine seeds its mapping
+     * cache from it, so sends never depend on the flaky `lid` usync lookup
+     * (one bad <user> node silently drops the whole iq, and since Dec-04 that
+     * costs ~60s per send plus wrong-form addressing on migrated contacts).
+     */
+    private function peerLidParams(string $dest): array
+    {
+        if (str_ends_with($dest, '@g.us')) {
+            return [];
+        }
+        $jid = str_contains($dest, '@')
+            ? $dest
+            : preg_replace('/\D/', '', $dest) . '@s.whatsapp.net';
+        $row = DB::table('whatsapp_lid_mappings')
+            ->where('pn', $jid)
+            ->orWhere('lid', $jid)
+            ->first();
+        return $row ? ['lid' => $row->lid, 'pn' => $row->pn] : [];
+    }
+
+    /**
      * Resolve the owner user for the current authenticated CRM user.
      * If user is owner, returns self. If agent, returns parent owner.
      */
@@ -2828,6 +2849,7 @@ class CrmController extends Controller
                 'to' => $dest,
                 'message' => $text,
                 'type' => 'text',
+                ...$this->peerLidParams($dest),
             ];
             if ($mentions) {
                 $payload['mentions'] = $mentions;
@@ -3187,6 +3209,7 @@ class CrmController extends Controller
                 'fileName' => $fileName,
                 'mimeType' => $mimeType,
                 'seconds' => $seconds,
+                ...$this->peerLidParams($dest),
             ];
             $mentions = $this->sanitizeMentionJids($request->input('mentions'));
             if ($mentions) {
@@ -3413,6 +3436,7 @@ class CrmController extends Controller
                 'emoji' => $emoji,
                 'fromMe' => $message->direction === 'outgoing',
                 'participant' => $participant,
+                ...$this->peerLidParams($dest),
             ]);
             $engineData = $res->json();
             if (!$res->successful() || !($engineData['success'] ?? false)) {
@@ -3529,6 +3553,7 @@ class CrmController extends Controller
                     'sessionId' => $token,
                     'to' => $dest,
                     'messageId' => $message->message_id,
+                    ...$this->peerLidParams($dest),
                 ]);
                 // Laravel's HTTP client never throws on non-2xx — check the
                 // body or the message is flagged deleted while WhatsApp kept it.
@@ -3662,11 +3687,13 @@ class CrmController extends Controller
 
         $token = $session->session_token ?: (string) $session->id;
         try {
+            $editDest = $this->resolveDestJid($conversation);
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/edit-message", [
                 'sessionId' => $token,
-                'to' => $this->resolveDestJid($conversation),
+                'to' => $editDest,
                 'messageId' => $message->message_id,
                 'message' => $newText,
+                ...$this->peerLidParams($editDest),
             ]);
             $engineData = $res->json();
             if (!$res->successful() || !($engineData['success'] ?? false)) {
@@ -3789,6 +3816,7 @@ class CrmController extends Controller
                 'message' => $label,
                 'type' => 'text',
                 'forwarded' => true,
+                ...$this->peerLidParams($dest),
             ]);
             $engineData = $res->json();
         } else {
@@ -3849,6 +3877,7 @@ class CrmController extends Controller
                 'mimeType' => $source->media_mime_type,
                 'seconds' => $source->media_meta['seconds'] ?? null,
                 'forwarded' => true,
+                ...$this->peerLidParams($dest),
             ]);
             $engineData = $res->json();
         }
