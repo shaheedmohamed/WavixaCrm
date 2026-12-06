@@ -135,8 +135,12 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
   const active = !edgeToEdge;
   return (
     <View ref={rootRef} style={[styles.flex, style]} collapsable={false}>
+      {/* translateY — NOT paddingBottom: padding animations re-run Yoga
+          layout over the whole chat tree (~400 bubbles) every frame, which
+          is exactly the open-keyboard jank; transforms composite on the GPU
+          with zero relayout. */}
       <Animated.View
-        style={[styles.flex, active && { paddingBottom: lift }]}
+        style={[styles.flex, active && { transform: [{ translateY: Animated.multiply(lift, -1) }] }]}
       >
         {children}
       </Animated.View>
