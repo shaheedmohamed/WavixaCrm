@@ -367,6 +367,7 @@ class WhatsAppWebhookController extends Controller
                         // which is exactly how twin rows happened.
                         ->where(function ($q) use ($data) {
                             $q->whereNull('message_id')->orWhere('message_id', '')
+                              ->orWhere('message_id', 'like', 'pend_media_%')
                               ->orWhere('message_id', $data['messageId']);
                         })
                         ->when($conversation, fn ($q) => $q->where('conversation_id', $conversation->id))
@@ -378,7 +379,11 @@ class WhatsAppWebhookController extends Controller
                         if ($m->message === ($data['message'] ?? '')) {
                             return true;
                         }
-                        return $tail !== '' && str_contains((string) $m->message, $tail);
+                        if ($tail !== '' && str_contains((string) $m->message, $tail)) {
+                            return true;
+                        }
+                        $t = $data['messageType'] ?? 'text';
+                        return $t !== 'text' && $m->message_type === $t && str_starts_with((string) $m->message_id, 'pend_media_');
                     });
                     // No text to discriminate on (media/empty body): adopt only
                     // when a single row is pending — picking the newest of
@@ -393,7 +398,7 @@ class WhatsAppWebhookController extends Controller
                         'status' => WhatsAppMessage::STATUS_SENT,
                         'sent_at' => now(),
                     ];
-                    if (empty($message->message_id)) {
+                    if (empty($message->message_id) || str_starts_with((string) $message->message_id, 'pend_media_')) {
                         $updateData['message_id'] = $data['messageId'];
                     }
                     if (empty($message->from) && $from) {
@@ -2385,8 +2390,12 @@ public function messageRevoked(Request $request)
             $contactPhone = $fromMe
                 ? preg_replace('/\D/', '', explode('@', $fromJid)[0])
                 : ($senderPhone ?: preg_replace('/\D/', '', explode('@', $fromJid)[0]));
-            $msgTime = !empty($data['msgTimestamp'])
-                ? \Carbon\Carbon::createFromTimestamp((int) $data['msgTimestamp'])
+            $rawTs = !empty($data['msgTimestamp']) ? (int) $data['msgTimestamp'] : 0;
+            if ($rawTs > 100000000000) {
+                $rawTs = intdiv($rawTs, 1000);
+            }
+            $msgTime = $rawTs > 0
+                ? \Carbon\Carbon::createFromTimestamp($rawTs)
                 : now();
 
             // Resolve or create the conversation for this contact. JID match

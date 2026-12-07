@@ -1,8 +1,10 @@
 import React, {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -10,7 +12,6 @@ import {
   Alert,
   I18nManager,
   Image,
-  Keyboard,
   StyleSheet,
   Text,
   TextInput,
@@ -23,8 +24,9 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import {
   useAudioRecorder,
-  useAudioRecorderState,
   RecordingPresets,
+  RecordingOptions,
+  getRecordingPermissionsAsync,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
 } from 'expo-audio';
@@ -33,7 +35,7 @@ import type { ClipboardImage } from 'expo-clipboard';
 import { Colors } from '../constants/theme';
 import { drafts } from '../services/drafts';
 import { chatService } from '../services/chatService';
-import { EmojiPanel } from './EmojiPanel';
+import { invalidatePlaybackAudioMode } from './AudioMessageBubble';
 import { GroupMember, MentionRef } from '../types/crm';
 
 export interface ChatInputBarHandle {
@@ -41,11 +43,15 @@ export interface ChatInputBarHandle {
   appendText: (snippet: string) => void;
   setText: (value: string) => void;
   getText: () => string;
+  insertEmoji: (emoji: string) => void;
 }
 
 interface ChatInputBarProps {
   bottomInset: number;
   isKeyboardVisible: boolean;
+  emojiOpen: boolean;
+  onToggleEmoji: () => void;
+  onFocusInput?: () => void;
   onSendText: (text: string, mentions?: string[], mentionRefs?: MentionRef[]) => void;
   onSendVoice: (uri: string, durationSec: number) => void;
   onOpenAttach: () => void;
@@ -66,17 +72,30 @@ type RecMode = 'off' | 'hold' | 'lock';
 const LOCK_DIST = 64;
 const CANCEL_DIST = 64;
 
+// Voice notes only need mono speech bandwidth — ~4x smaller than stereo
+// HIGH_QUALITY (128kbps 44.1kHz), cutting mobile upload + server transcode
+// latency dramatically while keeping voice crystal clear.
+const VOICE_RECORDING_OPTIONS: RecordingOptions = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 24000,
+  numberOfChannels: 1,
+  bitRate: 32000,
+};
+
 const recVibrate = () => {
   try {
     Vibration.vibrate(10);
   } catch {}
 };
 
-export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
+const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
   function ChatInputBar(
     {
       bottomInset,
       isKeyboardVisible,
+      emojiOpen,
+      onToggleEmoji,
+      onFocusInput,
       onSendText,
       onSendVoice,
       onOpenAttach,
@@ -90,7 +109,7 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     ref
   ) {
     const [text, setText] = useState('');
-    const [emojiOpen, setEmojiOpen] = useState(false);
+    const textRef = useRef('');
     // Caret position — emoji taps insert here, not always at the end.
     const selRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
     // 'off' = idle | 'hold' = finger still down, release sends | 'lock' =
@@ -102,22 +121,37 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
     const recModeRef = useRef<RecMode>('off');
     const didStartRef = useRef(false);
+    const recStartedAtRef = useRef(0);
+    const recAccumMsRef = useRef(0);
+    const micPermGrantedRef = useRef(false);
+
     const lockedSV = useSharedValue(false);
     const willCancelSV = useSharedValue(false);
+    const panEnabledSV = useSharedValue(true);
 
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
+    const updateText = useCallback((val: string | ((prev: string) => string)) => {
+      setText((prev) => {
+        const next = typeof val === 'function' ? val(prev) : val;
+        textRef.current = next;
+        return next;
+      });
+    }, []);
+
+    // Pre-check mic permission once on mount so starting a voice note skips
+    // an extra async permission dialog check when already granted.
+    useEffect(() => {
+      getRecordingPermissionsAsync()
+        .then((p) => {
+          if (p.granted) micPermGrantedRef.current = true;
+        })
+        .catch(() => {});
+    }, []);
+
     // ── Clipboard image paste (WhatsApp-style) ─────────────────────────
-    // RN's TextInput can't receive image paste from the OS menu, so we
-    // watch the clipboard ourselves: when an image lands there, a chip
-    // pops above the composer — tapping it routes into the media composer.
     const [clipImg, setClipImg] = useState<ClipboardImage | null>(null);
     const clipDismissedRef = useRef(false);
-    // onPasteImage arrives as an inline closure — a new identity every
-    // parent render — so it lives in a ref. Depending on it here re-ran
-    // the clipboard probe on EVERY chat event, and each Android clipboard
-    // read can pop the "pasted" toast, momentarily stealing window focus —
-    // the keyboard visibly closed and reopened while typing.
     const onPasteImageRef = useRef(onPasteImage);
     onPasteImageRef.current = onPasteImage;
 
@@ -145,39 +179,34 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     }, [checkClipboardImage]);
 
     // ── @mentions (groups) ────────────────────────────────────────────
-    // The composer carries friendly "@Name" tokens; on send each still-
-    // present token is swapped for WhatsApp's "@<digits>" form and the
-    // JID list goes out as contextInfo.mentionedJid — the same shape the
-    // official client produces.
     type PendingMention = { token: string; jid: string; name: string; phone?: string | null };
     const mentionsRef = useRef<PendingMention[]>([]);
 
-    // Drop records whose token was deleted/edited away.
     useEffect(() => {
       if (mentionsRef.current.length) {
         mentionsRef.current = mentionsRef.current.filter((r) => text.includes(r.token));
       }
     }, [text]);
 
-    const mentionQuery = (() => {
+    const mentionQuery = useMemo(() => {
       if (!mentionMembers?.length) return null;
       const m = text.match(/(?:^|\s)@([^\s@]*)$/);
       return m ? m[1] : null;
-    })();
+    }, [mentionMembers, text]);
 
-    const mentionSuggestions =
-      mentionQuery !== null
-        ? (mentionMembers || [])
-            .filter((m) => {
-              const q = mentionQuery.trim().toLowerCase();
-              if (!q) return true;
-              return (
-                (m.name || '').toLowerCase().includes(q) ||
-                (m.phone || '').includes(q)
-              );
-            })
-            .slice(0, 6)
-        : [];
+    const mentionSuggestions = useMemo(() => {
+      if (mentionQuery === null) return [];
+      const q = mentionQuery.trim().toLowerCase();
+      return (mentionMembers || [])
+        .filter((m) => {
+          if (!q) return true;
+          return (
+            (m.name || '').toLowerCase().includes(q) ||
+            (m.phone || '').includes(q)
+          );
+        })
+        .slice(0, 6);
+    }, [mentionMembers, mentionQuery]);
 
     const pickMention = (member: GroupMember) => {
       const name =
@@ -186,20 +215,17 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       const jid =
         member.jid || (member.phone ? `${member.phone}@s.whatsapp.net` : null);
       if (!jid) return;
-      setText((prev) => prev.replace(/@[^\s@]*$/, `${token} `));
+      updateText((prev) => prev.replace(/@[^\s@]*$/, `${token} `));
       if (!mentionsRef.current.some((r) => r.token === token && r.jid === jid)) {
         mentionsRef.current = [
           ...mentionsRef.current,
           { token, jid, name, phone: member.phone ?? null },
         ];
       }
-      setTimeout(() => inputRef.current?.focus(), 30);
+      requestAnimationFrame(() => inputRef.current?.focus());
     };
 
     // ── Draft restore + outbound typing relay ────────────────────────
-    // Draft text is hydrated once per conversation (the store warms from
-    // AsyncStorage on the chat list, so by the time a room opens the map
-    // is usually populated already).
     const draftLoadedForRef = useRef<number | null>(null);
     const lastTypingSentRef = useRef(0);
     const typingHadTextRef = useRef(false);
@@ -208,15 +234,12 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       if (conversationId == null || draftLoadedForRef.current === conversationId) return;
       draftLoadedForRef.current = conversationId;
       const saved = drafts.get(conversationId);
-      if (saved && !text) setText(saved);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [conversationId]);
+      if (saved && !textRef.current) updateText(saved);
+    }, [conversationId, updateText]);
 
     useEffect(() => {
-      if (conversationId != null) drafts.set(conversationId, text);
-      // Customer should see composing while the agent types; 'paused'
-      // clears their indicator when the box is emptied.
       if (conversationId != null) {
+        drafts.set(conversationId, text);
         const now = Date.now();
         if (text.length > 0) {
           typingHadTextRef.current = true;
@@ -231,49 +254,68 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       }
     }, [text, conversationId]);
 
-    // Leaving the room mid-draft → stop the peer's typing indicator.
     useEffect(
       () => () => {
         if (conversationId != null && typingHadTextRef.current) {
           chatService.sendTyping(conversationId, 'paused');
         }
       },
-      [conversationId],
+      [conversationId]
     );
-    const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-    const recorderState = useAudioRecorderState(recorder, 250);
 
-    const setRecMode = (m: RecMode) => {
+    const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
+
+    const setRecMode = useCallback((m: RecMode) => {
       recModeRef.current = m;
       setRecModeState(m);
-    };
+    }, []);
 
-    useImperativeHandle(ref, () => ({
-      focus: () => {
-        inputRef.current?.focus();
-        setTimeout(() => {
-          inputRef.current?.focus();
-        }, 45);
+    const insertEmoji = useCallback(
+      (emoji: string) => {
+        const prev = textRef.current;
+        const { start, end } = selRef.current;
+        const s = Math.max(0, Math.min(start, prev.length));
+        const en = Math.max(s, Math.min(end, prev.length));
+        const cursor = s + emoji.length;
+        selRef.current = { start: cursor, end: cursor };
+        const next = prev.slice(0, s) + emoji + prev.slice(en);
+        updateText(next);
+        requestAnimationFrame(() => {
+          inputRef.current?.setNativeProps?.({
+            selection: { start: cursor, end: cursor },
+          });
+        });
       },
-      appendText: (snippet: string) => {
-        setText((prev) => (prev ? `${prev} ${snippet}` : snippet));
-        setTimeout(() => {
+      [updateText]
+    );
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        focus: () => {
           inputRef.current?.focus();
-        }, 40);
-      },
-      setText: (value: string) => {
-        setText(value);
-        setTimeout(() => {
-          inputRef.current?.focus();
-        }, 40);
-      },
-      getText: () => text,
-    }));
+        },
+        appendText: (snippet: string) => {
+          updateText((prev) => (prev ? `${prev} ${snippet}` : snippet));
+          requestAnimationFrame(() => inputRef.current?.focus());
+        },
+        setText: (value: string) => {
+          updateText(value);
+          requestAnimationFrame(() => inputRef.current?.focus());
+        },
+        getText: () => textRef.current,
+        insertEmoji,
+      }),
+      [updateText, insertEmoji]
+    );
 
     useEffect(() => {
       let t: ReturnType<typeof setInterval> | null = null;
       if (recMode !== 'off' && !recPaused) {
-        t = setInterval(() => setRecordSecs((s) => s + 1), 1000);
+        t = setInterval(() => {
+          const extra = recStartedAtRef.current > 0 ? Date.now() - recStartedAtRef.current : 0;
+          setRecordSecs(Math.floor((recAccumMsRef.current + extra) / 1000));
+        }, 250);
       }
       return () => {
         if (t) clearInterval(t);
@@ -286,39 +328,9 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       return `${m}:${s < 10 ? '0' : ''}${s}`;
     };
 
-    const toggleEmoji = () => {
-      if (emojiOpen) {
-        setEmojiOpen(false);
-        inputRef.current?.focus();
-      } else {
-        Keyboard.dismiss();
-        inputRef.current?.blur();
-        setEmojiOpen(true);
-      }
-    };
-
-    const insertEmoji = (emoji: string) => {
-      const { start, end } = selRef.current;
-      setText((prev) => {
-        const s = Math.max(0, Math.min(start, prev.length));
-        const en = Math.max(s, Math.min(end, prev.length));
-        const cursor = s + emoji.length;
-        selRef.current = { start: cursor, end: cursor };
-        setTimeout(() => {
-          inputRef.current?.setNativeProps?.({
-            selection: { start: cursor, end: cursor },
-          });
-        }, 30);
-        return prev.slice(0, s) + emoji + prev.slice(en);
-      });
-    };
-
     const handlePressSend = () => {
-      const trimmed = text.trim();
+      const trimmed = textRef.current.trim();
       if (!trimmed) return;
-      // Swap each friendly "@Name" token for the "@<digits>" wire form.
-      // indexOf + one-shot replace handles duplicate names: the first pick
-      // claims the first remaining occurrence, the next finds the next.
       let out = trimmed;
       const jids: string[] = [];
       const refs: MentionRef[] = [];
@@ -332,7 +344,8 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         refs.push({ jid: rec.jid, phone: rec.phone ?? digits, name: rec.name });
       }
       mentionsRef.current = [];
-      setText('');
+      updateText('');
+      selRef.current = { start: 0, end: 0 };
       if (conversationId != null) {
         drafts.clear(conversationId);
         typingHadTextRef.current = false;
@@ -344,8 +357,13 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     const togglePauseRecording = () => {
       try {
         if (recPaused) {
+          recStartedAtRef.current = Date.now();
           recorder.record();
         } else {
+          if (recStartedAtRef.current > 0) {
+            recAccumMsRef.current += Date.now() - recStartedAtRef.current;
+            recStartedAtRef.current = 0;
+          }
           recorder.pause();
         }
         recVibrate();
@@ -353,139 +371,188 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       } catch {}
     };
 
-    const startRecording = async (mode: RecMode) => {
-      setRecMode(mode);
-      setRecordSecs(0);
-      setRecPaused(false);
-      didStartRef.current = false;
-      try {
-        const perm = await requestRecordingPermissionsAsync();
-        if (!perm.granted) {
-          setRecMode('off');
-          Alert.alert(
-            'الصلاحية مطلوبة',
-            'اسمح للتطبيق باستخدام الميكروفون لتسجيل الرسائل الصوتية'
-          );
-          return;
-        }
-        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        await recorder.prepareToRecordAsync();
-        recorder.record();
-        didStartRef.current = true;
-      } catch (err: any) {
-        setRecMode('off');
-        Alert.alert('خطأ', err.message || 'تعذر بدء التسجيل');
-      }
+    const restorePlaybackAudioMode = () => {
+      invalidatePlaybackAudioMode();
+      setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+        interruptionMode: 'mixWithOthers',
+      }).catch(() => {});
     };
 
-    const cancelRecording = async () => {
-      try {
-        if (didStartRef.current) await recorder.stop();
-      } catch {}
+    const startRecording = useCallback(
+      async (mode: RecMode) => {
+        setRecMode(mode);
+        setRecordSecs(0);
+        setRecPaused(false);
+        recAccumMsRef.current = 0;
+        recStartedAtRef.current = 0;
+        didStartRef.current = false;
+        try {
+          if (!micPermGrantedRef.current) {
+            const perm = await requestRecordingPermissionsAsync();
+            if (!perm.granted) {
+              setRecMode('off');
+              Alert.alert(
+                'الصلاحية مطلوبة',
+                'اسمح للتطبيق باستخدام الميكروفون لتسجيل الرسائل الصوتية'
+              );
+              return;
+            }
+            micPermGrantedRef.current = true;
+          }
+          await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+          await recorder.prepareToRecordAsync();
+          if (recModeRef.current === 'off') {
+            // Cancelled while preparing
+            restorePlaybackAudioMode();
+            return;
+          }
+          recStartedAtRef.current = Date.now();
+          recorder.record();
+          didStartRef.current = true;
+        } catch (err: any) {
+          setRecMode('off');
+          restorePlaybackAudioMode();
+          Alert.alert('خطأ', err.message || 'تعذر بدء التسجيل');
+        }
+      },
+      [recorder, setRecMode]
+    );
+
+    const cancelRecording = useCallback(async () => {
+      const wasStarted = didStartRef.current;
       didStartRef.current = false;
+      recStartedAtRef.current = 0;
+      recAccumMsRef.current = 0;
       setRecMode('off');
       setWillCancel(false);
       setRecPaused(false);
       setRecordSecs(0);
-      setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
-    };
+      try {
+        if (wasStarted) await recorder.stop();
+      } catch {}
+      restorePlaybackAudioMode();
+    }, [recorder, setRecMode]);
 
-    const finishAndSendRecording = async () => {
-      const capturedSecs = recordSecs;
+    const finishAndSendRecording = useCallback(async () => {
+      const extraMs =
+        !recPaused && recStartedAtRef.current > 0 ? Date.now() - recStartedAtRef.current : 0;
+      const totalMs = recAccumMsRef.current + extraMs;
+      const capturedSecs = Math.max(1, Math.round(totalMs / 1000));
       const didStart = didStartRef.current;
       didStartRef.current = false;
+      recStartedAtRef.current = 0;
+      recAccumMsRef.current = 0;
       setRecMode('off');
       setWillCancel(false);
       setRecPaused(false);
       setRecordSecs(0);
-      if (!didStart) return;
+      if (!didStart) {
+        restorePlaybackAudioMode();
+        return;
+      }
       try {
         await recorder.stop();
       } catch {}
-      setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+      restorePlaybackAudioMode();
 
-      const uri = recorder.uri || recorderState.url;
+      const uri = recorder.uri;
       if (!uri) {
         Alert.alert('خطأ', 'لم يتم حفظ التسجيل الصوتي');
         return;
       }
-      if (capturedSecs < 1) return;
+      if (totalMs < 450) return;
       onSendVoice(uri, capturedSecs);
-    };
+    }, [onSendVoice, recPaused, recorder, setRecMode]);
 
-    // Hold-to-record lifecycle, driven by the mic pan gesture below.
-    const beginHoldRecord = () => {
+    const startRecordingRef = useRef(startRecording);
+    startRecordingRef.current = startRecording;
+    const cancelRecordingRef = useRef(cancelRecording);
+    cancelRecordingRef.current = cancelRecording;
+    const finishAndSendRecordingRef = useRef(finishAndSendRecording);
+    finishAndSendRecordingRef.current = finishAndSendRecording;
+
+    const beginHoldRecord = useCallback(() => {
       recVibrate();
       setWillCancel(false);
-      startRecording('hold');
-    };
+      void startRecordingRef.current('hold');
+    }, []);
 
-    const lockHoldRecord = () => {
+    const lockHoldRecord = useCallback(() => {
       if (recModeRef.current === 'hold') {
         recVibrate();
         setRecMode('lock');
       }
-    };
+    }, [setRecMode]);
 
-    const setWillCancelJS = (v: boolean) => {
+    const setWillCancelJS = useCallback((v: boolean) => {
       if (v) recVibrate();
       setWillCancel(v);
-    };
+    }, []);
 
-    const endHoldRecord = (locked: boolean, cancel: boolean) => {
+    const endHoldRecord = useCallback((locked: boolean, cancel: boolean) => {
       if (locked || recModeRef.current !== 'hold') return;
-      if (cancel) cancelRecording();
-      else finishAndSendRecording();
-    };
+      if (cancel) void cancelRecordingRef.current();
+      else void finishAndSendRecordingRef.current();
+    }, []);
 
-    // The mic sits at the screen edge: sliding inward cancels. With an RTL
-    // layout the fab lands on the right so inward is negative X; with LTR it
-    // lands on the left so inward is positive X.
     const cancelSign = I18nManager.isRTL ? -1 : 1;
     const hasText = text.trim().length > 0;
 
-    const micPan = Gesture.Pan()
-      // Stays enabled while holding — disabling mid-gesture would kill the
-      // drag and lose the release event. 'lock' only disables it once the
-      // recording is already hands-free and no longer needs tracking.
-      .enabled(recMode !== 'lock' && !hasText)
-      .activateAfterLongPress(200)
-      .onStart(() => {
-        'worklet';
-        // Flags may outlive a cancelled gesture — always start clean.
-        lockedSV.value = false;
-        willCancelSV.value = false;
-        runOnJS(beginHoldRecord)();
-      })
-      .onUpdate((e) => {
-        'worklet';
-        if (lockedSV.value) return;
-        if (e.translationY < -LOCK_DIST) {
-          lockedSV.value = true;
-          runOnJS(lockHoldRecord)();
-          return;
-        }
-        const c = e.translationX * cancelSign > CANCEL_DIST;
-        if (c !== willCancelSV.value) {
-          willCancelSV.value = c;
-          runOnJS(setWillCancelJS)(c);
-        }
-      })
-      .onEnd(() => {
-        'worklet';
-        runOnJS(endHoldRecord)(lockedSV.value, willCancelSV.value);
-      })
-      .onFinalize(() => {
-        'worklet';
-        lockedSV.value = false;
-        willCancelSV.value = false;
-      });
+    useEffect(() => {
+      panEnabledSV.value = recMode !== 'lock' && !hasText;
+    }, [recMode, hasText, panEnabledSV]);
 
-    const padBottom = isKeyboardVisible ? 6 : Math.max(bottomInset, 8);
+    const micPan = useMemo(
+      () =>
+        Gesture.Pan()
+          .activateAfterLongPress(180)
+          .onStart(() => {
+            'worklet';
+            if (!panEnabledSV.value) return;
+            lockedSV.value = false;
+            willCancelSV.value = false;
+            runOnJS(beginHoldRecord)();
+          })
+          .onUpdate((e) => {
+            'worklet';
+            if (!panEnabledSV.value || lockedSV.value) return;
+            if (e.translationY < -LOCK_DIST) {
+              lockedSV.value = true;
+              runOnJS(lockHoldRecord)();
+              return;
+            }
+            const c = e.translationX * cancelSign > CANCEL_DIST;
+            if (c !== willCancelSV.value) {
+              willCancelSV.value = c;
+              runOnJS(setWillCancelJS)(c);
+            }
+          })
+          .onEnd(() => {
+            'worklet';
+            if (!panEnabledSV.value) return;
+            runOnJS(endHoldRecord)(lockedSV.value, willCancelSV.value);
+          })
+          .onFinalize(() => {
+            'worklet';
+            lockedSV.value = false;
+            willCancelSV.value = false;
+          }),
+      [
+        panEnabledSV,
+        lockedSV,
+        willCancelSV,
+        cancelSign,
+        beginHoldRecord,
+        lockHoldRecord,
+        setWillCancelJS,
+        endHoldRecord,
+      ]
+    );
 
-    // One render tree for every mode: the GestureDetector wrapper must stay
-    // mounted while a hold-to-record drag is live — unmounting it mid-gesture
-    // would destroy the handler and lose the release/lock/cancel events.
+    const padBottom = isKeyboardVisible || emojiOpen ? 6 : Math.max(bottomInset, 8);
+
     return (
       <View>
         {clipImg && onPasteImage && (
@@ -551,173 +618,171 @@ export const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
             })}
           </View>
         )}
-      <View style={[styles.barWrap, { paddingBottom: padBottom }]}>
-        <GestureDetector gesture={micPan}>
-          <View collapsable={false}>
-            {recMode === 'lock' ? (
-              <TouchableOpacity
-                style={styles.sendFab}
-                onPress={finishAndSendRecording}
-                activeOpacity={0.82}
-              >
-                <Ionicons
-                  name="send"
-                  size={18}
-                  color="#FFFFFF"
-                  style={{ transform: [{ scaleX: -1 }] }}
-                />
-              </TouchableOpacity>
-            ) : recMode === 'hold' ? (
-              <View style={styles.sendFab}>
-                <Ionicons name="mic" size={21} color="#FFFFFF" />
-              </View>
-            ) : (
-              <TouchableOpacity
-                style={styles.sendFab}
-                onPress={hasText ? handlePressSend : () => startRecording('lock')}
-                onLongPress={hasText ? onSchedule : undefined}
-                delayLongPress={450}
-                activeOpacity={0.82}
-              >
-                {hasText ? (
+        <View style={[styles.barWrap, { paddingBottom: padBottom }]}>
+          <GestureDetector gesture={micPan}>
+            <View collapsable={false}>
+              {recMode === 'lock' ? (
+                <TouchableOpacity
+                  style={styles.sendFab}
+                  onPress={finishAndSendRecording}
+                  activeOpacity={0.82}
+                >
                   <Ionicons
                     name="send"
                     size={18}
                     color="#FFFFFF"
                     style={{ transform: [{ scaleX: -1 }] }}
                   />
-                ) : (
+                </TouchableOpacity>
+              ) : recMode === 'hold' ? (
+                <View style={styles.sendFab}>
                   <Ionicons name="mic" size={21} color="#FFFFFF" />
-                )}
-              </TouchableOpacity>
-            )}
-          </View>
-        </GestureDetector>
-
-        {recMode !== 'off' ? (
-          <View style={styles.recordingPill}>
-            {recMode === 'lock' ? (
-              <>
-                <TouchableOpacity onPress={cancelRecording} style={styles.trashRecBtn} hitSlop={8}>
-                  <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.sendFab}
+                  onPress={hasText ? handlePressSend : () => startRecording('lock')}
+                  onLongPress={hasText ? onSchedule : undefined}
+                  delayLongPress={450}
+                  activeOpacity={0.82}
+                >
+                  {hasText ? (
+                    <Ionicons
+                      name="send"
+                      size={18}
+                      color="#FFFFFF"
+                      style={{ transform: [{ scaleX: -1 }] }}
+                    />
+                  ) : (
+                    <Ionicons name="mic" size={21} color="#FFFFFF" />
+                  )}
                 </TouchableOpacity>
+              )}
+            </View>
+          </GestureDetector>
 
-                <TouchableOpacity onPress={togglePauseRecording} style={styles.pauseRecBtn} hitSlop={8}>
-                  <Ionicons
-                    name={recPaused ? 'play' : 'pause'}
-                    size={19}
-                    color={recPaused ? Colors.primary : '#54656F'}
+          {recMode !== 'off' ? (
+            <View style={styles.recordingPill}>
+              {recMode === 'lock' ? (
+                <>
+                  <TouchableOpacity onPress={cancelRecording} style={styles.trashRecBtn} hitSlop={8}>
+                    <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity onPress={togglePauseRecording} style={styles.pauseRecBtn} hitSlop={8}>
+                    <Ionicons
+                      name={recPaused ? 'play' : 'pause'}
+                      size={19}
+                      color={recPaused ? Colors.primary : '#54656F'}
+                    />
+                  </TouchableOpacity>
+
+                  <View style={styles.recordingInfo}>
+                    <Text style={[styles.recordingHint, recPaused && styles.recordingHintPaused]}>
+                      {recPaused ? 'متوقف مؤقتاً' : 'جاري تسجيل مقطع صوتي...'}
+                    </Text>
+                    <Text style={styles.recordingTimer}>{formatRecTime(recordSecs)}</Text>
+                    {!recPaused && <View style={styles.recordingBlinkDot} />}
+                  </View>
+                </>
+              ) : (
+                <View style={styles.holdRow}>
+                  <View style={styles.lockHint}>
+                    <Ionicons name="chevron-up" size={14} color="#8696A0" />
+                    <MaterialCommunityIcons name="lock-outline" size={13} color="#8696A0" />
+                  </View>
+
+                  <View style={styles.recordingInfo}>
+                    <Text
+                      style={[styles.cancelHint, willCancel && styles.cancelHintActive]}
+                      numberOfLines={1}
+                    >
+                      {willCancel ? 'اتركه للإلغاء' : 'اسحب للإلغاء'}
+                    </Text>
+                    <Ionicons
+                      name={cancelSign > 0 ? 'arrow-forward' : 'arrow-back'}
+                      size={14}
+                      color={willCancel ? '#EF4444' : '#8696A0'}
+                    />
+                  </View>
+
+                  <View style={styles.recordingInfo}>
+                    <Text style={styles.recordingTimer}>{formatRecTime(recordSecs)}</Text>
+                    <View style={styles.recordingBlinkDot} />
+                  </View>
+                </View>
+              )}
+            </View>
+          ) : (
+            <View style={styles.composerPill}>
+              <View style={styles.leftInsideIcons}>
+                <TouchableOpacity
+                  onPress={onToggleEmoji}
+                  style={styles.insideIconBtn}
+                  hitSlop={6}
+                >
+                  <MaterialCommunityIcons
+                    name={emojiOpen ? 'keyboard-outline' : 'emoticon-happy-outline'}
+                    size={23}
+                    color="#667781"
                   />
                 </TouchableOpacity>
 
-                <View style={styles.recordingInfo}>
-                  <Text style={[styles.recordingHint, recPaused && styles.recordingHintPaused]}>
-                    {recPaused ? 'متوقف مؤقتاً' : 'جاري تسجيل مقطع صوتي...'}
-                  </Text>
-                  <Text style={styles.recordingTimer}>{formatRecTime(recordSecs)}</Text>
-                  {!recPaused && <View style={styles.recordingBlinkDot} />}
-                </View>
-              </>
-            ) : (
-              <View style={styles.holdRow}>
-                <View style={styles.lockHint}>
-                  <Ionicons name="chevron-up" size={14} color="#8696A0" />
-                  <MaterialCommunityIcons name="lock-outline" size={13} color="#8696A0" />
-                </View>
+                <TouchableOpacity
+                  onPress={onOpenAttach}
+                  style={styles.insideIconBtn}
+                  hitSlop={6}
+                >
+                  <Ionicons
+                    name="attach"
+                    size={23}
+                    color="#667781"
+                    style={{ transform: [{ rotate: '-45deg' }] }}
+                  />
+                </TouchableOpacity>
 
-                <View style={styles.recordingInfo}>
-                  <Text
-                    style={[styles.cancelHint, willCancel && styles.cancelHintActive]}
-                    numberOfLines={1}
+                {!hasText && (
+                  <TouchableOpacity
+                    onPress={onOpenCameraQuick}
+                    style={styles.insideIconBtn}
+                    hitSlop={6}
                   >
-                    {willCancel ? 'اتركه للإلغاء' : 'اسحب للإلغاء'}
-                  </Text>
-                  <Ionicons
-                    name={cancelSign > 0 ? 'arrow-forward' : 'arrow-back'}
-                    size={14}
-                    color={willCancel ? '#EF4444' : '#8696A0'}
-                  />
-                </View>
-
-                <View style={styles.recordingInfo}>
-                  <Text style={styles.recordingTimer}>{formatRecTime(recordSecs)}</Text>
-                  <View style={styles.recordingBlinkDot} />
-                </View>
+                    <Ionicons name="camera-outline" size={21} color="#667781" />
+                  </TouchableOpacity>
+                )}
               </View>
-            )}
-          </View>
-        ) : (
-        <View style={styles.composerPill}>
-          <View style={styles.leftInsideIcons}>
-            <TouchableOpacity
-              onPress={toggleEmoji}
-              style={styles.insideIconBtn}
-              hitSlop={6}
-            >
-              <MaterialCommunityIcons
-                name={emojiOpen ? 'keyboard-outline' : 'emoticon-happy-outline'}
-                size={23}
-                color="#667781"
-              />
-            </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={onOpenAttach}
-              style={styles.insideIconBtn}
-              hitSlop={6}
-            >
-              <Ionicons
-                name="attach"
-                size={23}
-                color="#667781"
-                style={{ transform: [{ rotate: '-45deg' }] }}
+              <TextInput
+                ref={inputRef}
+                style={styles.textInput}
+                placeholder="اكتب رسالة..."
+                placeholderTextColor="#8696A0"
+                value={text}
+                onChangeText={updateText}
+                onSelectionChange={(e) => {
+                  selRef.current = e.nativeEvent.selection;
+                }}
+                onFocus={onFocusInput}
+                multiline
+                textAlign="right"
               />
-            </TouchableOpacity>
 
-            {!hasText && (
               <TouchableOpacity
-                onPress={onOpenCameraQuick}
+                onPress={onOpenQuickReplies}
                 style={styles.insideIconBtn}
                 hitSlop={6}
               >
-                <Ionicons name="camera-outline" size={21} color="#667781" />
+                <MaterialCommunityIcons name="flash-outline" size={21} color={Colors.primaryDark} />
               </TouchableOpacity>
-            )}
-          </View>
-
-          <TextInput
-            ref={inputRef}
-            style={styles.textInput}
-            placeholder="اكتب رسالة..."
-            placeholderTextColor="#8696A0"
-            value={text}
-            onChangeText={setText}
-            onSelectionChange={(e) => {
-              selRef.current = e.nativeEvent.selection;
-            }}
-            onFocus={() => {
-              if (emojiOpen) setEmojiOpen(false);
-              void checkClipboardImage();
-            }}
-            multiline
-            textAlign="right"
-          />
-
-          <TouchableOpacity
-            onPress={onOpenQuickReplies}
-            style={styles.insideIconBtn}
-            hitSlop={6}
-          >
-            <MaterialCommunityIcons name="flash-outline" size={21} color={Colors.primaryDark} />
-          </TouchableOpacity>
+            </View>
+          )}
         </View>
-        )}
-      </View>
-      {emojiOpen && <EmojiPanel height={300} onPick={insertEmoji} />}
       </View>
     );
   }
 );
+
+export const ChatInputBar = memo(ChatInputBarInner);
 
 const styles = StyleSheet.create({
   pasteBar: {

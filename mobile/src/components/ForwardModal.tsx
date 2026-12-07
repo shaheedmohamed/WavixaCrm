@@ -13,6 +13,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatAvatar } from './ChatAvatar';
+import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { requestOpenConversation } from '../services/pushNav';
 import { Conversation, Message } from '../types/crm';
@@ -219,7 +220,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { paddingTop: Math.max(insets.top, 10) }]}>
+      <KeyboardSafeView style={[styles.container, { paddingTop: Math.max(insets.top, 10) }]}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <Ionicons name="close" size={22} color="#111B21" />
@@ -338,7 +339,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             </Text>
           )}
         </TouchableOpacity>
-      </View>
+      </KeyboardSafeView>
     </Modal>
   );
 };

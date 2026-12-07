@@ -116,20 +116,26 @@ const pending: { id: number; url: string; m: MediaLike }[] = [];
 const pendingIds = new Set<number>();
 let active = 0;
 let reaped = false;
+let reapTimer: ReturnType<typeof setTimeout> | null = null;
 
 const reapOnce = () => {
-  if (reaped) return;
-  reaped = true;
-  try {
-    const cutoff = Date.now() - RETAIN_MS;
-    for (const entry of dir().list()) {
-      if (entry instanceof File && (entry.modificationTime ?? 0) < cutoff) {
-        try {
-          entry.delete();
-        } catch {}
+  if (reaped || reapTimer) return;
+  // Defer filesystem directory scan so opening the first chat never stalls.
+  reapTimer = setTimeout(() => {
+    reapTimer = null;
+    if (reaped) return;
+    reaped = true;
+    try {
+      const cutoff = Date.now() - RETAIN_MS;
+      for (const entry of dir().list()) {
+        if (entry instanceof File && (entry.modificationTime ?? 0) < cutoff) {
+          try {
+            entry.delete();
+          } catch {}
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }, 8000);
 };
 
 const drain = () => {

@@ -116,7 +116,7 @@ const showIncomingCall = async (d: any) => {
     }
   } catch {}
   const last = await ringDedupeRead();
-  if (last && last.peer === peer && Date.now() - last.ts < RING_DEDUPE_MS) return;
+  if (last && (last.peer === peer || (!peer && last.peer)) && Date.now() - last.ts < RING_DEDUPE_MS) return;
   await ringDedupeWrite(peer);
   await notifee.displayNotification({
     id: CALL_NOTIF_ID,

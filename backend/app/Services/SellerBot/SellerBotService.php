@@ -168,22 +168,23 @@ class SellerBotService
             return;
         }
 
-        // Anti-loop governors — anti-ban backstops.
+        // Anti-loop governors — backstops only, high enough that real chats
+        // never hit them but a runaway loop still gets caught.
         $contactDigits = preg_replace('/\D/', '', (string) $conversation->contact_jid);
         $exemptChat = self::isExemptContact($settings, $contactDigits);
         $recentReplies = SellerBotLog::where('conversation_id', $conversation->id)
             ->where('event', 'ai_reply')
             ->where('created_at', '>=', now()->subHour())
             ->count();
-        if (!$exemptChat && $recentReplies >= 25) {
-            $this->log($settings, $conversation, $incoming, 'rate_limited', 'سقف 25 رد/ساعة على الشات — هدوء إجباري مضاد للحظر');
+        if (!$exemptChat && $recentReplies >= 200) {
+            $this->log($settings, $conversation, $incoming, 'rate_limited', 'سقف 200 رد/ساعة على الشات — هدوء إجباري مضاد للحظر');
             return;
         }
         if (SellerBotLog::where('session_id', $settings->session_id)
             ->where('event', 'ai_reply')
             ->where('created_at', '>=', now()->subHour())
-            ->count() >= 200) {
-            $this->log($settings, $conversation, $incoming, 'rate_limited_session', 'سقف 200 رد/ساعة للحساب — هدوء إجباري');
+            ->count() >= 2000) {
+            $this->log($settings, $conversation, $incoming, 'rate_limited_session', 'سقف 2000 رد/ساعة للحساب — هدوء إجباري');
             return;
         }
 
@@ -378,6 +379,7 @@ class SellerBotService
         } catch (\Throwable $e) {
             $this->setTyping($session, $conversation->contact_jid, false);
             $this->log($settings, $conversation, $incoming, 'error', 'فشل توليد الرد: ' . $e->getMessage());
+            $this->sendAiDownFallback($settings, $session, $conversation);
             return;
         }
 
@@ -2404,6 +2406,15 @@ class SellerBotService
             (string) config('services.openrouter.default_model', 'google/gemini-3.8-flash'),
             'google/gemini-3.8-flash',
             'openai/gpt-4.1-mini',
+            // Last-resort free-tier rescue when the key is out of credits —
+            // several candidates because free models rate-limit/disappear often.
+            'nvidia/nemotron-3-ultra-550b-a55b:free',
+            'google/gemma-4-31b-it:free',
+            'google/gemma-4-26b-a4b-it:free',
+            'particle-ai/particle-1:free',
+            'nvidia/nemotron-3.5-super-vl:free',
+            'nvidia/nemotron-3.5-lightning:free',
+            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
         ])));
         $errors = [];
 
@@ -2423,7 +2434,11 @@ class SellerBotService
                 }
                 foreach ($orCandidates as $candidate) {
                     try {
-                        return $this->viaOpenRouter($candidate, $messages, $maxTokens);
+                        // :free models cost nothing, so a high token ceiling is
+                        // safe — and reasoning variants burn ~1k tokens thinking
+                        // before answering (a 1k cap comes back EMPTY).
+                        $cap = str_ends_with($candidate, ':free') ? max($maxTokens, 4000) : $maxTokens;
+                        return $this->viaOpenRouter($candidate, $messages, $cap);
                     } catch (\Throwable $e) {
                         $errors[] = "{$candidate}: " . $e->getMessage();
                     }
@@ -2680,6 +2695,19 @@ class SellerBotService
     {
         $this->sendText($settings, $session, $conversation,
             'تمام يا فندم، هسكت دلوقتي — لو احتجتني في أي وقت ابعتلي «اشتغل» ✋');
+    }
+
+    /**
+     * Total AI outage — never leave the customer on read. One holding reply
+     * per conversation per hour so a persistent outage doesn't spam the thread.
+     */
+    private function sendAiDownFallback(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation): void
+    {
+        if (!Cache::add('sbot_ai_down_' . $conversation->id, 1, now()->addHour())) {
+            return;
+        }
+        $this->sendText($settings, $session, $conversation,
+            'لحظة واحدة يا فندم 🙏 فيه ضغط على النظام دلوقتي وهرد على حضرتك في أقرب وقت');
     }
 
     private function sendText(SellerBotSetting $settings, WhatsAppSession $session, WhatsAppConversation $conversation, string $text): ?WhatsAppMessage

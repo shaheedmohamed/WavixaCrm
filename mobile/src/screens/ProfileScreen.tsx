@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   Image,
   ScrollView,
   Alert,
+  BackHandler,
   Switch,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,6 +43,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   };
 
   const goBack = () => { if (page !== 'hub') setPage('hub'); else onBack(); };
+
+  useEffect(() => {
+    if (page === 'hub') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPage('hub');
+      return true;
+    });
+    return () => sub.remove();
+  }, [page]);
   const titles: Record<SettingsPage, string> = {
     hub: 'الإعدادات',
     account: 'بيانات الحساب',

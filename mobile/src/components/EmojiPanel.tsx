@@ -234,7 +234,6 @@ export function EmojiPanel({ onPick, height }: EmojiPanelProps) {
         initialNumToRender={14}
         maxToRenderPerBatch={12}
         windowSize={7}
-        removeClippedSubviews
         keyboardShouldPersistTaps="always"
         showsVerticalScrollIndicator={false}
       />

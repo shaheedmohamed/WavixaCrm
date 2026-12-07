@@ -78,10 +78,19 @@ Four systems layered on `SellerBotService` — read before touching bot code:
 - **Anti-ban governors.** Bot traffic is reply-only, one merged turn per
   burst, no links, no proactive sends except the 6s post-confirm upsell
   (once/order). Backstop: `handleIncoming` skips + logs `rate_limited`
-  after 25 `ai_reply` log rows in one conversation-hour — kills any
-  bot↔bot ping-pong before it patterns as spam. Verified clean at
+  after **200** `ai_reply` log rows in one conversation-hour (raised from
+  25 on 2026-12-07, owner request) and **2000** account-wide — runaway-loop
+  backstop only, real chats never hit it. Verified clean at
   onboarding: no pending sends, no auto-reply rows, no campaigns, no
-  queued jobs on the store session.
+  queued jobs on the store session. 2026-12-07: `callAI` gained a 7-model
+  `:free` OpenRouter chain (`max_tokens ≥4000` for `:free` — reasoning
+  models eat a 1k cap and answer EMPTY) for zero-credit outages, and
+  `sendAiDownFallback` sends one holding reply per conv-hour when every
+  AI lane fails — the customer is never left on read. The LIVE bot
+  migrated to the Meta Cloud API port in `/var/www/Wavixa/backend/
+  app/Modules/MetaTest/` (wavixa_db, settings id=1, phone_number_id=65);
+  this CRM copy is disabled (`seller_bot_settings.is_enabled=0`) — keep
+  changes mirrored anyway.
 
 - **Own-device guard (2026-12-05).** `SellerBotService::isOwnDevice` —
   checked in `ProcessSellerBotMessageJob` (before the turn lock) and again

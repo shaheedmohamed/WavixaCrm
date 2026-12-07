@@ -113,12 +113,12 @@ export const chatCache = {
       // this multi-MB stringify off the JS thread while the queue drains.
       const entries = Array.from(msgsMemory.entries())
         .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-        .slice(0, 30);
+        .slice(0, 15);
       const serializable: Record<string, CachedThread> = {};
       for (const [id, thread] of entries) {
         serializable[String(id)] = {
           ...thread,
-          messages: thread.messages.filter((m) => !m.client_temp_id).slice(-60),
+          messages: thread.messages.filter((m) => !m.client_temp_id).slice(-40),
         };
       }
       AsyncStorage.setItem(MSGS_STORAGE_KEY, JSON.stringify(serializable)).catch(() => {});

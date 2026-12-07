@@ -1893,48 +1893,85 @@ class CrmController extends Controller
         $selfChat = $conversation->session?->phone_number
             && preg_replace('/\D/', '', (string) $conversation->contact_phone)
                 === preg_replace('/\D/', '', (string) $conversation->session->phone_number);
-        $query = WhatsAppMessage::with('sentBy:id,name')
-            ->where(function ($q) use ($conversation, $selfChat) {
-            $q->where('conversation_id', $conversation->id)
-              ->orWhere(function ($sq) use ($conversation, $selfChat) {
-                  $sq->where('session_id', $conversation->session_id);
-                  if ($selfChat) {
-                      // "Message yourself" thread: every session message has
-                      // the owner's number on ONE side, so the plain
-                      // from/to-OR fallback would pull the whole account's
-                      // traffic in here. Only both-sides-self rows belong.
-                      $selfForms = [
-                          $conversation->contact_phone,
-                          $conversation->contact_phone . '@s.whatsapp.net',
-                      ];
-                      $sq->whereIn('from', $selfForms)
-                         ->whereIn('to', $selfForms);
-                  } else {
-                      $sq->where(function ($sq2) use ($conversation) {
-                          $sq2->where('from', $conversation->contact_phone)
-                             ->orWhere('to', $conversation->contact_phone);
-                      });
-                      // Incoming group rows store the participant's own number
-                      // in `from` (not the group JID), so the from/to fallback
-                      // above would drag every group message this contact sends
-                      // into their private thread. Only rows with no group-type
-                      // conversation may leak through here — twin private
-                      // conversations still merge as before.
-                      if (!str_contains((string) $conversation->contact_jid, '@g.us')) {
-                          $sq->whereNotExists(function ($sub) {
-                              $sub->select(\DB::raw(1))
-                                  ->from('whatsapp_conversations as gc')
-                                  ->whereColumn('gc.id', 'whatsapp_messages.conversation_id')
-                                  ->where(function ($cq) {
-                                      $cq->where('gc.contact_jid', 'like', '%@g.us')
-                                         ->orWhere('gc.contact_jid', 'like', '%@broadcast')
-                                         ->orWhere('gc.contact_jid', 'like', '%@newsletter');
-                                  });
-                          });
-                      }
-                  }
-              });
-        });
+        $isGroupChat = str_contains((string) $conversation->contact_jid, '@g.us');
+
+        // Resolve twin private conversation ids + any legacy conversation_id=NULL
+        // rows upfront so the main WhatsAppMessage query stays strictly on the
+        // indexed (conversation_id, timestamp, id) path instead of scanning OR +
+        // NOT EXISTS across the entire session.
+        $convIds = [$conversation->id];
+        if (!$selfChat && !$isGroupChat && $conversation->contact_phone) {
+            $twinIds = WhatsAppConversation::where('session_id', $conversation->session_id)
+                ->where('contact_phone', $conversation->contact_phone)
+                ->where('id', '!=', $conversation->id)
+                ->where(function ($cq) {
+                    $cq->whereNull('contact_jid')
+                        ->orWhere(function ($cq2) {
+                            $cq2->where('contact_jid', 'not like', '%@g.us')
+                                ->where('contact_jid', 'not like', '%@broadcast')
+                                ->where('contact_jid', 'not like', '%@newsletter');
+                        });
+                })
+                ->pluck('id')
+                ->all();
+            if ($twinIds) {
+                $convIds = array_values(array_unique(array_merge($convIds, $twinIds)));
+            }
+        }
+
+        $nullMsgIds = [];
+        if ($conversation->contact_phone && !$isGroupChat) {
+            $hasNulls = false;
+            try {
+                $hasNulls = Cache::remember(
+                    "sess_has_null_conv_{$conversation->session_id}",
+                    300,
+                    fn () => WhatsAppMessage::where('session_id', $conversation->session_id)
+                        ->whereNull('conversation_id')
+                        ->exists()
+                );
+            } catch (\Throwable) {
+                $hasNulls = false;
+            }
+            if ($hasNulls) {
+                if ($selfChat) {
+                    $selfForms = [
+                        $conversation->contact_phone,
+                        $conversation->contact_phone . '@s.whatsapp.net',
+                    ];
+                    $nullMsgIds = WhatsAppMessage::where('session_id', $conversation->session_id)
+                        ->whereNull('conversation_id')
+                        ->whereIn('from', $selfForms)
+                        ->whereIn('to', $selfForms)
+                        ->pluck('id')
+                        ->all();
+                } else {
+                    $fromNull = WhatsAppMessage::where('session_id', $conversation->session_id)
+                        ->where('from', $conversation->contact_phone)
+                        ->whereNull('conversation_id')
+                        ->pluck('id')
+                        ->all();
+                    $toNull = WhatsAppMessage::where('session_id', $conversation->session_id)
+                        ->where('to', $conversation->contact_phone)
+                        ->whereNull('conversation_id')
+                        ->pluck('id')
+                        ->all();
+                    $nullMsgIds = array_values(array_unique(array_merge($fromNull, $toNull)));
+                }
+            }
+        }
+
+        $query = WhatsAppMessage::with('sentBy:id,name');
+        if ($nullMsgIds) {
+            $query->where(function ($q) use ($convIds, $nullMsgIds) {
+                $q->whereIn('conversation_id', $convIds)
+                  ->orWhereIn('id', $nullMsgIds);
+            });
+        } elseif (count($convIds) === 1) {
+            $query->where('conversation_id', $convIds[0]);
+        } else {
+            $query->whereIn('conversation_id', $convIds);
+        }
 
         $hasMore = false;
         $hasNewer = false;
@@ -2205,8 +2242,12 @@ class CrmController extends Controller
         $jids = $withMentions->flatMap(fn ($m) => $m->mentioned_jids)
             ->map(fn ($j) => preg_replace('/:\d+@/', '@', (string) $j))
             ->filter()->unique()->values();
-        $lidToPn = DB::table('whatsapp_lid_mappings')->pluck('pn', 'lid');
-        $pnToLid = array_flip($lidToPn->toArray());
+        $lidRows = DB::table('whatsapp_lid_mappings')
+            ->whereIn('lid', $jids->all())
+            ->orWhereIn('pn', $jids->all())
+            ->get(['lid', 'pn']);
+        $lidToPn = $lidRows->pluck('pn', 'lid');
+        $pnToLid = $lidRows->pluck('lid', 'pn')->toArray();
         $names = WhatsAppConversation::whereIn('session_id', $this->getAllowedSessionIds())
             ->whereIn('contact_jid', $jids->flatMap(fn ($j) => [$j, $pnToLid[$j] ?? null, $lidToPn[$j] ?? null])->filter()->unique()->values())
             ->pluck('contact_name', 'contact_jid');
@@ -2946,15 +2987,11 @@ class CrmController extends Controller
                 }
             }
             $msgRecord?->loadMissing('sentBy:id,name');
-            if ($msgRecord) {
+            if ($msgRecord && !empty($msgRecord->mentioned_jids)) {
                 // Resolve @digits tokens → {jid,phone,name} chips so the
                 // response + broadcast render names, not bare numbers.
                 $this->decorateMentions($conversation, collect([$msgRecord]));
             }
-
-            // Replying from the app reads the chat — reset its buffered
-            // push lines so the next burst starts clean.
-            \App\Services\ExpoPushService::clearConversation($request->user()->id, $conversation->id);
 
             $conversation->update(array_merge([
                 'last_message' => $text,
@@ -2971,48 +3008,77 @@ class CrmController extends Controller
             // phone via the markChatAsRead app-state mutation.
             $this->sendReadReceipts($conversation);
 
-            // Broadcast so other agents/devices with the CRM open see the
-            // outgoing message without waiting for the next poll.
-            try {
-                event(new \App\Events\CrmRealtimeEvent($conversation->user_id, 'message.new', [
-                    'session_id' => $session->id,
-                    'conversation_id' => $conversation->id,
-                    'conversation' => array_merge(
-                        $conversation->only([
-                            'id', 'session_id', 'contact_jid', 'contact_name', 'contact_phone',
-                            'contact_avatar', 'last_message', 'last_message_at',
-                            'last_message_direction', 'last_message_type', 'last_message_status', 'unread_count', 'is_pinned',
-                            'assigned_agent_id', 'assigned_at', 'resolved_at', 'resolved_by',
-                            'last_outgoing_user_id',
-                        ]),
-                        [
-                            'last_outgoing_user' => ['id' => $request->user()->id, 'name' => $request->user()->name],
-                            'assigned_agent' => $conversation->assignedAgent ? [
-                                'id' => $conversation->assignedAgent->id,
-                                'name' => $conversation->assignedAgent->name,
-                            ] : null,
-                        ]
-                    ),
-                    'message' => $msgRecord->toArray(),
-                ]));
-            } catch (\Throwable $e) {
-                Log::debug('CRM broadcast (outgoing) failed: ' . $e->getMessage());
-            }
+            $actor = $request->user();
+            $msgArr = $msgRecord?->toArray();
+            $convSnapshot = array_merge(
+                $conversation->only([
+                    'id', 'session_id', 'contact_jid', 'contact_name', 'contact_phone',
+                    'contact_avatar', 'last_message', 'last_message_at',
+                    'last_message_direction', 'last_message_type', 'last_message_status', 'unread_count', 'is_pinned',
+                    'assigned_agent_id', 'assigned_at', 'resolved_at', 'resolved_by',
+                    'last_outgoing_user_id',
+                ]),
+                [
+                    'last_outgoing_user' => ['id' => $actor->id, 'name' => $actor->name],
+                    'assigned_agent' => $conversation->assignedAgent ? [
+                        'id' => $conversation->assignedAgent->id,
+                        'name' => $conversation->assignedAgent->name,
+                    ] : null,
+                ]
+            );
+            $convId = $conversation->id;
+            $convUserId = $conversation->user_id;
+            $sessId = $session->id;
+            $msgDbId = $msgRecord?->id;
+            $actorId = $actor->id;
+            $actorName = $actor->name ?? $actor->email;
+            $ip = $request->ip();
+            $preview = mb_substr($text, 0, 120);
 
-            // Human handoff: a manual agent reply pauses the AI bot on this
-            // conversation for the configured window so they don't fight.
-            try {
-                $ar = \App\Models\WhatsAppAutoReply::where('user_id', $conversation->user_id)
-                    ->where('session_id', $session->id)
-                    ->where('is_enabled', true)
-                    ->where('mode', 'ai')
-                    ->first();
-                if ($ar && (int) $ar->ai_handoff_minutes > 0) {
-                    $conversation->update(['ai_disabled_until' => now()->addMinutes((int) $ar->ai_handoff_minutes)]);
+            // Post-send side effects (push buffer reset, Reverb broadcast, bot
+            // handoff, audit log) run after fastcgi_finish_request so the caller
+            // gets an immediate HTTP 200 without waiting on Reverb/cache/audit IO.
+            defer(function () use (
+                $actorId, $actorName, $convId, $convUserId, $sessId, $msgDbId, $msgArr, $convSnapshot, $ip, $preview
+            ) {
+                \App\Services\ExpoPushService::clearConversation($actorId, $convId);
+                try {
+                    event(new \App\Events\CrmRealtimeEvent($convUserId, 'message.new', [
+                        'session_id' => $sessId,
+                        'conversation_id' => $convId,
+                        'conversation' => $convSnapshot,
+                        'message' => $msgArr,
+                    ]));
+                } catch (\Throwable $e) {
+                    Log::debug('CRM broadcast (outgoing) failed: ' . $e->getMessage());
                 }
-            } catch (\Throwable $ignored) {}
-
-            $this->audit('message.send', ['preview' => mb_substr($text, 0, 120)], $conversation->id, $session->id, $msgRecord->id);
+                try {
+                    $ar = \App\Models\WhatsAppAutoReply::where('user_id', $convUserId)
+                        ->where('session_id', $sessId)
+                        ->where('is_enabled', true)
+                        ->where('mode', 'ai')
+                        ->first();
+                    if ($ar && (int) $ar->ai_handoff_minutes > 0) {
+                        WhatsAppConversation::where('id', $convId)
+                            ->update(['ai_disabled_until' => now()->addMinutes((int) $ar->ai_handoff_minutes)]);
+                    }
+                } catch (\Throwable $ignored) {}
+                try {
+                    \DB::table('crm_audit_logs')->insert([
+                        'owner_id' => $convUserId,
+                        'actor_id' => $actorId,
+                        'actor_name' => $actorName,
+                        'action' => 'message.send',
+                        'conversation_id' => $convId,
+                        'session_id' => $sessId,
+                        'message_id' => $msgDbId,
+                        'meta' => json_encode(['preview' => $preview], JSON_UNESCAPED_UNICODE),
+                        'ip' => $ip,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                } catch (\Throwable $ignored) {}
+            });
 
             return response()->json([
                 'success' => true,
@@ -3127,11 +3193,16 @@ class CrmController extends Controller
         }
 
         $dest = $this->resolveDestJid($conversation);
+        if (!preg_match('/^[^@]+@[^@]+$/', (string) $dest)) {
+            return response()->json(['success' => false, 'message' => 'عنوان المحادثة غير صالح — لا يمكن الإرسال'], 422);
+        }
         $token = $session->session_token ?: (string) $session->id;
         $type = $request->type;
         $caption = $request->caption ?? '';
 
         $mediaUrl = null;
+        $localFilePath = null;
+        $waveformB64 = null;
         $mimeType = null;
         $fileName = null;
         $fileSize = 0;
@@ -3143,28 +3214,28 @@ class CrmController extends Controller
             $fileName = $uploadedFile->getClientOriginalName();
             $mimeType = $uploadedFile->getMimeType();
             $fileSize = $uploadedFile->getSize();
-            $fileBytes = file_get_contents($uploadedFile->getRealPath());
 
             // Save to public storage
             $ext = $uploadedFile->getClientOriginalExtension() ?: ($type === 'image' ? 'jpg' : ($type === 'video' ? 'mp4' : 'ogg'));
             $storedName = 'crm_' . time() . '_' . Str::random(8) . '.' . $ext;
             $uploadedFile->move(public_path('storage/crm_media'), $storedName);
+            $localFilePath = public_path('storage/crm_media/' . $storedName);
             $mediaUrl = '/storage/crm_media/' . $storedName;
 
             if ($request->filled('edit_spec')) {
                 $editSpec = json_decode((string) $request->input('edit_spec'), true);
                 if (is_array($editSpec)) {
                     $editor = app(\App\Services\CrmMediaEditService::class);
-                    $srcMediaPath = public_path('storage/crm_media/' . $storedName);
+                    $srcMediaPath = $localFilePath;
                     if ($type === 'image' && $editor->hasImageChanges($editSpec)) {
                         $edited = $editor->applyImageEdits($srcMediaPath, $editSpec, public_path('storage/crm_media'));
                         if ($edited && is_file($edited['path'])) {
                             @unlink($srcMediaPath);
                             $storedName = $edited['name'];
+                            $localFilePath = $edited['path'];
                             $mediaUrl = '/storage/crm_media/' . $storedName;
                             $mimeType = $edited['mime'];
-                            $fileBytes = file_get_contents($edited['path']);
-                            $fileSize = strlen($fileBytes);
+                            $fileSize = (int) @filesize($localFilePath);
                             $fileName = pathinfo((string) $fileName, PATHINFO_FILENAME) . '.jpg';
                         }
                     } elseif ($type === 'video' && $editor->hasVideoChanges($editSpec)) {
@@ -3172,58 +3243,58 @@ class CrmController extends Controller
                         if ($edited && is_file($edited['path'])) {
                             @unlink($srcMediaPath);
                             $storedName = $edited['name'];
+                            $localFilePath = $edited['path'];
                             $mediaUrl = '/storage/crm_media/' . $storedName;
                             $mimeType = $edited['mime'];
                             $seconds = $edited['seconds'] ?? $seconds;
-                            $fileBytes = file_get_contents($edited['path']);
-                            $fileSize = strlen($fileBytes);
+                            $fileSize = (int) @filesize($localFilePath);
                             $fileName = pathinfo((string) $fileName, PATHINFO_FILENAME) . '.mp4';
                         }
                     }
                 }
             }
 
-            // Browser MediaRecorder emits webm/opus but we label it .ogg —
-            // WhatsApp rejects voice notes that aren't real ogg/opus (message
-            // gets an id yet never delivers). Transcode to genuine ogg/opus.
-            // Only for real audio payloads — a PDF uploaded under the
-            // "audio" button must not hit ffmpeg.
+            // Browser MediaRecorder emits webm/opus and mobile records AAC m4a —
+            // WhatsApp rejects voice notes that aren't real ogg/opus. Single-pass
+            // ffmpeg emits BOTH the ogg/opus file AND raw 8kHz mono PCM so we
+            // get exact duration + 64-byte waveform without spawning ffprobe or
+            // a second ffmpeg in the Node engine.
             if (($type === 'voice' || $type === 'audio')
                 && (str_starts_with((string) $mimeType, 'audio/') || str_starts_with((string) $mimeType, 'video/'))) {
-                $srcPath = public_path('storage/crm_media/' . $storedName);
+                $srcPath = $localFilePath;
                 $oggName = 'crm_' . time() . '_' . Str::random(8) . '.ogg';
                 $oggPath = public_path('storage/crm_media/' . $oggName);
+                $pcmPath = sys_get_temp_dir() . '/wavixa_pcm_' . Str::random(8) . '.s16';
 
                 try {
                     \Illuminate\Support\Facades\Process::run([
-                        'ffmpeg', '-y', '-i', $srcPath,
-                        '-c:a', 'libopus', '-b:a', '32k', $oggPath,
+                        'ffmpeg', '-y', '-v', 'error', '-i', $srcPath,
+                        '-vn', '-c:a', 'libopus', '-b:a', '24k', '-ar', '48000', '-ac', '1', $oggPath,
+                        '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $pcmPath,
                     ])->throw();
 
-                    $probe = \Illuminate\Support\Facades\Process::run([
-                        'ffprobe', '-v', 'error', '-show_entries', 'format=duration',
-                        '-of', 'csv=p=0', $oggPath,
-                    ]);
-                    if ($probe->successful()) {
-                        $seconds = max(1, (int) round((float) trim($probe->output())));
+                    if (is_file($pcmPath)) {
+                        $pcmBytes = file_get_contents($pcmPath);
+                        @unlink($pcmPath);
+                        if (is_string($pcmBytes) && strlen($pcmBytes) >= 2) {
+                            $sampleCount = intdiv(strlen($pcmBytes), 2);
+                            $seconds = max(1, (int) round($sampleCount / 8000));
+                            $waveformB64 = $this->computeWaveformFromPcm($pcmBytes, $sampleCount);
+                        }
                     }
 
-                    $fileBytes = file_get_contents($oggPath);
-                    $fileSize = strlen($fileBytes);
+                    $fileSize = (int) @filesize($oggPath);
                     $mimeType = 'audio/ogg; codecs=opus';
                     @unlink($srcPath);
+                    $localFilePath = $oggPath;
                     $mediaUrl = '/storage/crm_media/' . $oggName;
                     $fileName = $oggName;
                 } catch (\Throwable $e) {
                     Log::warning("CRM voice transcode skipped: " . $e->getMessage());
                     @unlink($oggPath);
+                    @unlink($pcmPath);
                 }
             }
-
-            // Base64 buffer for engine — strip mime params (; codecs=opus)
-            // from the data URI so strict parsers don't choke on the ';'.
-            $dataUriMime = explode(';', (string) $mimeType)[0];
-            $base64Content = 'data:' . $dataUriMime . ';base64,' . base64_encode($fileBytes);
         } elseif ($request->filled('media_url')) {
             $mediaUrl = $request->media_url;
             $base64Content = $mediaUrl;
@@ -3236,13 +3307,20 @@ class CrmController extends Controller
                 'sessionId' => $token,
                 'to' => $dest,
                 'type' => $type,
-                'content' => $base64Content,
                 'caption' => $caption,
                 'fileName' => $fileName,
                 'mimeType' => $mimeType,
                 'seconds' => $seconds,
                 ...$this->peerLidParams($dest),
             ];
+            if ($localFilePath) {
+                $enginePayload['localFilePath'] = $localFilePath;
+            } else {
+                $enginePayload['content'] = $base64Content;
+            }
+            if ($waveformB64) {
+                $enginePayload['waveform'] = $waveformB64;
+            }
             $mentions = $this->sanitizeMentionJids($request->input('mentions'));
             if ($mentions) {
                 $enginePayload['mentions'] = $mentions;
@@ -3253,6 +3331,11 @@ class CrmController extends Controller
             if ($quoted && $quoted->message_id) {
                 $enginePayload['replyTo'] = $this->buildReplyTo($quoted, $session, $conversation);
             }
+
+            $pendingMeta = array_filter([
+                'fileName' => $fileName,
+                'seconds' => $seconds,
+            ], fn ($v) => $v !== null && $v !== '');
 
             // Persist a pending row BEFORE calling the engine. It already
             // carries the local media URL, so the bubble stays playable even
@@ -3275,6 +3358,7 @@ class CrmController extends Controller
                 'media_caption' => $caption ?: null,
                 'media_mime_type' => $mimeType,
                 'media_size' => $fileSize,
+                'media_meta' => $pendingMeta ?: null,
                 'reply_to_id' => $replyToId,
                 'mentioned_jids' => $mentions ?: null,
                 'sent_at' => now(),
@@ -3315,11 +3399,10 @@ class CrmController extends Controller
                         'message_type' => $type,
                         'reply_to_id' => $replyToId,
                     ], fn($v) => $v !== null && $v !== ''));
-                    if ($fileName && empty($msgRecord->media_meta['fileName'])) {
-                        $meta = $msgRecord->media_meta ?: [];
-                        $meta['fileName'] = $fileName;
-                        $msgRecord->update(['media_meta' => $meta]);
-                    }
+                    $meta = $msgRecord->media_meta ?: [];
+                    if ($fileName && empty($meta['fileName'])) $meta['fileName'] = $fileName;
+                    if ($seconds && empty($meta['seconds'])) $meta['seconds'] = $seconds;
+                    if ($meta) $msgRecord->update(['media_meta' => $meta]);
                 } else {
                     // No webhook row yet — promote our pending row to the real
                     // engine id. When the webhook lands later it finds this
@@ -3327,7 +3410,7 @@ class CrmController extends Controller
                     $pending->update([
                         'message_id' => $messageId,
                         'status' => WhatsAppMessage::STATUS_SENT,
-                        'media_meta' => $fileName ? ['fileName' => $fileName] : null,
+                        'media_meta' => $pendingMeta ?: null,
                     ]);
                     $msgRecord = $pending;
                 }
@@ -3337,11 +3420,9 @@ class CrmController extends Controller
                 }
             }
             $msgRecord?->loadMissing('sentBy:id,name');
-            if ($msgRecord) {
+            if ($msgRecord && !empty($msgRecord->mentioned_jids)) {
                 $this->decorateMentions($conversation, collect([$msgRecord]));
             }
-
-            \App\Services\ExpoPushService::clearConversation($request->user()->id, $conversation->id);
 
             $conversation->update(array_merge([
                 'last_message' => $caption ?: ($type === 'image' ? '📷 صورة' : ($type === 'video' ? '🎥 فيديو' : '🎤 تسجيل صوتي')),
@@ -3357,34 +3438,43 @@ class CrmController extends Controller
             // owner's phone (markChatAsRead), same as a text reply.
             $this->sendReadReceipts($conversation);
 
-            // Broadcast so other agents/devices with the CRM open see the
-            // outgoing media instantly — the list would otherwise move ahead
-            // of the open thread until the next poll.
-            try {
-                event(new \App\Events\CrmRealtimeEvent($conversation->user_id, 'message.new', [
-                    'session_id' => $session->id,
-                    'conversation_id' => $conversation->id,
-                    'conversation' => array_merge(
-                        $conversation->only([
-                            'id', 'session_id', 'contact_jid', 'contact_name', 'contact_phone',
-                            'contact_avatar', 'last_message', 'last_message_at',
-                            'last_message_direction', 'last_message_type', 'last_message_status', 'unread_count', 'is_pinned',
-                            'assigned_agent_id', 'assigned_at', 'resolved_at', 'resolved_by',
-                            'last_outgoing_user_id',
-                        ]),
-                        [
-                            'last_outgoing_user' => ['id' => $request->user()->id, 'name' => $request->user()->name],
-                            'assigned_agent' => $conversation->assignedAgent ? [
-                                'id' => $conversation->assignedAgent->id,
-                                'name' => $conversation->assignedAgent->name,
-                            ] : null,
-                        ]
-                    ),
-                    'message' => $msgRecord->toArray(),
-                ]));
-            } catch (\Throwable $e) {
-                Log::debug('CRM broadcast (outgoing media) failed: ' . $e->getMessage());
-            }
+            $actor = $request->user();
+            $msgArr = $msgRecord?->toArray();
+            $convSnapshot = array_merge(
+                $conversation->only([
+                    'id', 'session_id', 'contact_jid', 'contact_name', 'contact_phone',
+                    'contact_avatar', 'last_message', 'last_message_at',
+                    'last_message_direction', 'last_message_type', 'last_message_status', 'unread_count', 'is_pinned',
+                    'assigned_agent_id', 'assigned_at', 'resolved_at', 'resolved_by',
+                    'last_outgoing_user_id',
+                ]),
+                [
+                    'last_outgoing_user' => ['id' => $actor->id, 'name' => $actor->name],
+                    'assigned_agent' => $conversation->assignedAgent ? [
+                        'id' => $conversation->assignedAgent->id,
+                        'name' => $conversation->assignedAgent->name,
+                    ] : null,
+                ]
+            );
+            $convId = $conversation->id;
+            $convUserId = $conversation->user_id;
+            $sessId = $session->id;
+            $actorId = $actor->id;
+
+            // Clear push buffer & broadcast to other agents after response flush.
+            defer(function () use ($actorId, $convId, $convUserId, $sessId, $convSnapshot, $msgArr) {
+                \App\Services\ExpoPushService::clearConversation($actorId, $convId);
+                try {
+                    event(new \App\Events\CrmRealtimeEvent($convUserId, 'message.new', [
+                        'session_id' => $sessId,
+                        'conversation_id' => $convId,
+                        'conversation' => $convSnapshot,
+                        'message' => $msgArr,
+                    ]));
+                } catch (\Throwable $e) {
+                    Log::debug('CRM broadcast (outgoing media) failed: ' . $e->getMessage());
+                }
+            });
 
             return response()->json([
                 'success' => true,
@@ -3400,6 +3490,44 @@ class CrmController extends Controller
             }
             return response()->json(['success' => false, 'message' => 'فشل إرسال الوسائط: ' . $e->getMessage()], 500);
         }
+    }
+
+    private function computeWaveformFromPcm(string $pcm, int $sampleCount): ?string
+    {
+        if ($sampleCount <= 0) {
+            return null;
+        }
+        $buckets = 64;
+        $per = max(1, intdiv($sampleCount, $buckets));
+        $rms = array_fill(0, $buckets, 0.0);
+        $peak = 0.0;
+        for ($b = 0; $b < $buckets; $b++) {
+            $start = $b * $per;
+            $end = min($start + $per, $sampleCount);
+            if ($end <= $start) {
+                break;
+            }
+            $sum = 0.0;
+            $n = $end - $start;
+            $samples = unpack('s*', substr($pcm, $start * 2, $n * 2));
+            foreach ($samples as $s) {
+                $sum += $s * $s;
+            }
+            $v = sqrt($sum / $n);
+            $rms[$b] = $v;
+            if ($v > $peak) {
+                $peak = $v;
+            }
+        }
+        if ($peak <= 0.0) {
+            return null;
+        }
+        $out = '';
+        for ($b = 0; $b < $buckets; $b++) {
+            $val = min(255, (int) round(($rms[$b] / $peak) * 100));
+            $out .= chr($val);
+        }
+        return base64_encode($out);
     }
 
     /**

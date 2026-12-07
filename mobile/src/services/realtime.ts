@@ -38,6 +38,9 @@ class RealtimeClient {
   private channel: string | null = null;
   private listeners = new Set<Listener>();
   private reconnectTimer: any = null;
+  private heartbeatTimer: any = null;
+  private pongTimer: any = null;
+  private lastActivityAt = 0;
   private attempts = 0;
   private stopped = true;
   private status: RealtimeStatus = 'idle';
@@ -83,8 +86,45 @@ class RealtimeClient {
     this.open();
   }
 
+  private clearHeartbeat() {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.pongTimer) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+
+  private startHeartbeat(ws: WebSocket) {
+    this.clearHeartbeat();
+    this.lastActivityAt = Date.now();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws !== ws || this.stopped) {
+        this.clearHeartbeat();
+        return;
+      }
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - this.lastActivityAt < 25_000) return;
+      try {
+        ws.send(JSON.stringify({ event: 'pusher:ping', data: {} }));
+      } catch {
+        try { ws.close(); } catch {}
+        return;
+      }
+      if (this.pongTimer) clearTimeout(this.pongTimer);
+      this.pongTimer = setTimeout(() => {
+        if (this.ws === ws && Date.now() - this.lastActivityAt >= 25_000) {
+          try { ws.close(); } catch {}
+        }
+      }, 8_000);
+    }, 10_000);
+  }
+
   stop() {
     this.stopped = true;
+    this.clearHeartbeat();
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     try { this.ws?.close(); } catch {}
@@ -93,12 +133,29 @@ class RealtimeClient {
     this.setStatus('idle');
   }
 
-  /** Foreground-return nudge: if the socket died while suspended, reconnect
-   *  now instead of waiting out the backoff timer; if it's alive this is a
-   *  no-op. */
+  /** Foreground-return nudge: if the socket died (or went silently half-open
+   *  across a network switch), reconnect immediately; if fresh, send a quick
+   *  ping probe if quiet >15s. */
   kick() {
     if (this.stopped || !this.channel) return;
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) return;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (Date.now() - this.lastActivityAt > 15_000) {
+        try {
+          this.ws.send(JSON.stringify({ event: 'pusher:ping', data: {} }));
+          if (this.pongTimer) clearTimeout(this.pongTimer);
+          const curWs = this.ws;
+          this.pongTimer = setTimeout(() => {
+            if (this.ws === curWs && Date.now() - this.lastActivityAt > 15_000) {
+              try { curWs.close(); } catch {}
+            }
+          }, 5_000);
+        } catch {
+          try { this.ws.close(); } catch {}
+        }
+      }
+      return;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -125,10 +182,20 @@ class RealtimeClient {
     }
     this.ws = ws;
 
-    ws.onopen = () => { if (this.ws === ws) this.attempts = 0; };
+    ws.onopen = () => {
+      if (this.ws === ws) {
+        this.attempts = 0;
+        this.startHeartbeat(ws);
+      }
+    };
 
     ws.onmessage = async (ev) => {
       if (this.ws !== ws) return; // superseded socket — ignore entirely
+      this.lastActivityAt = Date.now();
+      if (this.pongTimer) {
+        clearTimeout(this.pongTimer);
+        this.pongTimer = null;
+      }
       let m: any;
       try { m = JSON.parse(ev.data as string); } catch { return; }
 
@@ -137,7 +204,12 @@ class RealtimeClient {
           const data = typeof m.data === 'string' ? JSON.parse(m.data) : m.data;
           this.socketId = data?.socket_id;
           await this.subscribe();
-        } catch {}
+        } catch {
+          try { ws.close(); } catch {}
+        }
+        return;
+      }
+      if (m.event === 'pusher:pong') {
         return;
       }
       if (m.event === 'pusher:ping') {
@@ -167,6 +239,7 @@ class RealtimeClient {
       // its replacement) must not clear the new socket's slot or flap the
       // status — only the live socket's death counts.
       if (this.ws !== ws) return;
+      this.clearHeartbeat();
       this.ws = null;
       this.socketId = null;
       if (!this.stopped) this.setStatus('disconnected');
@@ -176,18 +249,27 @@ class RealtimeClient {
 
   private async subscribe() {
     if (!this.ws || !this.socketId || !this.channel) return;
+    const targetWs = this.ws;
     try {
       const res = await apiClient.post('/crm/broadcasting/auth', {
         socket_id: this.socketId,
         channel_name: this.channel,
       });
+      if (this.ws !== targetWs) return;
       const auth = res.data?.auth;
-      if (!auth) return;
-      this.ws.send(JSON.stringify({
+      if (!auth) {
+        try { targetWs.close(); } catch {}
+        return;
+      }
+      targetWs.send(JSON.stringify({
         event: 'pusher:subscribe',
         data: { channel: this.channel, auth },
       }));
-    } catch {}
+    } catch {
+      if (this.ws === targetWs) {
+        try { targetWs.close(); } catch {}
+      }
+    }
   }
 
   private scheduleReconnect() {

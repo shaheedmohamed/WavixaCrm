@@ -6,7 +6,6 @@ import {
   RefreshControl,
   ActivityIndicator,
   Text,
-  Platform,
   TouchableOpacity,
   Vibration,
   Alert,
@@ -152,7 +151,10 @@ const ConversationRow = React.memo<ConversationRowProps>(function ConversationRo
     onAvatarPress,
   }
 ) {
-    const { leftActions, rightActions } = buildSwipeActions(item);
+    const { leftActions, rightActions } = useMemo(
+      () => buildSwipeActions(item),
+      [buildSwipeActions, item]
+    );
     return (
       <SwipeableConversationRow
         leftActions={leftActions}
@@ -207,6 +209,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+  const activeConvIdRef = useRef(activeConversationId);
+  useEffect(() => {
+    activeConvIdRef.current = activeConversationId;
+  }, [activeConversationId]);
   // In-app incoming tone — tracks the newest incoming timestamp seen per
   // conversation so the realtime event AND the silent poll can only ding
   // once per message. Seeded on the first fetch (old rows never ding).
@@ -227,7 +233,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (ms <= seen) return;
       lastIncomingTsRef.current.set(convId, ms);
       if (!incomingPrimedRef.current) return;
-      if (convId === activeConversationId) return;
+      if (convId === activeConvIdRef.current) return;
       // The CRM channel is account-wide — a chat held by a colleague fires
       // message.new here too even though it can't appear in my list. Only
       // the pool (unassigned) and my own chats may ding.
@@ -235,7 +241,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (chatPrefs.isMuted(convId, contactJid)) return;
       playIncomingMessage();
     },
-    [activeConversationId, isAgent, user?.id]
+    [isAgent, user?.id]
   );
   const [chatLists, setChatLists] = useState<ChatList[]>(() => chatCache.getChatLists());
   const [initialLoading, setInitialLoading] = useState(() => !chatCache.getConversations('chats'));
@@ -468,7 +474,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
               .catch(() => {});
           }
           chatCache.setConversations(cacheKey, res.conversations);
-          chatCache.prefetchConversations(res.conversations.slice(0, 15).map((c) => c.id));
+          if (!suspended) {
+            chatCache.prefetchConversations(res.conversations.slice(0, 8).map((c) => c.id));
+          }
           for (const c of res.conversations) {
             noteIncoming(c.id, c.last_message_direction, c.last_message_at, c.assigned_agent_id, c.contact_jid);
           }
@@ -507,7 +515,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
       }
     },
-    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter, noteIncoming]
+    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter, noteIncoming, suspended]
   );
 
   useEffect(() => {
@@ -605,7 +613,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
                   last_message_direction: m.direction ?? c.last_message_direction,
                   last_message_at: m.timestamp ?? c.last_message_at,
                   unread_count:
-                    m.direction === 'incoming' && c.id !== activeConversationId
+                    m.direction === 'incoming' && c.id !== activeConvIdRef.current
                       ? (c.unread_count || 0) + 1
                       : c.unread_count,
                 };
@@ -616,7 +624,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
                 // The open room reports its own read state — don't flash an
                 // unread badge on the chat the agent is staring at.
                 unread_count:
-                  c.id === activeConversationId
+                  c.id === activeConvIdRef.current
                     ? 0
                     : (patchConv.unread_count ?? c.unread_count),
               };
@@ -663,15 +671,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       off();
       if (refetchTimer) clearTimeout(refetchTimer);
     };
-  }, [fetchConversations, activeConversationId, noteIncoming]);
-
-  useEffect(() => {
-    if (activeConversationId === null) {
-      Promise.resolve().then(() => {
-        fetchConversations('silent');
-      });
-    }
-  }, [activeConversationId, fetchConversations]);
+  }, [fetchConversations, noteIncoming]);
 
   const displayedConversations = useMemo(() => {
     void prefsTick;
@@ -1540,7 +1540,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
             data={displayedConversations}
             extraData={prefsTick}
             keyExtractor={(item) => String(item.id)}
-            removeClippedSubviews={Platform.OS === 'android'}
             maxToRenderPerBatch={14}
             windowSize={9}
             initialNumToRender={16}
@@ -1626,65 +1625,75 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         />
       )}
 
-      <ThreeDotMenu
-        visible={menuVisible}
-        onClose={() => setMenuVisible(false)}
-        onOpenNewChat={() => setNewChatVisible(true)}
-        onOpenQuickReplies={() => setQuickRepliesVisible(true)}
-        onOpenStarred={onOpenStarred}
-        onOpenScheduled={onOpenScheduled}
-        onOpenMediaLibrary={onOpenMediaLibrary}
-        onOpenSellerBot={onOpenSellerBot}
-        onOpenWaRegister={onOpenWaRegister}
-        onOpenManager={onOpenManager}
-        onOpenWaitingRoom={onOpenWaitingRoom}
-        onOpenStats={onOpenStats}
-        onOpenArchived={!isAgent ? () => setSelectedScope('archived') : undefined}
-        onOpenProfile={onOpenProfile}
-        onOpenSupport={() => setSupportVisible(true)}
-      />
+      {menuVisible ? (
+        <ThreeDotMenu
+          visible={menuVisible}
+          onClose={() => setMenuVisible(false)}
+          onOpenNewChat={() => setNewChatVisible(true)}
+          onOpenQuickReplies={() => setQuickRepliesVisible(true)}
+          onOpenStarred={onOpenStarred}
+          onOpenScheduled={onOpenScheduled}
+          onOpenMediaLibrary={onOpenMediaLibrary}
+          onOpenSellerBot={onOpenSellerBot}
+          onOpenWaRegister={onOpenWaRegister}
+          onOpenManager={onOpenManager}
+          onOpenWaitingRoom={onOpenWaitingRoom}
+          onOpenStats={onOpenStats}
+          onOpenArchived={!isAgent ? () => setSelectedScope('archived') : undefined}
+          onOpenProfile={onOpenProfile}
+          onOpenSupport={() => setSupportVisible(true)}
+        />
+      ) : null}
 
-      <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
+      {supportVisible ? (
+        <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
+      ) : null}
 
-      <NewChatModal
-        visible={newChatVisible}
-        onClose={() => setNewChatVisible(false)}
-        onChatStarted={(conv) => {
-          fetchConversations('pull');
-          if (conv) onOpenConversation(conv);
-        }}
-      />
+      {newChatVisible ? (
+        <NewChatModal
+          visible={newChatVisible}
+          onClose={() => setNewChatVisible(false)}
+          onChatStarted={(conv) => {
+            fetchConversations('pull');
+            if (conv) onOpenConversation(conv);
+          }}
+        />
+      ) : null}
 
-      <QuickReplyModal
-        visible={quickRepliesVisible}
-        onClose={() => setQuickRepliesVisible(false)}
-        onSelectReply={() => {}}
-      />
+      {quickRepliesVisible ? (
+        <QuickReplyModal
+          visible={quickRepliesVisible}
+          onClose={() => setQuickRepliesVisible(false)}
+          onSelectReply={() => {}}
+        />
+      ) : null}
 
-      <ChatContextMenuModal
-        conversation={contextConv}
-        isMuted={contextConv ? isConvMuted(contextConv) : false}
-        isFavorite={contextConv ? chatPrefs.isFavorite(contextConv.id) : false}
-        isMarkedUnread={contextConv ? chatPrefs.isMarkedUnread(contextConv.id) : false}
-        canArchive={!isAgent}
-        currentUserId={user?.id}
-        isAgent={isAgent}
-        onClose={() => setContextConv(null)}
-        onTogglePin={handleTogglePin}
-        onToggleArchive={handleToggleArchive}
-        onMute={handleMute}
-        onToggleFavorite={handleToggleFavorite}
-        onToggleUnread={handleToggleUnread}
-        onOpenAddToList={(conv) =>
-          setListModalState({ visible: true, convs: [conv], createOnly: false })
-        }
-        onEnterSelectMode={handleEnterSelectMode}
-        onClaim={handleClaimToMine}
-        onTransfer={(conv) => setTransferConvId(conv.id)}
-        onResolve={(conv) => setResolveConvId(conv.id)}
-        onSnooze={(conv) => setSnoozeConv(conv)}
-        onOpenNotes={(conv) => setNotesConv(conv)}
-      />
+      {contextConv ? (
+        <ChatContextMenuModal
+          conversation={contextConv}
+          isMuted={isConvMuted(contextConv)}
+          isFavorite={chatPrefs.isFavorite(contextConv.id)}
+          isMarkedUnread={chatPrefs.isMarkedUnread(contextConv.id)}
+          canArchive={!isAgent}
+          currentUserId={user?.id}
+          isAgent={isAgent}
+          onClose={() => setContextConv(null)}
+          onTogglePin={handleTogglePin}
+          onToggleArchive={handleToggleArchive}
+          onMute={handleMute}
+          onToggleFavorite={handleToggleFavorite}
+          onToggleUnread={handleToggleUnread}
+          onOpenAddToList={(conv) =>
+            setListModalState({ visible: true, convs: [conv], createOnly: false })
+          }
+          onEnterSelectMode={handleEnterSelectMode}
+          onClaim={handleClaimToMine}
+          onTransfer={(conv) => setTransferConvId(conv.id)}
+          onResolve={(conv) => setResolveConvId(conv.id)}
+          onSnooze={(conv) => setSnoozeConv(conv)}
+          onOpenNotes={(conv) => setNotesConv(conv)}
+        />
+      ) : null}
 
       {/* Sideloaded builds get no OEM whitelisting — ask once for the
           battery exemption so pushes survive aggressive killers. */}
@@ -1692,97 +1701,113 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
       {/* Rendered BEFORE the modals it can spawn — the snooze modal must
           stack on top of this sheet, not behind it. */}
-      <MyChatsSheet
-        visible={myChatsVisible}
-        onClose={() => setMyChatsVisible(false)}
-        onOpenConversation={(conv) => {
-          setMyChatsVisible(false);
-          handlePressItem(conv);
-        }}
-        // The sheet stays mounted under the SnoozeModal — on success the row
-        // drops out via snoozedConvId, on cancel it simply stays put.
-        onSnooze={(conv) => setSnoozeConv(conv)}
-        snoozedConvId={snoozedSheetConvId}
-        onChanged={() => {
-          fetchConversations('silent');
-          refreshUser().catch(() => {});
-        }}
-      />
+      {myChatsVisible ? (
+        <MyChatsSheet
+          visible={myChatsVisible}
+          onClose={() => setMyChatsVisible(false)}
+          onOpenConversation={(conv) => {
+            setMyChatsVisible(false);
+            handlePressItem(conv);
+          }}
+          // The sheet stays mounted under the SnoozeModal — on success the row
+          // drops out via snoozedConvId, on cancel it simply stays put.
+          onSnooze={(conv) => setSnoozeConv(conv)}
+          snoozedConvId={snoozedSheetConvId}
+          onChanged={() => {
+            fetchConversations('silent');
+            refreshUser().catch(() => {});
+          }}
+        />
+      ) : null}
 
-      <SnoozeModal
-        conversation={snoozeConv}
-        onClose={() => setSnoozeConv(null)}
-        onSnooze={handleSnooze}
-      />
+      {snoozeConv ? (
+        <SnoozeModal
+          conversation={snoozeConv}
+          onClose={() => setSnoozeConv(null)}
+          onSnooze={handleSnooze}
+        />
+      ) : null}
 
-      <ConversationNotesModal
-        conversation={notesConv}
-        currentUserId={user?.id}
-        isAgent={isAgent}
-        onClose={() => setNotesConv(null)}
-      />
+      {notesConv ? (
+        <ConversationNotesModal
+          conversation={notesConv}
+          currentUserId={user?.id}
+          isAgent={isAgent}
+          onClose={() => setNotesConv(null)}
+        />
+      ) : null}
 
-      <TransferModal
-        visible={transferConvId !== null}
-        conversationId={transferConvId ?? 0}
-        currentAgentId={user?.id}
-        onClose={() => setTransferConvId(null)}
-        onTransferred={() => {
-          setTransferConvId(null);
-          fetchConversations('silent');
-        }}
-      />
+      {transferConvId !== null ? (
+        <TransferModal
+          visible={transferConvId !== null}
+          conversationId={transferConvId}
+          currentAgentId={user?.id}
+          onClose={() => setTransferConvId(null)}
+          onTransferred={() => {
+            setTransferConvId(null);
+            fetchConversations('silent');
+          }}
+        />
+      ) : null}
 
-      <ResolveModal
-        visible={resolveConvId !== null}
-        conversationId={resolveConvId ?? 0}
-        onClose={() => setResolveConvId(null)}
-        onResolved={() => {
-          setResolveConvId(null);
-          fetchConversations('silent');
-        }}
-      />
+      {resolveConvId !== null ? (
+        <ResolveModal
+          visible={resolveConvId !== null}
+          conversationId={resolveConvId}
+          onClose={() => setResolveConvId(null)}
+          onResolved={() => {
+            setResolveConvId(null);
+            fetchConversations('silent');
+          }}
+        />
+      ) : null}
 
-      <AddToListModal
-        visible={listModalState.visible}
-        conversations={listModalState.convs}
-        chatLists={chatLists}
-        currentUserId={user?.id}
-        isAgent={isAgent}
-        isFavoriteCheck={(id) => chatPrefs.isFavorite(id)}
-        initialCreateOnly={listModalState.createOnly}
-        onClose={() => setListModalState({ visible: false, convs: [], createOnly: false })}
-        onToggleListMember={handleToggleListMember}
-        onCreateList={handleCreateList}
-        onSetListColor={handleSetListColor}
-        onDeleteList={handleDeleteList}
-        onToggleFavorite={handleToggleFavorite}
-        onClaimToMine={handleClaimToMine}
-        onToggleArchive={handleToggleArchive}
-      />
+      {listModalState.visible ? (
+        <AddToListModal
+          visible={listModalState.visible}
+          conversations={listModalState.convs}
+          chatLists={chatLists}
+          currentUserId={user?.id}
+          isAgent={isAgent}
+          isFavoriteCheck={(id) => chatPrefs.isFavorite(id)}
+          initialCreateOnly={listModalState.createOnly}
+          onClose={() => setListModalState({ visible: false, convs: [], createOnly: false })}
+          onToggleListMember={handleToggleListMember}
+          onCreateList={handleCreateList}
+          onSetListColor={handleSetListColor}
+          onDeleteList={handleDeleteList}
+          onToggleFavorite={handleToggleFavorite}
+          onClaimToMine={handleClaimToMine}
+          onToggleArchive={handleToggleArchive}
+        />
+      ) : null}
 
-      <AvatarPeekModal
-        conversation={peekConv}
-        title={peekTitle}
-        onClose={() => setPeekConv(null)}
-        onExpand={handleExpandAvatar}
-        onOpenChat={() => {
-          const c = peekConv;
-          setPeekConv(null);
-          if (c) onOpenConversation(c);
-        }}
-        onOpenInfo={() => {
-          setInfoConv(peekConv);
-          setPeekConv(null);
-        }}
-      />
+      {peekConv ? (
+        <AvatarPeekModal
+          conversation={peekConv}
+          title={peekTitle}
+          onClose={() => setPeekConv(null)}
+          onExpand={handleExpandAvatar}
+          onOpenChat={() => {
+            const c = peekConv;
+            setPeekConv(null);
+            if (c) onOpenConversation(c);
+          }}
+          onOpenInfo={() => {
+            setInfoConv(peekConv);
+            setPeekConv(null);
+          }}
+        />
+      ) : null}
 
-      <MediaViewerModal
-        visible={!!avatarViewer}
-        items={avatarViewer?.items || []}
-        initialIndex={avatarViewer?.index || 0}
-        onClose={() => setAvatarViewer(null)}
-      />
+      {avatarViewer ? (
+        <MediaViewerModal
+          visible={!!avatarViewer}
+          items={avatarViewer.items}
+          initialIndex={avatarViewer.index}
+          onClose={() => setAvatarViewer(null)}
+        />
+      ) : null}
 
       {infoConv ? (
         <ContactInfoModal
@@ -1800,13 +1825,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         />
       ) : null}
 
-      <DeviceFilterSheet
-        visible={devicePickerVisible}
-        devices={devices}
-        selected={deviceFilter}
-        onSelect={setDeviceFilter}
-        onClose={() => setDevicePickerVisible(false)}
-      />
+      {devicePickerVisible ? (
+        <DeviceFilterSheet
+          visible={devicePickerVisible}
+          devices={devices}
+          selected={deviceFilter}
+          onSelect={setDeviceFilter}
+          onClose={() => setDevicePickerVisible(false)}
+        />
+      ) : null}
     </View>
   );
 };

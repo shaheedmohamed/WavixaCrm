@@ -51,8 +51,8 @@ const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri }) => 
   }
 
   const { width, height } = Dimensions.get('window');
-  const cols = Math.max(5, Math.ceil(width / 68));
-  const rows = Math.max(9, Math.ceil(height / 72));
+  const cols = Math.max(4, Math.ceil(width / 108));
+  const rows = Math.max(6, Math.ceil(height / 112));
   const cellW = width / cols;
   const cellH = height / rows;
 

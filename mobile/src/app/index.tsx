@@ -1,3 +1,5 @@
+/* eslint-disable react-hooks/immutability --
+   Reanimated slideProgress shared value is driven inside UI worklets/callbacks. */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -5,10 +7,15 @@ import {
   ActivityIndicator,
   AppState,
   BackHandler,
-  Animated,
-  Dimensions,
-  Easing,
+  useWindowDimensions,
 } from 'react-native';
+import ReAnimated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useAuth } from '../context/AuthContext';
 import { realtime } from '../services/realtime';
 import { appEvents } from '../services/appEvents';
@@ -60,51 +67,68 @@ export default function IndexPage() {
   const [focusMessageId, setFocusMessageId] = useState<number | string | null>(null);
   const [managerInitialRoute, setManagerInitialRoute] = useState<ManagerRoute | null>(null);
 
-  const [slideAnim] = useState(() => new Animated.Value(0));
-  const screenWidth = Dimensions.get('window').width;
+  const slideProgress = useSharedValue(0);
+  const { width: screenWidth } = useWindowDimensions();
+  const overlaySeqRef = useRef(0);
 
   const openOverlay = useCallback(
     (next: OverlayView, conv: Conversation | null = null) => {
+      overlaySeqRef.current += 1;
       if (conv) setSelectedConversation(conv);
       setOverlayView(next);
       setOverlayMounted(true);
-      slideAnim.setValue(1);
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 210,
+      slideProgress.value = 1;
+      slideProgress.value = withTiming(0, {
+        duration: 185,
         easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start();
+      });
     },
-    [slideAnim]
+    [slideProgress]
   );
 
+  const finishClose = useCallback((seq: number) => {
+    if (overlaySeqRef.current !== seq) return;
+    setOverlayView('none');
+    setOverlayMounted(false);
+    setSelectedConversation(null);
+    setFocusMessageId(null);
+  }, []);
+
   const closeOverlay = useCallback(() => {
-    Animated.timing(slideAnim, {
-      toValue: 1,
-      duration: 190,
-      easing: Easing.in(Easing.cubic),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished) {
-        setOverlayView('none');
-        setOverlayMounted(false);
-        setSelectedConversation(null);
-        setFocusMessageId(null);
+    const seq = ++overlaySeqRef.current;
+    slideProgress.value = withTiming(
+      1,
+      {
+        duration: 165,
+        easing: Easing.in(Easing.cubic),
+      },
+      (finished) => {
+        'worklet';
+        if (finished) {
+          runOnJS(finishClose)(seq);
+        }
       }
-    });
-  }, [slideAnim]);
+    );
+  }, [slideProgress, finishClose]);
+
+  const overlayViewRef = useRef<OverlayView>(overlayView);
+  useEffect(() => {
+    overlayViewRef.current = overlayView;
+  }, [overlayView]);
 
   useEffect(() => {
+    // Registered ONCE on mount so IndexPage always stays at the bottom of the
+    // BackHandler LIFO stack — child overlays (ChatRoom, Profile, ManagerHub)
+    // always get first crack at hardware Back regardless of mount timing.
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (overlayView !== 'none') {
+      if (overlayViewRef.current !== 'none') {
         closeOverlay();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [overlayView, closeOverlay]);
+  }, [closeOverlay]);
 
   useEffect(() => {
     if (token && user) {
@@ -213,6 +237,10 @@ export default function IndexPage() {
     openOverlay('manager');
   }, [openOverlay]);
 
+  const overlayStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -slideProgress.value * screenWidth }],
+  }), [screenWidth]);
+
   if (isLoading) {
     return (
       <View style={styles.splashContainer}>
@@ -246,13 +274,6 @@ export default function IndexPage() {
     );
   }
 
-  // Slide the full screen width — a 30% parallax used to leave the overlay
-  // half-onscreen at unmount, which read as a broken split view mid-pop.
-  const translateX = slideAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -screenWidth],
-  });
-
   return (
     <View style={styles.root}>
       <View
@@ -280,12 +301,7 @@ export default function IndexPage() {
       </View>
 
       {overlayView !== 'none' && (
-        <Animated.View
-          style={[
-            styles.overlayLayer,
-            { transform: [{ translateX }] },
-          ]}
-        >
+        <ReAnimated.View style={[styles.overlayLayer, overlayStyle]}>
           {overlayMounted &&
             (overlayView === 'chat-room' && selectedConversation ? (
               <ChatRoomScreen
@@ -340,7 +356,7 @@ export default function IndexPage() {
             ) : overlayView === 'wa-register' ? (
               <WaRegisterScreen onBack={closeOverlay} />
             ) : null)}
-        </Animated.View>
+        </ReAnimated.View>
       )}
     </View>
   );

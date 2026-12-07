@@ -147,6 +147,14 @@ export const UpdateGate: React.FC = () => {
     }
   }, [latest, phase, startDownload]);
 
+  const phaseRef = useRef<GatePhase>(phase);
+  const installRef = useRef(install);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+    installRef.current = install;
+  }, [phase, install]);
+
   useEffect(() => {
     const kickoff = setTimeout(check, 0);
     const timer = setInterval(check, RECHECK_MS);
@@ -156,9 +164,9 @@ export const UpdateGate: React.FC = () => {
       // Back from the unknown-sources screen → resume the installer once.
       // Only when WE sent them there — a blind install_blocked → launch on
       // every foreground traps the app in an intent loop.
-      if (phase === 'install_blocked' && fileRef.current && wentToSettingsRef.current) {
+      if (phaseRef.current === 'install_blocked' && fileRef.current && wentToSettingsRef.current) {
         wentToSettingsRef.current = false;
-        install();
+        installRef.current();
       }
     });
     const offRealtime = realtime.on((ev) => {
@@ -174,7 +182,7 @@ export const UpdateGate: React.FC = () => {
       offRealtime();
       offStatus();
     };
-  }, [check, phase, install]);
+  }, [check]);
 
   const bannerVisible =
     !!latest &&

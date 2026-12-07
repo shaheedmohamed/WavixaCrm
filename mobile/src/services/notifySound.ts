@@ -1,4 +1,5 @@
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import { invalidatePlaybackAudioMode } from '../components/AudioMessageBubble';
 
 // WhatsApp message tone — incoming message while INSIDE the open chat.
 const CHAT_TONE = require('../../assets/chat_incoming.wav');
@@ -15,9 +16,11 @@ let audioModeSet = false;
 const ensureMode = async () => {
   if (audioModeSet) return;
   audioModeSet = true;
+  invalidatePlaybackAudioMode();
   try {
     await setAudioModeAsync({
       playsInSilentMode: true,
+      interruptionMode: 'mixWithOthers',
       shouldPlayInBackground: false,
     });
   } catch {}
@@ -35,7 +38,9 @@ const play = async (kind: 'chat' | 'notify') => {
     const player = createAudioPlayer(kind === 'chat' ? CHAT_TONE : NOTIFY_TONE);
     players[kind] = player;
     player.play();
-    old?.remove();
+    try {
+      old?.remove();
+    } catch {}
   } catch {}
 };
 

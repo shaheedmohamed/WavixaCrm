@@ -290,7 +290,6 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
           }
           initialNumToRender={18}
           windowSize={9}
-          removeClippedSubviews
         />
       )}
 

@@ -316,7 +316,6 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
           }
           initialNumToRender={18}
           windowSize={9}
-          removeClippedSubviews
         />
       )}
     </View>

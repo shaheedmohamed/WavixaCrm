@@ -2,9 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { KeyboardSafeView } from '../../components/KeyboardSafeView';
 import { Ionicons } from '@expo/vector-icons';
 import {
   AgentPayload,
@@ -186,7 +185,7 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
       )}
 
       <Modal visible={!!editing} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
-        <KeyboardAvoidingView style={styles.modalWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardSafeView style={styles.modalWrap}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{editing === 'new' ? 'عضو جديد' : 'تعديل العضو'}</Text>
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 460 }}>
@@ -257,7 +256,7 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardSafeView>
       </Modal>
     </View>
   );

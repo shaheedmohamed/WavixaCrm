@@ -529,7 +529,6 @@ const MediaGridPane: React.FC<{
       onEndReachedThreshold={0.4}
       initialNumToRender={14}
       windowSize={9}
-      removeClippedSubviews
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -706,7 +705,6 @@ const DocsPane: React.FC<{
       onEndReachedThreshold={0.4}
       initialNumToRender={20}
       windowSize={9}
-      removeClippedSubviews
       contentContainerStyle={{ paddingBottom: 24 }}
       refreshControl={
         <RefreshControl
@@ -858,7 +856,6 @@ const LinksPane: React.FC<{
       onEndReachedThreshold={0.4}
       initialNumToRender={20}
       windowSize={9}
-      removeClippedSubviews
       contentContainerStyle={{ paddingBottom: 24 }}
       refreshControl={
         <RefreshControl

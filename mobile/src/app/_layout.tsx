@@ -2,6 +2,7 @@
 // module to initialize before anything else mounts on Android.
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import React, { useEffect } from 'react';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -19,27 +20,110 @@ import {
   cancelCallNotificationOnIdle,
 } from '../services/callPush';
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; errorMsg: string }
+> {
+  state = { hasError: false, errorMsg: '' };
+
+  static getDerivedStateFromError(error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error || '');
+    return { hasError: true, errorMsg: msg.slice(0, 180) };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('[AppErrorBoundary]', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: '#FFFFFF',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 17,
+              fontWeight: '700',
+              color: '#111B21',
+              marginBottom: 8,
+              textAlign: 'center',
+            }}
+          >
+            حدث خطأ غير متوقع في الواجهة
+          </Text>
+          <Text
+            style={{
+              fontSize: 13.5,
+              color: '#667781',
+              marginBottom: 18,
+              textAlign: 'center',
+            }}
+          >
+            اضغط لإعادة تحميل الشاشة بدون فقدان الجلسة
+          </Text>
+          <TouchableOpacity
+            onPress={() => this.setState({ hasError: false, errorMsg: '' })}
+            style={{
+              backgroundColor: '#00A884',
+              paddingHorizontal: 22,
+              paddingVertical: 11,
+              borderRadius: 22,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>
+              إعادة المحاولة
+            </Text>
+          </TouchableOpacity>
+          {this.state.errorMsg ? (
+            <Text
+              style={{
+                fontSize: 10.5,
+                color: '#94A3B8',
+                marginTop: 14,
+                textAlign: 'center',
+              }}
+              numberOfLines={3}
+            >
+              {this.state.errorMsg}
+            </Text>
+          ) : null}
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <MaybeKeyboardProvider>
-          <AuthProvider>
-          <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: 'slide_from_right',
-            }}
-          >
-            <Stack.Screen name="index" />
-          </Stack>
-          <RealtimeGate />
-          <CallScreen />
-          <UpdateGate />
-          <ConnectionBanner />
-          </AuthProvider>
-        </MaybeKeyboardProvider>
+        <AppErrorBoundary>
+          <MaybeKeyboardProvider>
+            <AuthProvider>
+              <StatusBar style="light" />
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: 'slide_from_right',
+                }}
+              >
+                <Stack.Screen name="index" />
+              </Stack>
+              <RealtimeGate />
+              <CallScreen />
+              <UpdateGate />
+              <ConnectionBanner />
+            </AuthProvider>
+          </MaybeKeyboardProvider>
+        </AppErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -90,7 +174,7 @@ const MaybeKeyboardProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) =>
   HAS_KEYBOARD_SYNC ? (
-    <KeyboardProvider statusBarTranslucent navigationBarTranslucent enabled={false}>
+    <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
       {children}
     </KeyboardProvider>
   ) : (

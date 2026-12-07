@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { authService } from '../services/authService';
 import { unregisterPushToken } from '../services/notifications';
 import { setCallPushUserId } from '../services/callPush';
@@ -50,7 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initAuth();
   }, []);
 
-  const login = async (email: string, pass: string) => {
+  const login = useCallback(async (email: string, pass: string) => {
     try {
       const res = await authService.login(email, pass);
       if (res.success && res.token && res.user) {
@@ -70,9 +70,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const msg = err.response?.data?.message || 'تعذر الاتصال بالخادم، يرجى المحاولة لاحقاً';
       return { success: false, message: msg };
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       // Detach the device token BEFORE the API token is dropped — after
       // this the backend has no route left to push to this install.
@@ -82,9 +82,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setToken(null);
     }
-  };
+  }, []);
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     try {
       const res = await authService.getMe();
       if (res.success && res.user) {
@@ -93,7 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.error('Failed to refresh user:', err);
     }
-  };
+  }, []);
 
   const isAgent = user?.crm_role === 'agent';
   const isOwner = user?.crm_role === 'owner';
@@ -105,20 +105,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCallPushUserId(user?.id ?? null);
   }, [user]);
 
+  const value = useMemo(
+    () => ({
+      user,
+      token,
+      isLoading,
+      login,
+      logout,
+      refreshUser,
+      isAgent,
+      isOwner,
+      isAdmin,
+    }),
+    [user, token, isLoading, login, logout, refreshUser, isAgent, isOwner, isAdmin]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isLoading,
-        login,
-        logout,
-        refreshUser,
-        isAgent,
-        isOwner,
-        isAdmin,
-      }}
-    >
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

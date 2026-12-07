@@ -1,4 +1,6 @@
-import React from 'react';
+/* eslint-disable react-hooks/immutability --
+   Reanimated shared values (translateX, triggered) are mutated inside gesture worklets. */
+import React, { useMemo } from 'react';
 import { StyleSheet, Vibration, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -40,55 +42,59 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
   const translateX = useSharedValue(0);
   const triggered = useSharedValue(false);
 
-  const pan = Gesture.Pan()
-    .enabled(!disabled)
-    // Activate only for clearly-horizontal drags so the vertical
-    // FlatList keeps full priority — the WhatsApp conflict rule.
-    .activeOffsetX([-16, 16])
-    .failOffsetY([-18, 18])
-    .onUpdate((e) => {
-      'worklet';
-      const raw = e.translationX;
-      const sign = raw >= 0 ? 1 : -1;
-      const abs = Math.abs(raw);
-      const damped =
-        abs <= SWIPE_THRESHOLD
-          ? abs * 0.9
-          : SWIPE_THRESHOLD * 0.9 + (abs - SWIPE_THRESHOLD) * 0.3;
-      translateX.value = sign * Math.min(MAX_TRANSLATE, damped);
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!disabled)
+        // Activate only for clearly-horizontal drags so the vertical
+        // FlatList keeps full priority — the WhatsApp conflict rule.
+        .activeOffsetX([-16, 16])
+        .failOffsetY([-18, 18])
+        .onUpdate((e) => {
+          'worklet';
+          const raw = e.translationX;
+          const sign = raw >= 0 ? 1 : -1;
+          const abs = Math.abs(raw);
+          const damped =
+            abs <= SWIPE_THRESHOLD
+              ? abs * 0.9
+              : SWIPE_THRESHOLD * 0.9 + (abs - SWIPE_THRESHOLD) * 0.3;
+          translateX.value = sign * Math.min(MAX_TRANSLATE, damped);
 
-      if (abs >= SWIPE_THRESHOLD && !triggered.value) {
-        triggered.value = true;
-        runOnJS(vibrateTick)();
-        // Commit the reply the moment the threshold is crossed — the
-        // preview is already up before the finger lifts.
-        runOnJS(onSwipeReply)(message);
-      } else if (abs < SWIPE_THRESHOLD * 0.68 && triggered.value) {
-        triggered.value = false;
-      }
-    })
-    .onEnd(() => {
-      'worklet';
-      triggered.value = false;
-      translateX.value = withSpring(0, {
-        damping: 20,
-        stiffness: 320,
-        mass: 0.7,
-        overshootClamping: true,
-      });
-    })
-    .onFinalize(() => {
-      'worklet';
-      if (translateX.value !== 0) {
-        translateX.value = withSpring(0, {
-          damping: 20,
-          stiffness: 320,
-          mass: 0.7,
-          overshootClamping: true,
-        });
-      }
-      triggered.value = false;
-    });
+          if (abs >= SWIPE_THRESHOLD && !triggered.value) {
+            triggered.value = true;
+            runOnJS(vibrateTick)();
+            // Commit the reply the moment the threshold is crossed — the
+            // preview is already up before the finger lifts.
+            runOnJS(onSwipeReply)(message);
+          } else if (abs < SWIPE_THRESHOLD * 0.68 && triggered.value) {
+            triggered.value = false;
+          }
+        })
+        .onEnd(() => {
+          'worklet';
+          triggered.value = false;
+          translateX.value = withSpring(0, {
+            damping: 20,
+            stiffness: 320,
+            mass: 0.7,
+            overshootClamping: true,
+          });
+        })
+        .onFinalize(() => {
+          'worklet';
+          if (translateX.value !== 0) {
+            translateX.value = withSpring(0, {
+              damping: 20,
+              stiffness: 320,
+              mass: 0.7,
+              overshootClamping: true,
+            });
+          }
+          triggered.value = false;
+        }),
+    [disabled, message, onSwipeReply, translateX, triggered]
+  );
 
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],

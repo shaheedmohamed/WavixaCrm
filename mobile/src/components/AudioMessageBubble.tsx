@@ -13,16 +13,22 @@ let activePlayer: { key: string; pause: () => void } | null = null;
 // On Android, expo-audio's play() first requests transient audio focus; if
 // the system denies or delays it the call silently does nothing and the
 // button looks dead. mixWithOthers skips that focus request entirely so a
-// tap always reaches the real player. Cached so it only costs once.
-let audioModePromise: Promise<void> | null = null;
+// tap always reaches the real player. Re-applied if recording toggled mode.
+let audioModeMixReady = false;
+export const invalidatePlaybackAudioMode = () => {
+  audioModeMixReady = false;
+};
 const ensureAudioMode = (): Promise<void> => {
-  if (!audioModePromise) {
-    audioModePromise = setAudioModeAsync({
-      playsInSilentMode: true,
-      interruptionMode: 'mixWithOthers',
-    }).catch(() => {});
-  }
-  return audioModePromise;
+  if (audioModeMixReady) return Promise.resolve();
+  return setAudioModeAsync({
+    allowsRecording: false,
+    playsInSilentMode: true,
+    interruptionMode: 'mixWithOthers',
+  })
+    .then(() => {
+      audioModeMixReady = true;
+    })
+    .catch(() => {});
 };
 
 const SPEEDS = [1, 1.5, 2];
@@ -57,6 +63,8 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   // User intent to hear audio — survives the load/buffer gap where the
   // player reports playing=false even though play() was issued.
   const wantPlayRef = useRef(false);
+  const mountedRef = useRef(true);
+  const playerUriRef = useRef<string | null>(null);
   const rateRef = useRef(1);
   const [rate, setRate] = useState(1);
   const [status, setStatus] = useState<Pick<AudioStatus, 'playing' | 'currentTime' | 'duration' | 'isLoaded' | 'didJustFinish'>>({
@@ -90,26 +98,39 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   }, [key]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      wantPlayRef.current = false;
       subRef.current?.remove();
       subRef.current = null;
       try {
         playerRef.current?.release();
       } catch {}
       playerRef.current = null;
+      playerUriRef.current = null;
       if (activePlayer?.key === key) activePlayer = null;
     };
   }, [key]);
 
   const ensurePlayer = (): AudioPlayer => {
+    const targetUri = cachedUri || uri;
+    if (playerRef.current && playerUriRef.current !== targetUri && !wantPlayRef.current && !status.playing) {
+      try {
+        playerRef.current.replace({ uri: targetUri });
+        playerUriRef.current = targetUri;
+      } catch {}
+    }
     if (!playerRef.current) {
-      const p = createAudioPlayer({ uri: cachedUri || uri }, { updateInterval: 120 });
+      const p = createAudioPlayer({ uri: targetUri }, { updateInterval: 150 });
+      playerUriRef.current = targetUri;
       try {
         p.shouldCorrectPitch = true;
-        p.setPlaybackRate(rateRef.current, 'high');
+        if (rateRef.current !== 1) p.setPlaybackRate(rateRef.current, 'high');
       } catch {}
       playerRef.current = p;
       subRef.current = p.addListener('playbackStatusUpdate', (s: AudioStatus) => {
+        if (!mountedRef.current) return;
         if (s.error) {
           wantPlayRef.current = false;
           console.warn('[voice] playback error:', s.error);
@@ -121,12 +142,24 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
           // no-op — re-fire it the moment the player reports ready.
           try { p.play(); } catch {}
         }
-        setStatus({
-          playing: s.playing || wantPlayRef.current,
-          currentTime: s.currentTime,
-          duration: s.duration,
-          isLoaded: s.isLoaded,
-          didJustFinish: s.didJustFinish,
+        const nextPlaying = s.playing || wantPlayRef.current;
+        setStatus((prev) => {
+          if (
+            prev.playing === nextPlaying &&
+            prev.isLoaded === s.isLoaded &&
+            prev.didJustFinish === s.didJustFinish &&
+            Math.round(prev.currentTime * 10) === Math.round(s.currentTime * 10) &&
+            Math.round(prev.duration * 10) === Math.round(s.duration * 10)
+          ) {
+            return prev;
+          }
+          return {
+            playing: nextPlaying,
+            currentTime: s.currentTime,
+            duration: s.duration,
+            isLoaded: s.isLoaded,
+            didJustFinish: s.didJustFinish,
+          };
         });
       });
     }
@@ -138,6 +171,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
     if (status.playing || wantPlayRef.current) {
       wantPlayRef.current = false;
       try { p.pause(); } catch {}
+      setStatus((prev) => ({ ...prev, playing: false }));
       return;
     }
     if (activePlayer && activePlayer.key !== key) {
@@ -151,10 +185,12 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
     // Flip to pause instantly — buffering a remote file can take a
     // moment and an unchanged icon feels like the tap didn't register.
     setStatus((prev) => ({ ...prev, playing: true }));
-    // Skip the Android audio-focus request before issuing play, so a
-    // denied/delayed focus grant can't silently swallow it.
+    if (audioModeMixReady) {
+      try { p.play(); } catch {}
+      return;
+    }
     ensureAudioMode().then(() => {
-      if (wantPlayRef.current) {
+      if (mountedRef.current && wantPlayRef.current && playerRef.current === p) {
         try { p.play(); } catch {}
       }
     });
@@ -275,7 +311,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
 };
 
 const BAR_W = 3;
-const BAR_GAP = 2.5;
+const BAR_GAP = 3;
 
 const WaveBars: React.FC<{
   bars: number[];
@@ -286,10 +322,16 @@ const WaveBars: React.FC<{
   onSeek: (evt: any, width: number) => void;
 }> = ({ bars, playedRatio, showThumb, played, dim, onSeek }) => {
   const [width, setWidth] = useState(0);
-  // Fit as many bars as the real width allows — dense, even spacing,
-  // never stretched apart.
-  const count = Math.max(14, Math.min(bars.length, Math.floor((width + BAR_GAP) / (BAR_W + BAR_GAP))));
-  const shown = bars.slice(0, count);
+  // Fit as many bars as the real width allows (capped to keep row views lean).
+  const count = Math.max(14, Math.min(38, Math.floor((width + BAR_GAP) / (BAR_W + BAR_GAP))));
+  const shown = useMemo(() => {
+    if (bars.length <= count) return bars;
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      out.push(bars[Math.floor((i * bars.length) / count)]);
+    }
+    return out;
+  }, [bars, count]);
   const thumbX = Math.max(0, Math.min(1, playedRatio)) * width;
   return (
     <Pressable

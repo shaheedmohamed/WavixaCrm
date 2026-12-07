@@ -10,10 +10,9 @@ import {
   ActivityIndicator,
   Switch,
   Modal,
-  KeyboardAvoidingView,
-  Platform,
   Alert,
 } from 'react-native';
+import { KeyboardSafeView } from '../components/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { sellerBotService } from '../services/sellerBotService';
@@ -192,10 +191,7 @@ const CoachTab: React.FC = () => {
   }, [input, sending]);
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardSafeView style={{ flex: 1 }}>
       <View style={styles.coachHint}>
         <MaterialCommunityIcons name="school-outline" size={15} color={Colors.primaryDark} />
         <Text style={styles.coachHintText}>
@@ -265,7 +261,7 @@ const CoachTab: React.FC = () => {
           textAlign="right"
         />
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardSafeView>
   );
 };
 

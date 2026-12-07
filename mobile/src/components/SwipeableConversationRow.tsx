@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/immutability --
    Reanimated shared values (translateX, swipeLock) are mutated inside gesture
    worklets by design; the React-Compiler immutability rule can't model that. */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -102,7 +102,18 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
   const translateX = useSharedValue(0);
   const startX = useSharedValue(0);
   const tickDone = useSharedValue(false);
+  const leftWSV = useSharedValue(leftW);
+  const rightWSV = useSharedValue(rightW);
+  const enabledSV = useSharedValue(!disabled);
+  const commitDistSV = useSharedValue(commitDist);
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    leftWSV.value = leftW;
+    rightWSV.value = rightW;
+    enabledSV.value = !disabled;
+    commitDistSV.value = commitDist;
+  }, [leftW, rightW, disabled, commitDist, leftWSV, rightWSV, enabledSV, commitDistSV]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -111,61 +122,68 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
   }, []);
 
   const pan = Gesture.Pan()
-    .enabled(!disabled)
-    // Single finger only — a two-finger horizontal drag is reserved for the
-    // container's filter-tab switch and must never claim a row.
-    .maxPointers(1)
-    // Only clearly-horizontal drags — the vertical FlatList keeps priority.
-    .activeOffsetX([-15, 15])
-    .failOffsetY([-16, 16])
-    .onStart(() => {
-      'worklet';
-      startX.value = translateX.value;
-      tickDone.value = false;
-      if (swipeLock) swipeLock.value = 1;
-    })
-    .onUpdate((e) => {
-      'worklet';
-      let raw = startX.value + e.translationX;
-      // Rubber-band past the reveal width so the row never flies off.
-      if (raw > leftW) raw = leftW + (raw - leftW) * 0.22;
-      if (raw < -rightW) raw = -rightW + (raw + rightW) * 0.22;
-      if (leftW === 0 && raw > 0) raw *= 0.3;
-      if (rightW === 0 && raw < 0) raw *= 0.3;
-      translateX.value = raw;
+        // Single finger only — a two-finger horizontal drag is reserved for the
+        // container's filter-tab switch and must never claim a row.
+        .maxPointers(1)
+        // Only clearly-horizontal drags — the vertical FlatList keeps priority.
+        .activeOffsetX([-15, 15])
+        .failOffsetY([-16, 16])
+        .onStart(() => {
+          'worklet';
+          if (!enabledSV.value) return;
+          startX.value = translateX.value;
+          tickDone.value = false;
+          if (swipeLock) swipeLock.value = 1;
+        })
+        .onUpdate((e) => {
+          'worklet';
+          if (!enabledSV.value) return;
+          const lw = leftWSV.value;
+          const rw = rightWSV.value;
+          let raw = startX.value + e.translationX;
+          // Rubber-band past the reveal width so the row never flies off.
+          if (raw > lw) raw = lw + (raw - lw) * 0.22;
+          if (raw < -rw) raw = -rw + (raw + rw) * 0.22;
+          if (lw === 0 && raw > 0) raw *= 0.3;
+          if (rw === 0 && raw < 0) raw *= 0.3;
+          translateX.value = raw;
 
-      if (!tickDone.value && Math.abs(raw) > commitDist) {
-        tickDone.value = true;
-        runOnJS(tick)();
-      }
-    })
-    .onEnd((e) => {
-      'worklet';
-      const tx = translateX.value;
-      const vx = e.velocityX;
-      let target = 0;
-      let action: ConvSwipeAction | null = null;
+          if (!tickDone.value && Math.abs(raw) > commitDistSV.value) {
+            tickDone.value = true;
+            runOnJS(tick)();
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (!enabledSV.value) return;
+          const lw = leftWSV.value;
+          const rw = rightWSV.value;
+          const cd = commitDistSV.value;
+          const tx = translateX.value;
+          const vx = e.velocityX;
+          let target = 0;
+          let action: ConvSwipeAction | null = null;
 
-      if (tx > 0 && leftW > 0) {
-        if (tx > commitDist || vx > 1100) action = leftActions[0];
-        else if (tx > OPEN_MIN || vx > 380) target = leftW;
-      } else if (tx < 0 && rightW > 0) {
-        if (-tx > commitDist || vx < -1100) action = rightActions[0];
-        else if (-tx > OPEN_MIN || vx < -380) target = -rightW;
-      }
+          if (tx > 0 && lw > 0) {
+            if (tx > cd || vx > 1100) action = leftActions[0];
+            else if (tx > OPEN_MIN || vx > 380) target = lw;
+          } else if (tx < 0 && rw > 0) {
+            if (-tx > cd || vx < -1100) action = rightActions[0];
+            else if (-tx > OPEN_MIN || vx < -380) target = -rw;
+          }
 
-      if (action) {
-        runOnJS(tick)();
-        runOnJS(fireAction)(action);
-      }
-      runOnJS(setOpen)(target !== 0);
-      translateX.value = withSpring(target, SPRING);
-    })
-    .onFinalize(() => {
-      'worklet';
-      if (swipeLock) swipeLock.value = 0;
-      tickDone.value = false;
-    });
+          if (action) {
+            runOnJS(tick)();
+            runOnJS(fireAction)(action);
+          }
+          runOnJS(setOpen)(target !== 0);
+          translateX.value = withSpring(target, SPRING);
+        })
+        .onFinalize(() => {
+          'worklet';
+          if (swipeLock) swipeLock.value = 0;
+          tickDone.value = false;
+        });
 
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],

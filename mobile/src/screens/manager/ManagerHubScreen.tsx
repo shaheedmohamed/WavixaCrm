@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BackHandler,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -132,6 +133,15 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
   const [supportVisible, setSupportVisible] = useState(false);
   const [badges, setBadges] = useState<{ waiting?: number; devices?: number; alerts?: number }>({});
   const backToHub = useCallback(() => setRoute('hub'), []);
+
+  useEffect(() => {
+    if (route === 'hub') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setRoute('hub');
+      return true;
+    });
+    return () => sub.remove();
+  }, [route]);
 
   // Live tile badges — waiting chats, down devices, unread alerts. Fires in
   // parallel on hub mount; failures just leave the tile unbadged.

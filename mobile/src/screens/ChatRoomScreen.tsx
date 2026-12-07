@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,10 +11,10 @@ import {
   Animated,
   BackHandler,
   Image,
+  Keyboard,
   TextInput,
   Modal,
   Pressable,
-  LayoutAnimation,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,7 +33,9 @@ import { MessageBubble } from '../components/MessageBubble';
 import { SwipeableMessageRow } from '../components/SwipeableMessageRow';
 import { ChatAvatar } from '../components/ChatAvatar';
 import { ChatWallpaper } from '../components/ChatWallpaper';
-import { KeyboardSafeView } from '../components/KeyboardSafeView';
+import { EmojiPanel } from '../components/EmojiPanel';
+import { ChatKeyboardSyncContainer } from '../components/ChatKeyboardSyncContainer';
+import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
 import { ChatInputBar, ChatInputBarHandle } from '../components/ChatInputBar';
 import { AttachmentSheet, AttachmentKind } from '../components/AttachmentSheet';
 import { MediaComposerModal, PendingMedia } from '../components/MediaComposerModal';
@@ -56,7 +58,7 @@ import { chatService } from '../services/chatService';
 import { chatCache } from '../services/chatCache';
 import { chatPrefs } from '../services/chatPrefs';
 import { mediaSrc, isPlaceholderText } from '../services/media';
-import { getCachedMediaUri, mediaCacheVersion, prefetchMediaFiles, subscribeMediaCache } from '../services/mediaCache';
+import { getCachedMediaUri, prefetchMediaFiles } from '../services/mediaCache';
 import { Config } from '../constants/config';
 import { playChatIncoming } from '../services/notifySound';
 import { realtime } from '../services/realtime';
@@ -177,10 +179,23 @@ const replySenderColor = (m: Message): string => {
   return REPLY_COLORS[hash % REPLY_COLORS.length];
 };
 
-/** Deep-enough equality for a server row refresh — false positives just cost
- *  one extra repaint; the memo'd bubble protects the hot poll path. */
+/** Fast field comparison for a server row refresh — avoids allocating full
+ *  JSON strings across 60-150 bubbles on every poll cycle. */
 const msgSame = (a: Message, b: Message): boolean =>
-  a === b || JSON.stringify(a) === JSON.stringify(b);
+  a === b ||
+  (a.id === b.id &&
+    a.message_id === b.message_id &&
+    a.status === b.status &&
+    a.message === b.message &&
+    a.media_url === b.media_url &&
+    a.edited_at === b.edited_at &&
+    a.revoked_at === b.revoked_at &&
+    a.starred_at === b.starred_at &&
+    a.internal_note === b.internal_note &&
+    a.internal_note_by === b.internal_note_by &&
+    (a.reactions?.length || 0) === (b.reactions?.length || 0) &&
+    (a.mentions?.length || 0) === (b.mentions?.length || 0) &&
+    a.media_meta?.seconds === b.media_meta?.seconds);
 
 const mergeChronologicalMessages = (
   existing: Message[],
@@ -328,18 +343,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     });
   }, []);
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
-  // Smooth header swap between the normal title bar and the selection bar —
-  // layout animation makes the mode switch feel fluid instead of a jump-cut.
-  useEffect(() => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  }, [selectionMode]);
 
   // Auto-download voice notes / images to the on-device cache while the user
   // reads — tapping play (or the viewer) then never waits on the network.
   useEffect(() => {
     prefetchMediaFiles(messages, token);
   }, [messages, token]);
-  const mediaCacheTick = useSyncExternalStore(subscribeMediaCache, mediaCacheVersion);
   const selectedMessages = useMemo(
     () => messages.filter((m) => selectedIds.has(msgKeyOf(m) as any)),
     [messages, selectedIds]
@@ -625,6 +634,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const [headerMenuVisible, setHeaderMenuVisible] = useState(false);
   const [scheduleVisible, setScheduleVisible] = useState(false);
   const [scheduledList, setScheduledList] = useState<{ id: number; body: string; send_at: string }[]>([]);
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
   const flatListRef = useRef<FlatList<Message>>(null);
   const composerRef = useRef<ChatInputBarHandle>(null);
@@ -655,16 +665,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   useEffect(() => {
     onBackRef.current = onBack;
   }, [onBack]);
-
-  // Pop the keyboard as soon as the room settles — the screen remounts per
-  // conversation (keyed by id) so this runs once per chat. Skipped on
-  // exact-message jumps so the keyboard doesn't cover the target message.
-  useEffect(() => {
-    if (focusMessageId) return;
-    const t = setTimeout(() => composerRef.current?.focus(), 320);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -749,14 +749,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       const seq = ++msgLoadSeq.current;
 
       // Incremental poll: most cycles only fetch rows newer than the newest
-      // one held (status flips ride the realtime channel separately); every
-      // 6th poll refetches the whole window as a reconciliation net.
+      // one held (status flips ride the realtime channel separately); if any
+      // server row is still pending or every 4th poll, refetch the window so
+      // status flips / out-of-order rows reconcile promptly.
       let newestKnown = 0;
+      let hasServerPending = false;
       for (const m of messagesRef.current) {
-        if (!m.client_temp_id && m.id > newestKnown) newestKnown = m.id;
+        if (!m.client_temp_id) {
+          if (m.id > newestKnown) newestKnown = m.id;
+          if (m.status === 'pending') hasServerPending = true;
+        }
       }
       const deltaPoll =
-        !forceFull && mode === 'poll' && newestKnown > 0 && ++pollSeq.current % 6 !== 0;
+        !forceFull &&
+        !hasServerPending &&
+        mode === 'poll' &&
+        newestKnown > 0 &&
+        ++pollSeq.current % 4 !== 0;
 
       try {
         const res = await chatService.getMessages(
@@ -977,36 +986,61 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             (m.message_id != null && x.message_id === m.message_id)
         );
         if (exists) {
-          // A re-broadcast of a known row is the backend's edit path — patch
-          // the text/edited flag in place instead of dropping the event.
-          if (m.edited_at || m.message) {
-            setMessages((prev) =>
-              prev.map((x) =>
+          // A re-broadcast of a known row covers edits, media URL landings,
+          // and pending → sent promotion (e.g. sendMedia pending row caught
+          // by a poll before the engine answered). Patch mutable fields.
+          setMessages((prev) =>
+            prev.map((x) => {
+              const hit =
                 (m.id != null && x.id === m.id) ||
-                (m.message_id != null && x.message_id === m.message_id)
-                  ? { ...x, message: m.message ?? x.message, edited_at: m.edited_at ?? x.edited_at }
-                  : x
-              )
-            );
-          }
+                (m.message_id != null && x.message_id === m.message_id);
+              if (!hit) return x;
+              const nextStatus =
+                x.status === 'read'
+                  ? 'read'
+                  : x.status === 'delivered' && m.status === 'sent'
+                    ? 'delivered'
+                    : m.status ?? x.status;
+              return {
+                ...x,
+                message: m.message ?? x.message,
+                message_id: m.message_id ?? x.message_id,
+                edited_at: m.edited_at ?? x.edited_at,
+                revoked_at: m.revoked_at ?? x.revoked_at,
+                media_url: m.media_url ?? x.media_url,
+                media_mime_type: m.media_mime_type ?? x.media_mime_type,
+                media_size: m.media_size ?? x.media_size,
+                media_meta: m.media_meta ?? x.media_meta,
+                mentions: m.mentions ?? x.mentions,
+                sent_by: m.sent_by ?? x.sent_by,
+                status: nextStatus,
+              };
+            })
+          );
           return;
         }
         // Optimistic-send race: the send broadcast can beat the HTTP
         // response — a matching pending temp row gets morphed in place
-        // instead of being duplicated beside it.
+        // instead of being duplicated beside it. Note voice sends use
+        // '[voice]' optimistically vs '[تسجيل صوتي]' on the server.
         if (m.direction === 'outgoing') {
           const pending = messagesRef.current.find(
             (x) =>
               x.client_temp_id &&
               x.direction === 'outgoing' &&
               x.message_type === m.message_type &&
-              (x.message || '') === (m.message || '')
+              ((x.message || '') === (m.message || '') ||
+                (isPlaceholderText(x) && isPlaceholderText(m)))
           );
           if (pending) {
             setMessages((prev) =>
               prev.map((x) =>
                 x.client_temp_id === pending.client_temp_id
-                  ? { ...m, local_uri: x.local_uri || m.local_uri }
+                  ? {
+                      ...m,
+                      local_uri: x.edit_spec ? null : x.local_uri || m.local_uri,
+                      upload_progress: null,
+                    }
                   : x
               )
             );
@@ -1093,6 +1127,27 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         );
         return;
       }
+      if (ev.type === 'message.media') {
+        if (d.conversation_id && d.conversation_id !== initialConv.id) return;
+        if (!d.message_id && d.id == null) return;
+        setMessages((prev) => {
+          let changed = false;
+          const next = prev.map((x) => {
+            if (
+              (d.id != null && x.id === d.id) ||
+              (d.message_id && x.message_id === d.message_id)
+            ) {
+              if (x.media_url === d.media_url) return x;
+              changed = true;
+              return { ...x, media_url: d.media_url ?? x.media_url };
+            }
+            return x;
+          });
+          if (changed) prefetchMediaFiles(next, token);
+          return changed ? next : prev;
+        });
+        return;
+      }
       if (ev.type === 'message.revoked' || ev.type === 'message.deleted' || ev.type === 'conversation.update') {
         if (d.conversation_id === initialConv.id) scheduleReconcile();
       }
@@ -1101,7 +1156,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       off();
       if (reconcileTimer) clearTimeout(reconcileTimer);
     };
-  }, [initialConv.id, initialConv.contact_jid, fetchLatestWindow]);
+  }, [initialConv.id, initialConv.contact_jid, fetchLatestWindow, token]);
 
   // One lightweight fetch on mount — the notes icon gets a dot when the
   // conversation has handover notes for the next shift.
@@ -1214,15 +1269,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     setTimeout(revealList, 110);
   }, [revealList]);
 
-  // Fires after every render — self-gates on the pending flag, so it runs the
-  // moment the opening fetch lands (which always triggers a re-render). This
-  // covers warm-cache opens where `initialLoading` never flips and the first
-  // payload may be identical (no onContentSizeChange refire).
+  // Runs when the message window settles so warm-cache opens jump cleanly to
+  // the first unread row without re-arming a timer on unrelated state updates.
   useEffect(() => {
     if (!pendingUnreadJumpRef.current || unreadJumpDoneRef.current) return;
     const t = setTimeout(tryUnreadJump, 60);
     return () => clearTimeout(t);
-  });
+  }, [messages.length, initialLoading, tryUnreadJump]);
 
   // Safety net: whatever happens (fetch hang, anchor never resolves), the
   // room must become visible.
@@ -1883,13 +1936,17 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     setSearchIdx(0);
   }, []);
 
-  // Android back — the in-tree states (overflow menu, search, selection)
-  // have no native onRequestClose, so swallow them here before Back falls
-  // through to index.tsx's overlay handler and closes the whole room.
+  // Android back — the in-tree states (overflow menu, emoji panel, search,
+  // selection) have no native onRequestClose, so swallow them here before Back
+  // falls through to index.tsx's overlay handler and closes the whole room.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (overflowFor) {
         setOverflowFor(null);
+        return true;
+      }
+      if (emojiOpen) {
+        setEmojiOpen(false);
         return true;
       }
       if (searchMode) {
@@ -1903,7 +1960,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       return false;
     });
     return () => sub.remove();
-  }, [overflowFor, searchMode, selectionMode, closeSearch, clearSelection]);
+  }, [overflowFor, emojiOpen, searchMode, selectionMode, closeSearch, clearSelection]);
 
   // Scheduled messages.
   const openSchedule = useCallback(async () => {
@@ -2161,6 +2218,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   };
 
   const invertedMessages = useMemo(() => messages.slice().reverse(), [messages]);
+  const invertedMessagesRef = useRef(invertedMessages);
+  useEffect(() => {
+    invertedMessagesRef.current = invertedMessages;
+  }, [invertedMessages]);
+  const rowRefCallbacks = useRef<Map<string | number, (v: React.ComponentRef<typeof View> | null) => void>>(new Map());
+  const getRowRef = useCallback((key: string | number | undefined) => {
+    if (key == null) return undefined;
+    let cb = rowRefCallbacks.current.get(key);
+    if (!cb) {
+      cb = (v: React.ComponentRef<typeof View> | null) => {
+        if (v) rowViewRefs.current.set(key, v);
+        else rowViewRefs.current.delete(key);
+      };
+      rowRefCallbacks.current.set(key, cb);
+    }
+    return cb;
+  }, []);
 
   const jumpSeq = useRef(0);
   const jumpToMessageKey = useCallback(
@@ -2170,7 +2244,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         setHighlightedMsgKey(key);
         setTimeout(() => setHighlightedMsgKey(null), 1600);
       };
-      const idx = invertedMessages.findIndex(
+      const inv = invertedMessagesRef.current;
+      const idx = inv.findIndex(
         (m) =>
           m.id === idOrWamid ||
           String(m.message_id) === String(idOrWamid) ||
@@ -2179,7 +2254,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       if (idx !== -1) {
         try {
           flatListRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 });
-          flashTarget(invertedMessages[idx]);
+          flashTarget(inv[idx]);
         } catch {}
         return;
       }
@@ -2226,7 +2301,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         })
         .catch(() => {});
     },
-    [invertedMessages, initialConv.id, syncToCache]
+    [initialConv.id, syncToCache]
   );
 
   // In-conversation search — server scan, jump + highlight per match.
@@ -2315,43 +2390,37 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     callService.dial(to, contactTitle);
   }, [isGroup, conversation, contactTitle]);
 
-  const galleryItems = useMemo(() => {
-    const list: GalleryMediaItem[] = [];
-    for (let i = 0; i < messages.length; i++) {
-      const m = messages[i];
-      if (['image', 'video', 'sticker'].includes(m.message_type)) {
-        const cachedUri = getCachedMediaUri(m);
-        const uri = cachedUri || mediaSrc(m, token);
-        if (uri) {
-          list.push({
-            id: m.id || m.message_id || `idx_${i}`,
-            uri,
-            // A prefetched file:// downloads to the gallery instantly — no
-            // second fetch through the resolver.
-            downloadUri:
-              cachedUri || (m.id > 0 && token ? Config.getMediaUrl(m.id, token, true) : uri),
-            kind: m.message_type === 'video' ? 'video' : 'image',
-            caption: m.media_caption || (!isPlaceholderText(m) ? m.message : null),
-            senderName:
-              m.direction === 'outgoing' ? 'أنت' : m.sender_name || contactTitle,
-            timestamp: m.timestamp,
-          });
-        }
-      }
-    }
-    return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mediaCacheTick rebuilds when prefetched files land
-  }, [messages, token, contactTitle, mediaCacheTick]);
-
   const handleViewMedia = useCallback(
     (m: Message) => {
       const cachedUri = getCachedMediaUri(m);
       const mUri = cachedUri || mediaSrc(m, token);
       if (!mUri) return;
-      const idx = galleryItems.findIndex((it) => it.id === m.id || it.uri === mUri);
+      const list: GalleryMediaItem[] = [];
+      const curMsgs = messagesRef.current;
+      for (let i = 0; i < curMsgs.length; i++) {
+        const item = curMsgs[i];
+        if (['image', 'video', 'sticker'].includes(item.message_type)) {
+          const cUri = getCachedMediaUri(item);
+          const u = cUri || mediaSrc(item, token);
+          if (u) {
+            list.push({
+              id: item.id || item.message_id || `idx_${i}`,
+              uri: u,
+              downloadUri:
+                cUri || (item.id > 0 && token ? Config.getMediaUrl(item.id, token, true) : u),
+              kind: item.message_type === 'video' ? 'video' : 'image',
+              caption: item.media_caption || (!isPlaceholderText(item) ? item.message : null),
+              senderName:
+                item.direction === 'outgoing' ? 'أنت' : item.sender_name || contactTitle,
+              timestamp: item.timestamp,
+            });
+          }
+        }
+      }
+      const idx = list.findIndex((it) => it.id === m.id || it.uri === mUri);
       setViewerState({
-        items: galleryItems.length
-          ? galleryItems
+        items: list.length
+          ? list
           : [
               {
                 id: m.id,
@@ -2366,7 +2435,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         index: idx >= 0 ? idx : 0,
       });
     },
-    [galleryItems, token, contactTitle]
+    [token, contactTitle]
   );
 
   const messagesByWamid = useMemo(() => {
@@ -2399,11 +2468,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         (olderMsg.from || '') !== (item.from || '');
 
       const rowKey = item.client_temp_id || item.id || item.message_id;
-      const regRow = (v: React.ComponentRef<typeof View> | null) => {
-        if (rowKey == null) return;
-        if (v) rowViewRefs.current.set(rowKey, v);
-        else rowViewRefs.current.delete(rowKey);
-      };
+      const regRow = getRowRef(rowKey);
       // One-shot: delete() returns true only the first time this key renders.
       const entryAnimation = freshAnimKeys.current.delete(String(rowKey))
         ? item.direction
@@ -2519,8 +2584,53 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       toggleSelect,
       translations,
       translatingKey,
+      getRowRef,
     ]
   );
+
+  const handleToggleEmoji = useCallback(() => {
+    setEmojiOpen((prev) => {
+      if (prev) {
+        // Switching Emoji → Keyboard: keep emojiOpen true until keyboard finishes
+        // opening so the bottom dock stays locked without collapsing & bouncing.
+        composerRef.current?.focus();
+        return HAS_KEYBOARD_SYNC ? true : false;
+      }
+      Keyboard.dismiss();
+      return true;
+    });
+  }, []);
+
+  const handleInputFocus = useCallback(() => {
+    if (!HAS_KEYBOARD_SYNC && emojiOpen) {
+      setEmojiOpen(false);
+    }
+  }, [emojiOpen]);
+
+  const handleKeyboardTookOverEmoji = useCallback(() => {
+    setEmojiOpen(false);
+  }, []);
+
+  const handlePickEmoji = useCallback((emoji: string) => {
+    composerRef.current?.insertEmoji(emoji);
+  }, []);
+
+  const handleOpenAttach = useCallback(() => {
+    setAttachVisible(true);
+    Clipboard.hasImageAsync()
+      .then(setClipboardHasImage)
+      .catch(() => {});
+  }, []);
+
+  const handlePasteImage = useCallback(
+    (img: Clipboard.ClipboardImage) => {
+      void pasteClipboardImage(img);
+    },
+    [pasteClipboardImage]
+  );
+
+  const handleOpenCameraQuick = useCallback(() => setCameraVisible(true), []);
+  const handleOpenQuickReplies = useCallback(() => setQuickRepliesVisible(true), []);
 
   return (
     <View style={styles.safeArea}>
@@ -2774,392 +2884,449 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       <View style={styles.chatBackground}>
         <ChatWallpaper customUri={customWallpaperUri} />
 
-        <KeyboardSafeView
-          style={styles.keyboardArea}
-          onKeyboardVisibleChange={setIsKeyboardVisible}
-        >
-          {initialLoading && invertedMessages.length === 0 ? (
-            <View style={styles.topSyncPill}>
-              <ActivityIndicator color={Colors.primary} size="small" />
-              <Text style={styles.topSyncText}>جاري مزامنة المحادثة...</Text>
-            </View>
-          ) : null}
-
-          <GestureDetector gesture={dragSelectGesture}>
-          <View ref={dragSelectHostRef} style={styles.dragSelectHost} collapsable={false}>
-          <Animated.View style={{ flex: 1, opacity: listOpacity }}>
-          <FlatList
-            ref={flatListRef}
-            data={invertedMessages}
-            inverted
-            keyExtractor={(item) => String(item.client_temp_id || item.id || item.message_id)}
-            contentContainerStyle={styles.messagesList}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
-            removeClippedSubviews={false}
-            maxToRenderPerBatch={12}
-            windowSize={9}
-            initialNumToRender={Math.min(
-              Math.max(14, (initialConv.unread_count || 0) + 8),
-              80
-            )}
-            onEndReached={handleLoadOlder}
-            onEndReachedThreshold={0.35}
-            onContentSizeChange={tryUnreadJump}
-            onScrollToIndexFailed={(info) => {
-              // Landed short of the rendered window — estimate-jump closer and
-              // retry while the room is still hidden; after 5 tries the list
-              // reveals wherever it is (close enough to the unread anchor).
-              if (pendingUnreadJumpRef.current && !revealedListRef.current) {
-                flatListRef.current?.scrollToOffset({
-                  offset: info.averageItemLength * info.index,
-                  animated: false,
-                });
-                if (unreadJumpAttemptsRef.current++ < 5) {
-                  const target = unreadJumpTargetIdxRef.current;
-                  setTimeout(() => {
-                    if (revealedListRef.current || target < 0) return;
-                    try {
-                      flatListRef.current?.scrollToIndex({
-                        index: target,
-                        animated: false,
-                        viewPosition: 0.85,
-                      });
-                    } catch {}
-                  }, 140);
-                }
-                return;
-              }
-              flatListRef.current?.scrollToOffset({
-                offset: info.averageItemLength * info.index,
-                animated: true,
-              });
-            }}
-            ListFooterComponent={
-              loadingOlder ? (
-                <View style={styles.olderLoaderWrap}>
-                  <ActivityIndicator size="small" color={Colors.primary} />
+        {(() => {
+          const roomInner = (
+            <>
+              {initialLoading && invertedMessages.length === 0 ? (
+                <View style={styles.topSyncPill}>
+                  <ActivityIndicator color={Colors.primary} size="small" />
+                  <Text style={styles.topSyncText}>جاري مزامنة المحادثة...</Text>
                 </View>
-              ) : undefined
-            }
-            onScroll={(e) => {
-              const y = e.nativeEvent.contentOffset.y;
-              scrollOffsetRef.current = y;
-              const up = y > 220;
-              if (up !== scrolledUpRef.current) {
-                scrolledUpRef.current = up;
-                setShowScrollBottom(up);
-                if (!up) setNewBelowCount(0);
-              }
-            }}
-            scrollEventThrottle={64}
-            renderItem={renderMessageItem}
-          />
-          </Animated.View>
-          </View>
-          </GestureDetector>
+              ) : null}
 
-          {typing && (
-            <View style={styles.typingRow} pointerEvents="none">
-              <View style={styles.typingBubble}>
-                <TypingDots />
-              </View>
-            </View>
-          )}
+              <GestureDetector gesture={dragSelectGesture}>
+                <View ref={dragSelectHostRef} style={styles.dragSelectHost} collapsable={false}>
+                  <Animated.View style={{ flex: 1, opacity: listOpacity }}>
+                    <FlatList
+                      ref={flatListRef}
+                      data={invertedMessages}
+                      inverted
+                      keyExtractor={(item) => String(item.client_temp_id || item.id || item.message_id)}
+                      contentContainerStyle={styles.messagesList}
+                      keyboardShouldPersistTaps="handled"
+                      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
+                      removeClippedSubviews={false}
+                      maxToRenderPerBatch={8}
+                      updateCellsBatchingPeriod={40}
+                      windowSize={9}
+                      initialNumToRender={
+                        needsUnreadJump
+                          ? Math.min(Math.max(14, (initialConv.unread_count || 0) + 6), 30)
+                          : 12
+                      }
+                      onEndReached={handleLoadOlder}
+                      onEndReachedThreshold={0.35}
+                      onContentSizeChange={tryUnreadJump}
+                      onScrollToIndexFailed={(info) => {
+                        if (pendingUnreadJumpRef.current && !revealedListRef.current) {
+                          flatListRef.current?.scrollToOffset({
+                            offset: info.averageItemLength * info.index,
+                            animated: false,
+                          });
+                          if (unreadJumpAttemptsRef.current++ < 5) {
+                            const target = unreadJumpTargetIdxRef.current;
+                            setTimeout(() => {
+                              if (revealedListRef.current || target < 0) return;
+                              try {
+                                flatListRef.current?.scrollToIndex({
+                                  index: target,
+                                  animated: false,
+                                  viewPosition: 0.85,
+                                });
+                              } catch {}
+                            }, 140);
+                          }
+                          return;
+                        }
+                        flatListRef.current?.scrollToOffset({
+                          offset: info.averageItemLength * info.index,
+                          animated: true,
+                        });
+                      }}
+                      ListFooterComponent={
+                        loadingOlder ? (
+                          <View style={styles.olderLoaderWrap}>
+                            <ActivityIndicator size="small" color={Colors.primary} />
+                          </View>
+                        ) : undefined
+                      }
+                      onScroll={(e) => {
+                        const y = e.nativeEvent.contentOffset.y;
+                        scrollOffsetRef.current = y;
+                        const up = y > 220;
+                        if (up !== scrolledUpRef.current) {
+                          scrolledUpRef.current = up;
+                          setShowScrollBottom(up);
+                          if (!up) setNewBelowCount(0);
+                        }
+                      }}
+                      scrollEventThrottle={64}
+                      renderItem={renderMessageItem}
+                    />
+                  </Animated.View>
+                </View>
+              </GestureDetector>
 
-          {showScrollBottom && (
-            <TouchableOpacity
-              style={styles.scrollBottomBtn}
-              onPress={() => scrollToLatest(true)}
-              activeOpacity={0.85}
-            >
-              <Ionicons name="chevron-down" size={22} color="#54656F" />
-              {newBelowCount > 0 && (
-                <View style={styles.scrollBottomBadge}>
-                  <Text style={styles.scrollBottomBadgeText}>
-                    {newBelowCount > 99 ? '99+' : newBelowCount}
-                  </Text>
+              {typing && (
+                <View style={styles.typingRow} pointerEvents="none">
+                  <View style={styles.typingBubble}>
+                    <TypingDots />
+                  </View>
                 </View>
               )}
-            </TouchableOpacity>
-          )}
 
-          {replyTarget &&
-            (() => {
-              const rColor = replySenderColor(replyTarget);
-              const thumbUri =
-                replyTarget.message_type === 'image' ||
-                replyTarget.message_type === 'video'
-                  ? mediaSrc(replyTarget, token)
-                  : null;
-              const chipIcon =
-                replyTarget.message_type === 'audio' ||
-                replyTarget.message_type === 'voice' ||
-                replyTarget.message_type === 'ptt'
-                  ? 'mic'
-                  : replyTarget.message_type === 'document'
-                    ? 'document'
-                    : null;
-              return (
-                <View style={styles.replyPreviewBar}>
-                  <View style={[styles.replyStrip, { backgroundColor: rColor }]} />
-                  {thumbUri ? (
-                    <Image source={{ uri: thumbUri }} style={styles.replyThumb} />
-                  ) : chipIcon ? (
-                    <View style={styles.replyIconChip}>
-                      <Ionicons name={`${chipIcon}-outline` as never} size={18} color="#54656F" />
+              {showScrollBottom && (
+                <TouchableOpacity
+                  style={styles.scrollBottomBtn}
+                  onPress={() => scrollToLatest(true)}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="chevron-down" size={22} color="#54656F" />
+                  {newBelowCount > 0 && (
+                    <View style={styles.scrollBottomBadge}>
+                      <Text style={styles.scrollBottomBadgeText}>
+                        {newBelowCount > 99 ? '99+' : newBelowCount}
+                      </Text>
                     </View>
-                  ) : null}
+                  )}
+                </TouchableOpacity>
+              )}
+
+              {replyTarget &&
+                (() => {
+                  const rColor = replySenderColor(replyTarget);
+                  const thumbUri =
+                    replyTarget.message_type === 'image' ||
+                    replyTarget.message_type === 'video'
+                      ? mediaSrc(replyTarget, token)
+                      : null;
+                  const chipIcon =
+                    replyTarget.message_type === 'audio' ||
+                    replyTarget.message_type === 'voice' ||
+                    replyTarget.message_type === 'ptt'
+                      ? 'mic'
+                      : replyTarget.message_type === 'document'
+                        ? 'document'
+                        : null;
+                  return (
+                    <View style={styles.replyPreviewBar}>
+                      <View style={[styles.replyStrip, { backgroundColor: rColor }]} />
+                      {thumbUri ? (
+                        <Image source={{ uri: thumbUri }} style={styles.replyThumb} />
+                      ) : chipIcon ? (
+                        <View style={styles.replyIconChip}>
+                          <Ionicons name={`${chipIcon}-outline` as never} size={18} color="#54656F" />
+                        </View>
+                      ) : null}
+                      <View style={styles.replyPreviewContent}>
+                        <Text
+                          style={[styles.replySenderName, { color: rColor }]}
+                          numberOfLines={1}
+                        >
+                          {replyTarget.direction === 'outgoing'
+                            ? 'أنت'
+                            : replyTarget.sender_name || contactTitle}
+                        </Text>
+                        <Text style={styles.replyMessageText} numberOfLines={1}>
+                          {msgLabel(replyTarget)}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => setReplyTarget(null)}
+                        style={styles.closeReplyBtn}
+                        hitSlop={8}
+                      >
+                        <Ionicons name="close" size={20} color="#54656F" />
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })()}
+
+              {editingMsg ? (
+                <View style={styles.replyPreviewBar}>
+                  <View style={[styles.replyStrip, { backgroundColor: '#F59E0B' }]} />
+                  <View style={styles.replyIconChip}>
+                    <Ionicons name="create-outline" size={18} color="#54656F" />
+                  </View>
                   <View style={styles.replyPreviewContent}>
-                    <Text
-                      style={[styles.replySenderName, { color: rColor }]}
-                      numberOfLines={1}
-                    >
-                      {replyTarget.direction === 'outgoing'
-                        ? 'أنت'
-                        : replyTarget.sender_name || contactTitle}
+                    <Text style={[styles.replySenderName, { color: '#F59E0B' }]} numberOfLines={1}>
+                      تعديل الرسالة
                     </Text>
                     <Text style={styles.replyMessageText} numberOfLines={1}>
-                      {msgLabel(replyTarget)}
+                      {editingMsg.message}
                     </Text>
                   </View>
                   <TouchableOpacity
-                    onPress={() => setReplyTarget(null)}
+                    onPress={() => {
+                      setEditingMsg(null);
+                      composerRef.current?.setText('');
+                    }}
                     style={styles.closeReplyBtn}
                     hitSlop={8}
                   >
                     <Ionicons name="close" size={20} color="#54656F" />
                   </TouchableOpacity>
                 </View>
-              );
-            })()}
+              ) : null}
 
-          {editingMsg ? (
-            <View style={styles.replyPreviewBar}>
-              <View style={[styles.replyStrip, { backgroundColor: '#F59E0B' }]} />
-              <View style={styles.replyIconChip}>
-                <Ionicons name="create-outline" size={18} color="#54656F" />
-              </View>
-              <View style={styles.replyPreviewContent}>
-                <Text style={[styles.replySenderName, { color: '#F59E0B' }]} numberOfLines={1}>
-                  تعديل الرسالة
-                </Text>
-                <Text style={styles.replyMessageText} numberOfLines={1}>
-                  {editingMsg.message}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => {
-                  setEditingMsg(null);
-                  composerRef.current?.setText('');
-                }}
-                style={styles.closeReplyBtn}
-                hitSlop={8}
+              {/* Stays mounted during selection — unmounting it dropped the
+                  open keyboard every time a message was long-pressed. */}
+              <ChatInputBar
+                ref={composerRef}
+                bottomInset={insets.bottom}
+                isKeyboardVisible={isKeyboardVisible}
+                emojiOpen={emojiOpen}
+                onToggleEmoji={handleToggleEmoji}
+                onFocusInput={handleInputFocus}
+                onSendText={handleSendText}
+                onSendVoice={handleSendVoice}
+                onOpenAttach={handleOpenAttach}
+                onPasteImage={handlePasteImage}
+                onOpenCameraQuick={handleOpenCameraQuick}
+                onOpenQuickReplies={handleOpenQuickReplies}
+                onSchedule={openSchedule}
+                conversationId={conversation?.id}
+                mentionMembers={isGroup ? groupMembers : undefined}
+              />
+            </>
+          );
+
+          if (HAS_KEYBOARD_SYNC) {
+            return (
+              <ChatKeyboardSyncContainer
+                emojiOpen={emojiOpen}
+                bottomInset={insets.bottom}
+                onKeyboardVisibleChange={setIsKeyboardVisible}
+                onKeyboardTookOverEmoji={handleKeyboardTookOverEmoji}
+                onPickEmoji={handlePickEmoji}
               >
-                <Ionicons name="close" size={20} color="#54656F" />
-              </TouchableOpacity>
-            </View>
-          ) : null}
+                {roomInner}
+              </ChatKeyboardSyncContainer>
+            );
+          }
 
-          {/* Stays mounted during selection — unmounting it dropped the
-              open keyboard every time a message was long-pressed. */}
-          <ChatInputBar
-            ref={composerRef}
-            bottomInset={insets.bottom}
-            isKeyboardVisible={isKeyboardVisible}
-            onSendText={handleSendText}
-            onSendVoice={handleSendVoice}
-            onOpenAttach={() => {
-              setAttachVisible(true);
-              Clipboard.hasImageAsync()
-                .then(setClipboardHasImage)
-                .catch(() => {});
-            }}
-            onPasteImage={(img) => void pasteClipboardImage(img)}
-            onOpenCameraQuick={() => setCameraVisible(true)}
-            onOpenQuickReplies={() => setQuickRepliesVisible(true)}
-            onSchedule={openSchedule}
-            conversationId={conversation?.id}
-            mentionMembers={isGroup ? groupMembers : undefined}
-          />
-        </KeyboardSafeView>
+          return (
+            <KeyboardSafeView
+              style={styles.keyboardArea}
+              onKeyboardVisibleChange={setIsKeyboardVisible}
+            >
+              {roomInner}
+              {emojiOpen ? (
+                <View style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: '#F0F2F5' }}>
+                  <EmojiPanel height={280} onPick={handlePickEmoji} />
+                </View>
+              ) : null}
+            </KeyboardSafeView>
+          );
+        })()}
       </View>
 
-      <QuickReplyModal
-        visible={quickRepliesVisible}
-        onClose={() => setQuickRepliesVisible(false)}
-        onSelectReply={(txt) => composerRef.current?.appendText(txt)}
-      />
+      {quickRepliesVisible ? (
+        <QuickReplyModal
+          visible={quickRepliesVisible}
+          onClose={() => setQuickRepliesVisible(false)}
+          onSelectReply={(txt) => composerRef.current?.appendText(txt)}
+        />
+      ) : null}
 
-      <GroupMemberSheet
-        member={memberSheet}
-        onClose={() => setMemberSheet(null)}
-        onMessage={(phone) => {
-          setMemberSheet(null);
-          openSenderChat(phone);
-        }}
-      />
+      {memberSheet ? (
+        <GroupMemberSheet
+          member={memberSheet}
+          onClose={() => setMemberSheet(null)}
+          onMessage={(phone) => {
+            setMemberSheet(null);
+            openSenderChat(phone);
+          }}
+        />
+      ) : null}
 
-      <TransferModal
-        visible={transferVisible}
-        conversationId={conversation.id}
-        currentAgentId={user?.id}
-        onClose={() => setTransferVisible(false)}
-        onTransferred={() => {
-          Alert.alert('نجاح', 'تم تحويل المحادثة للزميل بنجاح');
-          onBack();
-        }}
-      />
-
-      <ResolveModal
-        visible={resolveVisible}
-        conversationId={conversation.id}
-        onClose={() => setResolveVisible(false)}
-        onResolved={() => {
-          Alert.alert('نجاح', 'تم إنهاء المحادثة (مكتمل) بنجاح');
-          if (isAgent) {
+      {transferVisible ? (
+        <TransferModal
+          visible={transferVisible}
+          conversationId={conversation.id}
+          currentAgentId={user?.id}
+          onClose={() => setTransferVisible(false)}
+          onTransferred={() => {
+            Alert.alert('نجاح', 'تم تحويل المحادثة للزميل بنجاح');
             onBack();
-          } else {
-            fetchLatestWindow('poll');
-          }
-        }}
-      />
+          }}
+        />
+      ) : null}
 
-      <ConversationNotesModal
-        conversation={notesVisible ? conversation : null}
-        currentUserId={user?.id}
-        isAgent={isAgent}
-        onClose={() => setNotesVisible(false)}
-        onChanged={setNotesCount}
-      />
+      {resolveVisible ? (
+        <ResolveModal
+          visible={resolveVisible}
+          conversationId={conversation.id}
+          onClose={() => setResolveVisible(false)}
+          onResolved={() => {
+            Alert.alert('نجاح', 'تم إنهاء المحادثة (مكتمل) بنجاح');
+            if (isAgent) {
+              onBack();
+            } else {
+              fetchLatestWindow('poll');
+            }
+          }}
+        />
+      ) : null}
 
-      <PinDurationModal
-        visible={pinDurationVisible}
-        onClose={() => setPinDurationVisible(false)}
-        onSelectDuration={handleSelectPinDuration}
-      />
+      {notesVisible ? (
+        <ConversationNotesModal
+          conversation={conversation}
+          currentUserId={user?.id}
+          isAgent={isAgent}
+          onClose={() => setNotesVisible(false)}
+          onChanged={setNotesCount}
+        />
+      ) : null}
 
-      <AttachmentSheet
-        visible={attachVisible}
-        onClose={() => setAttachVisible(false)}
-        onSelect={handleAttachSelect}
-        hasClipboardImage={clipboardHasImage}
-      />
+      {pinDurationVisible ? (
+        <PinDurationModal
+          visible={pinDurationVisible}
+          onClose={() => setPinDurationVisible(false)}
+          onSelectDuration={handleSelectPinDuration}
+        />
+      ) : null}
 
-      <CameraCaptureModal
-        visible={cameraVisible}
-        paused={cameraPaused}
-        onClose={() => {
-          setCameraVisible(false);
-          setCameraPaused(false);
-        }}
-        onCaptured={(media) => {
-          // Camera stays mounted underneath — the composer fades in over it
-          // with zero chat flash, and cancelling returns to a live camera.
-          setCameraPaused(true);
-          setPendingMedia(media);
-          setMediaQueue([]);
-          setMediaQueueTotal(1);
-        }}
-        onCapturedQueue={(items) => {
-          setMediaQueue(items);
-          setMediaQueueTotal(items.length + 1);
-        }}
-      />
+      {attachVisible ? (
+        <AttachmentSheet
+          visible={attachVisible}
+          onClose={() => setAttachVisible(false)}
+          onSelect={handleAttachSelect}
+          hasClipboardImage={clipboardHasImage}
+        />
+      ) : null}
 
-      <MediaComposerModal
-        media={pendingMedia}
-        recipientName={contactTitle}
-        queueIndex={mediaQueueTotal - mediaQueue.length - 1}
-        queueLength={mediaQueueTotal}
-        onClose={() => {
-          // Cancel drops the whole batch — WhatsApp does the same.
-          setPendingMedia(null);
-          setMediaQueue([]);
-          setMediaQueueTotal(0);
-          setCameraPaused(false);
-        }}
-        onSend={(caption, editSpec) => {
-          if (pendingMedia) {
-            enqueueOptimisticMedia(pendingMedia, caption, editSpec);
-          }
-          const [next, ...rest] = mediaQueue;
-          setPendingMedia(next ?? null);
-          setMediaQueue(rest);
-          if (!next) {
-            setMediaQueueTotal(0);
+      {cameraVisible ? (
+        <CameraCaptureModal
+          visible={cameraVisible}
+          paused={cameraPaused}
+          onClose={() => {
             setCameraVisible(false);
             setCameraPaused(false);
-          }
-        }}
-      />
+          }}
+          onCaptured={(media) => {
+            // Camera stays mounted underneath — the composer fades in over it
+            // with zero chat flash, and cancelling returns to a live camera.
+            setCameraPaused(true);
+            setPendingMedia(media);
+            setMediaQueue([]);
+            setMediaQueueTotal(1);
+          }}
+          onCapturedQueue={(items) => {
+            setMediaQueue(items);
+            setMediaQueueTotal(items.length + 1);
+          }}
+        />
+      ) : null}
 
-      <MediaViewerModal
-        visible={!!viewerState}
-        items={viewerState?.items || []}
-        initialIndex={viewerState?.index || 0}
-        onClose={() => setViewerState(null)}
-      />
+      {pendingMedia ? (
+        <MediaComposerModal
+          media={pendingMedia}
+          recipientName={contactTitle}
+          queueIndex={mediaQueueTotal - mediaQueue.length - 1}
+          queueLength={mediaQueueTotal}
+          onClose={() => {
+            // Cancel drops the whole batch — WhatsApp does the same.
+            setPendingMedia(null);
+            setMediaQueue([]);
+            setMediaQueueTotal(0);
+            setCameraPaused(false);
+          }}
+          onSend={(caption, editSpec) => {
+            if (pendingMedia) {
+              enqueueOptimisticMedia(pendingMedia, caption, editSpec);
+            }
+            const [next, ...rest] = mediaQueue;
+            setPendingMedia(next ?? null);
+            setMediaQueue(rest);
+            if (!next) {
+              setMediaQueueTotal(0);
+              setCameraVisible(false);
+              setCameraPaused(false);
+            }
+          }}
+        />
+      ) : null}
 
-      <ContactInfoModal
-        visible={contactInfoVisible}
-        conversation={conversation}
-        onClose={() => setContactInfoVisible(false)}
-        onViewMedia={handleViewMedia}
-        onWallpaperChanged={loadWallpaper}
-        onContactRenamed={(newName) => {
-          setConversation((prev) => ({ ...prev, contact_name: newName }));
-          chatCache.patchConversationEverywhere(conversation.id, { contact_name: newName });
-        }}
-      />
+      {viewerState ? (
+        <MediaViewerModal
+          visible={!!viewerState}
+          items={viewerState.items}
+          initialIndex={viewerState.index}
+          onClose={() => setViewerState(null)}
+        />
+      ) : null}
 
-      <ReactionDetailsSheet
-        conversation={conversation}
-        message={reactionSheetMsg}
-        contactTitle={contactTitle}
-        selfName={user?.name}
-        onClose={() => setReactionSheetKey(null)}
-        onRemoveMine={handleRemoveMyReaction}
-      />
+      {contactInfoVisible ? (
+        <ContactInfoModal
+          visible={contactInfoVisible}
+          conversation={conversation}
+          onClose={() => setContactInfoVisible(false)}
+          onViewMedia={handleViewMedia}
+          onWallpaperChanged={loadWallpaper}
+          onContactRenamed={(newName) => {
+            setConversation((prev) => ({ ...prev, contact_name: newName }));
+            chatCache.patchConversationEverywhere(conversation.id, { contact_name: newName });
+          }}
+        />
+      ) : null}
 
-      <MessageInfoModal message={infoFor} onClose={() => setInfoFor(null)} />
+      {reactionSheetMsg ? (
+        <ReactionDetailsSheet
+          conversation={conversation}
+          message={reactionSheetMsg}
+          contactTitle={contactTitle}
+          selfName={user?.name}
+          onClose={() => setReactionSheetKey(null)}
+          onRemoveMine={handleRemoveMyReaction}
+        />
+      ) : null}
 
-      <SelectionOverflowMenu
-        message={overflowFor}
-        isGroup={isGroup}
-        onClose={() => setOverflowFor(null)}
-        onActionDone={clearSelection}
-        onReact={(emoji) => overflowFor && handleActionReaction(overflowFor, emoji)}
-        onReply={handleActionReply}
-        onPin={handleActionPin}
-        onStar={handleActionStar}
-        onDelete={handleActionDelete}
-        onEdit={handleActionEdit}
-        onInfo={(m) => setInfoFor(m)}
-        onReplyPrivately={handleReplyPrivately}
-        onInternalNote={handleInternalNote}
-        onTranslate={handleTranslate}
-      />
+      {infoFor ? (
+        <MessageInfoModal message={infoFor} onClose={() => setInfoFor(null)} />
+      ) : null}
 
-      <ForwardModal
-        visible={!!forwardTarget || forwardTargets.length > 0}
-        message={forwardTarget}
-        messages={forwardTargets}
-        currentConversationId={conversation.id}
-        onClose={() => {
-          setForwardTarget(null);
-          setForwardTargets([]);
-          clearSelection();
-        }}
-      />
+      {overflowFor ? (
+        <SelectionOverflowMenu
+          message={overflowFor}
+          isGroup={isGroup}
+          onClose={() => setOverflowFor(null)}
+          onActionDone={clearSelection}
+          onReact={(emoji) => overflowFor && handleActionReaction(overflowFor, emoji)}
+          onReply={handleActionReply}
+          onPin={handleActionPin}
+          onStar={handleActionStar}
+          onDelete={handleActionDelete}
+          onEdit={handleActionEdit}
+          onInfo={(m) => setInfoFor(m)}
+          onReplyPrivately={handleReplyPrivately}
+          onInternalNote={handleInternalNote}
+          onTranslate={handleTranslate}
+        />
+      ) : null}
+
+      {(!!forwardTarget || forwardTargets.length > 0) ? (
+        <ForwardModal
+          visible
+          message={forwardTarget}
+          messages={forwardTargets}
+          currentConversationId={conversation.id}
+          onClose={() => {
+            setForwardTarget(null);
+            setForwardTargets([]);
+            clearSelection();
+          }}
+        />
+      ) : null}
 
       {/* Header ⋮ overflow menu — everything that used to crowd the bar. */}
-      <Modal
-        visible={headerMenuVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setHeaderMenuVisible(false)}
-      >
+      {headerMenuVisible ? (
+        <Modal
+          visible={headerMenuVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setHeaderMenuVisible(false)}
+        >
         <Pressable
           style={styles.menuBackdrop}
           onPress={() => setHeaderMenuVisible(false)}
@@ -3221,10 +3388,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           </View>
         </Pressable>
       </Modal>
+      ) : null}
 
       {/* Internal team note — staff-only, never sent to the customer. */}
+      {noteTarget ? (
       <Modal
-        visible={!!noteTarget}
+        visible
         transparent
         animationType="fade"
         onRequestClose={() => setNoteTarget(null)}
@@ -3253,10 +3422,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
 
       {/* Scheduled messages — quick presets + pending list with cancel. */}
+      {scheduleVisible ? (
       <Modal
-        visible={scheduleVisible}
+        visible
         transparent
         animationType="slide"
         onRequestClose={() => setScheduleVisible(false)}
@@ -3301,6 +3472,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           </Pressable>
         </Pressable>
       </Modal>
+      ) : null}
     </View>
   );
 };
@@ -3475,6 +3647,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#ECE5DD',
     position: 'relative',
+    overflow: 'hidden',
   },
   keyboardArea: {
     flex: 1,

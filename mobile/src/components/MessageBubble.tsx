@@ -1,4 +1,4 @@
-import React, { useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Animated,
   View,
@@ -269,14 +269,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   // caches the failure on the stable URI, so a retry has to change the query.
   const [imgState, setImgState] = useState<'loading' | 'ok' | 'error'>(resolvedMediaUri ? 'loading' : 'error');
   const [imgRetry, setImgRetry] = useState(0);
-  const [imgStateUri, setImgStateUri] = useState(resolvedMediaUri);
-  if (imgStateUri !== resolvedMediaUri) {
-    // media_url healed/changed (or the prefetched file landed) under us —
-    // reset the tile state with the URI, but don't flicker a shown image.
-    setImgStateUri(resolvedMediaUri);
-    setImgState(resolvedMediaUri ? (imgState === 'ok' ? 'ok' : 'loading') : 'error');
+  const prevMediaUriRef = useRef(resolvedMediaUri);
+  useEffect(() => {
+    if (prevMediaUriRef.current === resolvedMediaUri) return;
+    prevMediaUriRef.current = resolvedMediaUri;
+    setImgState((cur) => (resolvedMediaUri ? (cur === 'ok' ? 'ok' : 'loading') : 'error'));
     setImgRetry(0);
-  }
+  }, [resolvedMediaUri]);
   const retryableUri = (uri: string, n: number) =>
     n === 0 || !/^https?:/i.test(uri) ? uri : `${uri}${uri.includes('?') ? '&' : '?'}r=${n}`;
   const displayImageUri = resolvedMediaUri ? retryableUri(resolvedMediaUri, imgRetry) : null;
@@ -383,9 +382,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         {isUploading ? (
           <View style={styles.uploadCard}>
             <ActivityIndicator size="small" color="#FFFFFF" />
-            <Text style={styles.uploadPctText}>
-              {progressPct >= 99 ? 'جاري المعالجة والإرسال...' : `جاري الرفع ${progressPct}%`}
-            </Text>
+            <Text style={styles.uploadPctText}>{`${progressPct}%`}</Text>
             <View style={styles.uploadTrack}>
               <View style={[styles.uploadFill, { width: `${Math.max(6, progressPct)}%` }]} />
             </View>
@@ -720,9 +717,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 footer={
                   <>
                     <Text style={styles.timeText}>
-                      {message.status === 'pending' && !isUploading
-                        ? 'جاري الإرسال...'
-                        : formatTime(message.timestamp)}
+                      {formatTime(message.timestamp)}
                     </Text>
                     {renderTicks()}
                     {message.starred_at ? (
@@ -743,9 +738,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                       style={[styles.inlineUploadFill, { width: `${Math.max(6, progressPct)}%` }]}
                     />
                   </View>
-                  <Text style={styles.inlineUploadLabel}>
-                    {progressPct >= 99 ? 'جاري الإرسال...' : `${progressPct}%`}
-                  </Text>
+                  <Text style={styles.inlineUploadLabel}>{`${progressPct}%`}</Text>
                 </View>
               )}
             </View>
@@ -844,9 +837,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <View style={styles.metaRow}>
               {renderTicks()}
               <Text style={styles.timeText}>
-                {message.status === 'pending' && !isUploading
-                  ? 'جاري الإرسال...'
-                  : formatTime(message.timestamp)}
+                {formatTime(message.timestamp)}
               </Text>
               {message.edited_at ? (
                 <Text style={styles.editedText}>معدّلة</Text>
