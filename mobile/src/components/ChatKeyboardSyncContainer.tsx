@@ -9,39 +9,40 @@ import { EmojiPanel } from './EmojiPanel';
 
 /** GPU-composited keyboard + emoji dock for ChatRoomScreen when native
  *  react-native-keyboard-controller is present. Slides via translateY on the
- *  UI thread during keyboard transitions and settles once at the end, while
- *  locking the dock height on keyboard ↔ emoji swaps so nothing bounces. */
+ *  UI thread during keyboard transitions and settles once at the end, without
+ *  triggering React re-renders of ChatRoomScreen/ChatInputBar while typing. */
 export const ChatKeyboardSyncContainer: React.FC<{
   emojiOpen: boolean;
   bottomInset: number;
-  onKeyboardVisibleChange: (v: boolean) => void;
   onKeyboardTookOverEmoji: () => void;
   onPickEmoji: (emoji: string) => void;
   children: React.ReactNode;
 }> = ({
   emojiOpen,
   bottomInset,
-  onKeyboardVisibleChange,
   onKeyboardTookOverEmoji,
   onPickEmoji,
   children,
 }) => {
+  const restDock = Math.max(0, bottomInset - 2);
   const [emojiDockHeight, setEmojiDockHeight] = useState(292);
   const kbHeightSV = useSharedValue(0);
   const lastKbHeightSV = useSharedValue(292);
+  const lastSyncedDockHeightSV = useSharedValue(292);
   const kbAnimatingSV = useSharedValue(false);
   const settledKbHeightSV = useSharedValue(0);
   const emojiOpenSV = useSharedValue(emojiOpen ? 1 : 0);
+  const restDockSV = useSharedValue(restDock);
 
-  const onVisRef = useRef(onKeyboardVisibleChange);
   const onTakeOverRef = useRef(onKeyboardTookOverEmoji);
+  useEffect(() => {
+    onTakeOverRef.current = onKeyboardTookOverEmoji;
+  }, [onKeyboardTookOverEmoji]);
 
   useEffect(() => {
-    onVisRef.current = onKeyboardVisibleChange;
-    onTakeOverRef.current = onKeyboardTookOverEmoji;
-  }, [onKeyboardVisibleChange, onKeyboardTookOverEmoji]);
+    restDockSV.value = restDock;
+  }, [restDock, restDockSV]);
 
-  const notifyVis = useCallback((v: boolean) => onVisRef.current(v), []);
   const notifyTakeOver = useCallback(() => onTakeOverRef.current(), []);
 
   useEffect(() => {
@@ -61,13 +62,13 @@ export const ChatKeyboardSyncContainer: React.FC<{
         kbAnimatingSV.value = true;
         if (e.height > 120) {
           lastKbHeightSV.value = e.height;
-          runOnJS(setEmojiDockHeight)(e.height);
         }
-        if (e.height > 0) {
-          runOnJS(notifyVis)(true);
-        } else if (emojiOpenSV.value === 0) {
+        // Only release settled spacer on a genuine keyboard close when emoji isn't open.
+        // Never trigger React setState during onStart — synchronous Fabric layout
+        // changes inside onStart can cancel Android's pending IME animation.
+        if (e.height === 0 && emojiOpenSV.value === 0) {
           settledKbHeightSV.value = 0;
-        } else {
+        } else if (e.height === 0 && emojiOpenSV.value === 1) {
           settledKbHeightSV.value = lastKbHeightSV.value;
         }
       },
@@ -86,27 +87,29 @@ export const ChatKeyboardSyncContainer: React.FC<{
         if (e.height > 0) {
           if (e.height > 120) {
             lastKbHeightSV.value = e.height;
-            runOnJS(setEmojiDockHeight)(e.height);
+            if (Math.abs(e.height - lastSyncedDockHeightSV.value) > 4) {
+              lastSyncedDockHeightSV.value = e.height;
+              runOnJS(setEmojiDockHeight)(e.height);
+            }
           }
           settledKbHeightSV.value = e.height;
-          runOnJS(notifyVis)(true);
           if (emojiOpenSV.value === 1) {
             emojiOpenSV.value = 0;
             runOnJS(notifyTakeOver)();
           }
         } else {
-          runOnJS(notifyVis)(false);
           settledKbHeightSV.value = emojiOpenSV.value === 1 ? lastKbHeightSV.value : 0;
         }
       },
     },
-    [notifyVis, notifyTakeOver]
+    [notifyTakeOver]
   );
 
   const chatBodyAnimStyle = useAnimatedStyle(() => {
+    const curDock = Math.max(restDockSV.value, settledKbHeightSV.value);
     const activeSlide =
       kbAnimatingSV.value && emojiOpenSV.value === 0
-        ? Math.max(0, kbHeightSV.value - settledKbHeightSV.value)
+        ? Math.max(0, kbHeightSV.value - curDock)
         : 0;
     return {
       transform: [{ translateY: -activeSlide }],
@@ -116,8 +119,8 @@ export const ChatKeyboardSyncContainer: React.FC<{
   const bottomDockAnimStyle = useAnimatedStyle(() => {
     const h =
       emojiOpenSV.value === 1
-        ? Math.max(settledKbHeightSV.value, lastKbHeightSV.value, kbHeightSV.value)
-        : settledKbHeightSV.value;
+        ? Math.max(restDockSV.value, settledKbHeightSV.value, lastKbHeightSV.value, kbHeightSV.value)
+        : Math.max(restDockSV.value, settledKbHeightSV.value);
     return { height: h };
   });
 

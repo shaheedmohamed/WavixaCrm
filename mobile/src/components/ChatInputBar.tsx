@@ -11,7 +11,6 @@ import React, {
 import {
   Alert,
   I18nManager,
-  Image,
   StyleSheet,
   Text,
   TextInput,
@@ -31,7 +30,6 @@ import {
   setAudioModeAsync,
 } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
-import type { ClipboardImage } from 'expo-clipboard';
 import { Colors } from '../constants/theme';
 import { drafts } from '../services/drafts';
 import { chatService } from '../services/chatService';
@@ -60,7 +58,7 @@ interface ChatInputBarProps {
   /** Long-press the send button → scheduled-message picker. */
   onSchedule?: () => void;
   /** Clipboard carries an image — user tapped the paste chip. */
-  onPasteImage?: (img: ClipboardImage) => void;
+  onPasteImage?: () => void;
   // Enables per-chat drafts + the outbound "typing…" chatstate relay.
   conversationId?: number;
   /** Group members — enables the @mention suggestion list while typing. */
@@ -108,12 +106,13 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     },
     ref
   ) {
-    const [text, setText] = useState('');
+    // Uncontrolled TextInput: textRef holds the live text without re-writing
+    // Android EditText's Editable buffer on every keystroke (prevents Arabic
+    // IME composition resets and cursor/keyboard drops on Fabric).
     const textRef = useRef('');
-    // Caret position — emoji taps insert here, not always at the end.
+    const [hasText, setHasText] = useState(false);
+    const [mentionQuery, setMentionQuery] = useState<string | null>(null);
     const selRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
-    // 'off' = idle | 'hold' = finger still down, release sends | 'lock' =
-    // hands-free (swipe-up or a plain tap) with trash + send buttons.
     const [recMode, setRecModeState] = useState<RecMode>('off');
     const [recordSecs, setRecordSecs] = useState(0);
     const [willCancel, setWillCancel] = useState(false);
@@ -131,13 +130,110 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-    const updateText = useCallback((val: string | ((prev: string) => string)) => {
-      setText((prev) => {
-        const next = typeof val === 'function' ? val(prev) : val;
-        textRef.current = next;
-        return next;
-      });
+    // ── @mentions (groups) ────────────────────────────────────────────
+    type PendingMention = { token: string; jid: string; name: string; phone?: string | null };
+    const mentionsRef = useRef<PendingMention[]>([]);
+    const mentionMembersRef = useRef(mentionMembers);
+    useEffect(() => {
+      mentionMembersRef.current = mentionMembers;
+    }, [mentionMembers]);
+
+    // ── Draft restore + outbound typing relay ────────────────────────
+    const draftLoadedForRef = useRef<number | null>(null);
+    const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const lastTypingSentRef = useRef(0);
+    const typingHadTextRef = useRef(false);
+    const conversationIdRef = useRef(conversationId);
+    useEffect(() => {
+      conversationIdRef.current = conversationId;
+    }, [conversationId]);
+
+    const applyProgrammaticText = useCallback((next: string, focusAfter = false) => {
+      textRef.current = next;
+      const nonEmpty = next.trim().length > 0;
+      setHasText((prev) => (prev === nonEmpty ? prev : nonEmpty));
+      if (inputRef.current) {
+        if (next === '') {
+          inputRef.current.clear?.();
+        } else {
+          inputRef.current.setNativeProps?.({ text: next });
+        }
+      }
+      if (mentionMembersRef.current?.length) {
+        const m = next.match(/(?:^|\s)@([^\s@]*)$/);
+        setMentionQuery(m ? m[1] : null);
+      } else {
+        setMentionQuery((prev) => (prev === null ? prev : null));
+      }
+      if (mentionsRef.current.length) {
+        mentionsRef.current = mentionsRef.current.filter((r) => next.includes(r.token));
+      }
+      if (conversationIdRef.current != null) {
+        if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+        if (next.length > 0) {
+          const cid = conversationIdRef.current;
+          draftTimerRef.current = setTimeout(() => drafts.set(cid, next), 300);
+        } else {
+          drafts.clear(conversationIdRef.current);
+        }
+      }
+      if (focusAfter) {
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }
     }, []);
+
+    const handleChangeText = useCallback((next: string) => {
+      textRef.current = next;
+      const nonEmpty = next.trim().length > 0;
+      setHasText((prev) => (prev === nonEmpty ? prev : nonEmpty));
+
+      if (mentionsRef.current.length) {
+        mentionsRef.current = mentionsRef.current.filter((r) => next.includes(r.token));
+      }
+      if (mentionMembersRef.current?.length) {
+        const m = next.match(/(?:^|\s)@([^\s@]*)$/);
+        const q = m ? m[1] : null;
+        setMentionQuery((prev) => (prev === q ? prev : q));
+      }
+
+      const cid = conversationIdRef.current;
+      if (cid != null) {
+        if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = setTimeout(() => {
+          drafts.set(cid, textRef.current);
+        }, 300);
+        const now = Date.now();
+        if (next.length > 0) {
+          typingHadTextRef.current = true;
+          if (now - lastTypingSentRef.current > 3000) {
+            lastTypingSentRef.current = now;
+            chatService.sendTyping(cid, 'composing');
+          }
+        } else if (typingHadTextRef.current) {
+          typingHadTextRef.current = false;
+          chatService.sendTyping(cid, 'paused');
+        }
+      }
+    }, []);
+
+    useEffect(() => {
+      if (conversationId == null || draftLoadedForRef.current === conversationId) return;
+      draftLoadedForRef.current = conversationId;
+      const saved = drafts.get(conversationId);
+      if (saved && !textRef.current) {
+        applyProgrammaticText(saved, false);
+      }
+    }, [conversationId, applyProgrammaticText]);
+
+    useEffect(
+      () => () => {
+        if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+        if (conversationId != null && typingHadTextRef.current) {
+          chatService.sendTyping(conversationId, 'paused');
+        }
+      },
+      [conversationId]
+    );
 
     // Pre-check mic permission once on mount so starting a voice note skips
     // an extra async permission dialog check when already granted.
@@ -149,23 +245,28 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         .catch(() => {});
     }, []);
 
-    // ── Clipboard image paste (WhatsApp-style) ─────────────────────────
-    const [clipImg, setClipImg] = useState<ClipboardImage | null>(null);
+    // ── Clipboard image hint (NEVER calls getImageAsync automatically!) ──
+    // Calling Clipboard.getImageAsync pops Android 13+'s "pasted from
+    // clipboard" system toast which steals window focus and drops the
+    // keyboard. hasImageAsync checks MIME silently; pixels are read only
+    // when the user taps the Paste button.
+    const [hasClipImg, setHasClipImg] = useState(false);
     const clipDismissedRef = useRef(false);
     const onPasteImageRef = useRef(onPasteImage);
-    onPasteImageRef.current = onPasteImage;
+    useEffect(() => {
+      onPasteImageRef.current = onPasteImage;
+    }, [onPasteImage]);
 
     const checkClipboardImage = useCallback(async () => {
       if (!onPasteImageRef.current) return;
       try {
         const has = await Clipboard.hasImageAsync();
         if (!has) {
-          setClipImg(null);
+          setHasClipImg(false);
           return;
         }
         if (clipDismissedRef.current) return;
-        const img = await Clipboard.getImageAsync({ format: 'png' });
-        setClipImg(img?.data ? img : null);
+        setHasClipImg(true);
       } catch {}
     }, []);
 
@@ -177,22 +278,6 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       });
       return () => sub.remove();
     }, [checkClipboardImage]);
-
-    // ── @mentions (groups) ────────────────────────────────────────────
-    type PendingMention = { token: string; jid: string; name: string; phone?: string | null };
-    const mentionsRef = useRef<PendingMention[]>([]);
-
-    useEffect(() => {
-      if (mentionsRef.current.length) {
-        mentionsRef.current = mentionsRef.current.filter((r) => text.includes(r.token));
-      }
-    }, [text]);
-
-    const mentionQuery = useMemo(() => {
-      if (!mentionMembers?.length) return null;
-      const m = text.match(/(?:^|\s)@([^\s@]*)$/);
-      return m ? m[1] : null;
-    }, [mentionMembers, text]);
 
     const mentionSuggestions = useMemo(() => {
       if (mentionQuery === null) return [];
@@ -215,53 +300,15 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       const jid =
         member.jid || (member.phone ? `${member.phone}@s.whatsapp.net` : null);
       if (!jid) return;
-      updateText((prev) => prev.replace(/@[^\s@]*$/, `${token} `));
+      const next = textRef.current.replace(/@[^\s@]*$/, `${token} `);
       if (!mentionsRef.current.some((r) => r.token === token && r.jid === jid)) {
         mentionsRef.current = [
           ...mentionsRef.current,
           { token, jid, name, phone: member.phone ?? null },
         ];
       }
-      requestAnimationFrame(() => inputRef.current?.focus());
+      applyProgrammaticText(next, true);
     };
-
-    // ── Draft restore + outbound typing relay ────────────────────────
-    const draftLoadedForRef = useRef<number | null>(null);
-    const lastTypingSentRef = useRef(0);
-    const typingHadTextRef = useRef(false);
-
-    useEffect(() => {
-      if (conversationId == null || draftLoadedForRef.current === conversationId) return;
-      draftLoadedForRef.current = conversationId;
-      const saved = drafts.get(conversationId);
-      if (saved && !textRef.current) updateText(saved);
-    }, [conversationId, updateText]);
-
-    useEffect(() => {
-      if (conversationId != null) {
-        drafts.set(conversationId, text);
-        const now = Date.now();
-        if (text.length > 0) {
-          typingHadTextRef.current = true;
-          if (now - lastTypingSentRef.current > 3000) {
-            lastTypingSentRef.current = now;
-            chatService.sendTyping(conversationId, 'composing');
-          }
-        } else if (typingHadTextRef.current) {
-          typingHadTextRef.current = false;
-          chatService.sendTyping(conversationId, 'paused');
-        }
-      }
-    }, [text, conversationId]);
-
-    useEffect(
-      () => () => {
-        if (conversationId != null && typingHadTextRef.current) {
-          chatService.sendTyping(conversationId, 'paused');
-        }
-      },
-      [conversationId]
-    );
 
     const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
 
@@ -279,14 +326,14 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         const cursor = s + emoji.length;
         selRef.current = { start: cursor, end: cursor };
         const next = prev.slice(0, s) + emoji + prev.slice(en);
-        updateText(next);
+        applyProgrammaticText(next, false);
         requestAnimationFrame(() => {
           inputRef.current?.setNativeProps?.({
             selection: { start: cursor, end: cursor },
           });
         });
       },
-      [updateText]
+      [applyProgrammaticText]
     );
 
     useImperativeHandle(
@@ -296,17 +343,16 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
           inputRef.current?.focus();
         },
         appendText: (snippet: string) => {
-          updateText((prev) => (prev ? `${prev} ${snippet}` : snippet));
-          requestAnimationFrame(() => inputRef.current?.focus());
+          const prev = textRef.current;
+          applyProgrammaticText(prev ? `${prev} ${snippet}` : snippet, true);
         },
         setText: (value: string) => {
-          updateText(value);
-          requestAnimationFrame(() => inputRef.current?.focus());
+          applyProgrammaticText(value, true);
         },
         getText: () => textRef.current,
         insertEmoji,
       }),
-      [updateText, insertEmoji]
+      [applyProgrammaticText, insertEmoji]
     );
 
     useEffect(() => {
@@ -344,8 +390,8 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         refs.push({ jid: rec.jid, phone: rec.phone ?? digits, name: rec.name });
       }
       mentionsRef.current = [];
-      updateText('');
       selRef.current = { start: 0, end: 0 };
+      applyProgrammaticText('', false);
       if (conversationId != null) {
         drafts.clear(conversationId);
         typingHadTextRef.current = false;
@@ -404,7 +450,6 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
           await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
           await recorder.prepareToRecordAsync();
           if (recModeRef.current === 'off') {
-            // Cancelled while preparing
             restorePlaybackAudioMode();
             return;
           }
@@ -467,11 +512,13 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     }, [onSendVoice, recPaused, recorder, setRecMode]);
 
     const startRecordingRef = useRef(startRecording);
-    startRecordingRef.current = startRecording;
     const cancelRecordingRef = useRef(cancelRecording);
-    cancelRecordingRef.current = cancelRecording;
     const finishAndSendRecordingRef = useRef(finishAndSendRecording);
-    finishAndSendRecordingRef.current = finishAndSendRecording;
+    useEffect(() => {
+      startRecordingRef.current = startRecording;
+      cancelRecordingRef.current = cancelRecording;
+      finishAndSendRecordingRef.current = finishAndSendRecording;
+    }, [startRecording, cancelRecording, finishAndSendRecording]);
 
     const beginHoldRecord = useCallback(() => {
       recVibrate();
@@ -498,7 +545,6 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     }, []);
 
     const cancelSign = I18nManager.isRTL ? -1 : 1;
-    const hasText = text.trim().length > 0;
 
     useEffect(() => {
       panEnabledSV.value = recMode !== 'lock' && !hasText;
@@ -551,13 +597,20 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       ]
     );
 
-    const padBottom = isKeyboardVisible || emojiOpen ? 6 : Math.max(bottomInset, 8);
+    const padBottom =
+      bottomInset === 0
+        ? 6
+        : isKeyboardVisible || emojiOpen
+          ? 6
+          : Math.max(bottomInset, 8);
 
     return (
       <View>
-        {clipImg && onPasteImage && (
+        {hasClipImg && onPasteImage && (
           <View style={styles.pasteBar}>
-            <Image source={{ uri: clipImg.data }} style={styles.pasteThumb} />
+            <View style={styles.pasteIconBox}>
+              <Ionicons name="image-outline" size={22} color={Colors.primary} />
+            </View>
             <View style={styles.pasteBody}>
               <Text style={styles.pasteTitle}>صورة في الحافظة</Text>
               <Text style={styles.pasteSub}>اضغط لصق لإرسالها</Text>
@@ -566,8 +619,8 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
               style={styles.pasteBtn}
               activeOpacity={0.8}
               onPress={() => {
-                onPasteImage(clipImg);
-                setClipImg(null);
+                onPasteImage();
+                setHasClipImg(false);
               }}
             >
               <Ionicons name="clipboard-outline" size={15} color="#FFFFFF" />
@@ -576,7 +629,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
             <TouchableOpacity
               onPress={() => {
                 clipDismissedRef.current = true;
-                setClipImg(null);
+                setHasClipImg(false);
               }}
               hitSlop={8}
             >
@@ -741,15 +794,16 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                   />
                 </TouchableOpacity>
 
-                {!hasText && (
-                  <TouchableOpacity
-                    onPress={onOpenCameraQuick}
-                    style={styles.insideIconBtn}
-                    hitSlop={6}
-                  >
-                    <Ionicons name="camera-outline" size={21} color="#667781" />
-                  </TouchableOpacity>
-                )}
+                {/* Keep mounted at fixed index so Fabric doesn't insert/remove
+                    a sibling before TextInput on the first typed character. */}
+                <TouchableOpacity
+                  onPress={onOpenCameraQuick}
+                  disabled={hasText}
+                  style={[styles.insideIconBtn, hasText && styles.hiddenIconBtn]}
+                  hitSlop={6}
+                >
+                  <Ionicons name="camera-outline" size={21} color="#667781" />
+                </TouchableOpacity>
               </View>
 
               <TextInput
@@ -757,8 +811,8 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                 style={styles.textInput}
                 placeholder="اكتب رسالة..."
                 placeholderTextColor="#8696A0"
-                value={text}
-                onChangeText={updateText}
+                defaultValue=""
+                onChangeText={handleChangeText}
                 onSelectionChange={(e) => {
                   selRef.current = e.nativeEvent.selection;
                 }}
@@ -800,11 +854,13 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 6,
   },
-  pasteThumb: {
-    width: 44,
-    height: 44,
+  pasteIconBox: {
+    width: 40,
+    height: 40,
     borderRadius: 8,
     backgroundColor: '#E9EDEF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   pasteBody: {
     flex: 1,
@@ -920,6 +976,9 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  hiddenIconBtn: {
+    display: 'none',
   },
   textInput: {
     flex: 1,

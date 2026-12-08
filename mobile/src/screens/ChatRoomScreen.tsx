@@ -2622,12 +2622,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       .catch(() => {});
   }, []);
 
-  const handlePasteImage = useCallback(
-    (img: Clipboard.ClipboardImage) => {
-      void pasteClipboardImage(img);
-    },
-    [pasteClipboardImage]
-  );
+  const handlePasteImage = useCallback(() => {
+    void pasteClipboardImage();
+  }, [pasteClipboardImage]);
 
   const handleOpenCameraQuick = useCallback(() => setCameraVisible(true), []);
   const handleOpenQuickReplies = useCallback(() => setQuickRepliesVisible(true), []);
@@ -3073,8 +3070,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   open keyboard every time a message was long-pressed. */}
               <ChatInputBar
                 ref={composerRef}
-                bottomInset={insets.bottom}
-                isKeyboardVisible={isKeyboardVisible}
+                bottomInset={HAS_KEYBOARD_SYNC ? 0 : insets.bottom}
+                isKeyboardVisible={HAS_KEYBOARD_SYNC ? false : isKeyboardVisible}
                 emojiOpen={emojiOpen}
                 onToggleEmoji={handleToggleEmoji}
                 onFocusInput={handleInputFocus}
@@ -3096,7 +3093,6 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               <ChatKeyboardSyncContainer
                 emojiOpen={emojiOpen}
                 bottomInset={insets.bottom}
-                onKeyboardVisibleChange={setIsKeyboardVisible}
                 onKeyboardTookOverEmoji={handleKeyboardTookOverEmoji}
                 onPickEmoji={handlePickEmoji}
               >
