@@ -52,4 +52,40 @@ class AppReleaseController extends Controller
             ], $splits),
         ]);
     }
+
+    /**
+     * Mobile crash/error telemetry — devices POST JS fatal errors and the
+     * error-boundary render crash here so we can actually see why the app
+     * "يقفل لوحده" in production (Hermes stack + app version + device).
+     */
+    public function reportError(\Illuminate\Http\Request $request)
+    {
+        $data = $request->validate([
+            'kind' => 'required|string|max:40',
+            'message' => 'nullable|string|max:4000',
+            'stack' => 'nullable|string|max:9000',
+            'app_version' => 'nullable|string|max:40',
+            'version_code' => 'nullable|integer',
+            'device' => 'nullable|string|max:120',
+            'screen' => 'nullable|string|max:120',
+        ]);
+
+        try {
+            \Illuminate\Support\Facades\Log::error('MOBILE-APP-CRASH', [
+                'kind' => $data['kind'],
+                'app_version' => $data['app_version'] ?? null,
+                'version_code' => $data['version_code'] ?? null,
+                'device' => $data['device'] ?? null,
+                'screen' => $data['screen'] ?? null,
+                'user_id' => $request->user()?->id,
+                'message' => mb_substr((string) ($data['message'] ?? ''), 0, 2000),
+                'stack' => mb_substr((string) ($data['stack'] ?? ''), 0, 6000),
+                'ip' => $request->ip(),
+            ]);
+        } catch (\Throwable $e) {
+            // Logging failure must never break the report endpoint itself.
+        }
+
+        return response()->json(['success' => true]);
+    }
 }

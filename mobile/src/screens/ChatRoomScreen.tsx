@@ -1293,7 +1293,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           text,
           replyId,
           conversation.session_id,
-          mentionJids
+          mentionJids,
+          tempId
         );
         if (res && res.success !== false) {
           const serverMsg: Message | undefined = res.message;
@@ -1449,6 +1450,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             sessionId: conversation.session_id,
             replyToId: replyId,
             editSpec,
+            clientRef: tempId,
             onUploadProgress: (pct) => {
               setMessages((prev) =>
                 prev.map((m) =>

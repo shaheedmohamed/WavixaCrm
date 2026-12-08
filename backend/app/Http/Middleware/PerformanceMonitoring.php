@@ -23,13 +23,17 @@ class PerformanceMonitoring
         $response->headers->set('X-Response-Time', round($duration, 2) . 'ms');
 
         if ($duration > 500) {
-            Log::warning('Slow request detected', [
-                'method' => $request->getMethod(),
-                'url' => $request->url(),
-                'duration_ms' => round($duration, 2),
-                'ip' => $request->ip(),
-                'user_id' => $request->user()?->id,
-            ]);
+            try {
+                Log::warning('Slow request detected', [
+                    'method' => $request->getMethod(),
+                    'url' => $request->url(),
+                    'duration_ms' => round($duration, 2),
+                    'ip' => $request->ip(),
+                    'user_id' => $request->user()?->id,
+                ]);
+            } catch (\Throwable $e) {
+                // A log-permission hiccup must never turn into a 500.
+            }
         }
 
         return $response;

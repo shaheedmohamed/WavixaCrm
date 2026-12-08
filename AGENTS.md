@@ -415,6 +415,24 @@ DONE, rows never change — no error anywhere). Burned once (2026-11-27):
 
 Same rule applies to `wavixa-queue.service` on the main platform.
 
+## Root cron poisons www-data writes — log ownership gotcha (2026-12-08)
+
+Root's crontab runs `php artisan schedule:run` every minute, so the FIRST
+writer of each `storage/logs/laravel-YYYY-MM-DD.log` is root — the file is
+created root:root 0644 and php-fpm (www-data) can't append. Any request
+that hits `Log::` then throws "Unable to open stream" INSIDE the response
+path → generic `500 Server error` even though the work already succeeded
+(2026-12-08: forwards were delivered AND logged as `500` → the app showed
+"فشل" and users retried → duplicate forwards). Symptom signature: 500s
+that still complete server-side + 500 bursts on `message-received`.
+Permanent fix applied: `permission => 0666` on the `single`+`daily`
+channels in `config/logging.php` (BOTH backends — keep in sync), a
+try/catch around `Log::warning` in `PerformanceMonitoring`, and
+`chown -R www-data:www-data backend/storage` (root cron had also claimed
+`storage/app/avatars`, `firebase`, `backups`, `apk-release.json`). If
+scheduled commands ever create NEW files outside `storage/logs` at
+request-time paths, chown them too — or move schedule:run to www-data.
+
 ## Engine location
 
 `wavixa-engine.service` runs `/var/www/Wavixa/whatsapp-engine/dist/index.js`.

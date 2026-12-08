@@ -2292,6 +2292,43 @@ class CrmController extends Controller
             ->unique()->take(50)->values()->all();
     }
 
+    /**
+     * Idempotent send lookup — the app stamps every optimistic bubble with a
+     * client_ref that survives retries, so a retry after a failed-looking
+     * response (e.g. a 500 raised after the send already landed, like the
+     * 2026-12-08 root-owned laravel.log incident) returns the ORIGINAL row
+     * instead of double-sending the same content.
+     */
+    private function findClientRefDuplicate(WhatsAppConversation $conversation, ?string $clientRef): ?WhatsAppMessage
+    {
+        $ref = mb_substr(trim((string) $clientRef), 0, 80);
+        if ($ref === '') {
+            return null;
+        }
+        $existing = WhatsAppMessage::where('conversation_id', $conversation->id)
+            ->where('direction', 'outgoing')
+            ->where('created_at', '>=', now()->subMinutes(15))
+            ->where('payload->client_ref', $ref)
+            ->latest('id')
+            ->first();
+        $existing?->loadMissing('sentBy:id,name');
+        return $existing;
+    }
+
+    /** Persist the app's idempotency key on the stored row (best effort). */
+    private function stampClientRef(?WhatsAppMessage $msg, ?string $clientRef): void
+    {
+        $ref = mb_substr(trim((string) $clientRef), 0, 80);
+        if (!$msg || $ref === '') {
+            return;
+        }
+        try {
+            $msg->update(['payload' => array_merge($msg->payload ?? [], ['client_ref' => $ref])]);
+        } catch (\Throwable $e) {
+            // A dedupe nicety must never fail the send itself.
+        }
+    }
+
     /** Record an auditable CRM action (who did what, on which conversation). */
     private function audit(string $action, array $meta = [], ?int $conversationId = null, ?int $sessionId = null, ?int $messageId = null): void
     {
@@ -2916,6 +2953,11 @@ class CrmController extends Controller
         $text = trim($request->message);
         $mentions = $this->sanitizeMentionJids($request->input('mentions'));
 
+        $clientRef = $request->input('client_ref');
+        if ($dup = $this->findClientRefDuplicate($conversation, $clientRef)) {
+            return response()->json(['success' => true, 'message' => $dup, 'deduped' => true]);
+        }
+
         try {
             $payload = [
                 'sessionId' => $token,
@@ -2987,6 +3029,7 @@ class CrmController extends Controller
                 }
             }
             $msgRecord?->loadMissing('sentBy:id,name');
+            $this->stampClientRef($msgRecord, $clientRef);
             if ($msgRecord && !empty($msgRecord->mentioned_jids)) {
                 // Resolve @digits tokens → {jid,phone,name} chips so the
                 // response + broadcast render names, not bare numbers.
@@ -3197,6 +3240,12 @@ class CrmController extends Controller
             return response()->json(['success' => false, 'message' => 'عنوان المحادثة غير صالح — لا يمكن الإرسال'], 422);
         }
         $token = $session->session_token ?: (string) $session->id;
+
+        $clientRef = $request->input('client_ref');
+        if ($dup = $this->findClientRefDuplicate($conversation, $clientRef)) {
+            return response()->json(['success' => true, 'message' => $dup, 'deduped' => true]);
+        }
+
         $type = $request->type;
         $caption = $request->caption ?? '';
 
@@ -3419,6 +3468,7 @@ class CrmController extends Controller
                     \Illuminate\Support\Facades\DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
                 }
             }
+            $this->stampClientRef($msgRecord, $clientRef);
             $msgRecord?->loadMissing('sentBy:id,name');
             if ($msgRecord && !empty($msgRecord->mentioned_jids)) {
                 $this->decorateMentions($conversation, collect([$msgRecord]));
@@ -3915,6 +3965,21 @@ class CrmController extends Controller
             ->whereIn('id', $request->target_conversation_ids)
             ->get();
 
+        // Idempotent forwards: the app passes one client_ref per forward
+        // batch — a retry after a failed-looking 500 returns the cached
+        // result instead of forwarding the same content a second time.
+        $fwdRefKey = null;
+        $clientRef = mb_substr(trim((string) $request->input('client_ref', '')), 0, 80);
+        if ($clientRef !== '') {
+            $fwdRefKey = 'crm_fwd_ref_' . sha1($request->user()->id . '|' . $clientRef);
+            try {
+                $cached = Cache::get($fwdRefKey);
+                if (is_array($cached) && array_key_exists('success', $cached)) {
+                    return response()->json($cached);
+                }
+            } catch (\Throwable $e) { /* cache miss path — proceed */ }
+        }
+
         $results = [];
         foreach ($targets as $conv) {
             // A chat held by a colleague rejects forwarded replies too.
@@ -3941,11 +4006,15 @@ class CrmController extends Controller
 
         $ok = collect($results)->where('success')->count();
 
-        return response()->json([
+        $body = [
             'success' => $ok > 0,
             'results' => $results,
             'message' => $ok ? "تم تحويل {$ok} رسالة" : 'فشل التحويل',
-        ]);
+        ];
+        if ($fwdRefKey) {
+            try { Cache::put($fwdRefKey, $body, 120); } catch (\Throwable $e) {}
+        }
+        return response()->json($body);
     }
 
     /**

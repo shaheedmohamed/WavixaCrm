@@ -14,11 +14,14 @@ import { UpdateGate } from '../components/UpdateGate';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { realtime, ownerIdFor } from '../services/realtime';
 import { callService } from '../services/callService';
+import { installGlobalErrorReporter, reportAppError } from '../services/crashReport';
 import {
   initCallChannel,
   handleInitialCallNotification,
   cancelCallNotificationOnIdle,
 } from '../services/callPush';
+
+installGlobalErrorReporter();
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -33,6 +36,7 @@ class AppErrorBoundary extends React.Component<
 
   componentDidCatch(error: unknown) {
     console.error('[AppErrorBoundary]', error);
+    reportAppError('error-boundary', error);
   }
 
   render() {

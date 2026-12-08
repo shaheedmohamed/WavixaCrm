@@ -142,6 +142,10 @@ Route::middleware(['api', HandleCors::class])->group(function () {
     // before login. Returns only APK metadata, no account data.
     Route::get('/app-release/latest', [\App\Http\Controllers\Api\AppReleaseController::class, 'latest'])
         ->middleware('throttle:public');
+    // Mobile crash/error telemetry — public & cheap: devices can crash before
+    // login, and a dying process can't reliably reach authenticated routes.
+    Route::post('/app-release/report-error', [\App\Http\Controllers\Api\AppReleaseController::class, 'reportError'])
+        ->middleware('throttle:public');
 
     // CRM Pricing & Plans (Public + Authenticated quote & catalog)
     Route::get('/crm/plans', [\App\Http\Controllers\Api\CrmPricingController::class, 'index'])

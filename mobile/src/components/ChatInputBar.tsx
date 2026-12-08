@@ -11,6 +11,7 @@ import React, {
 import {
   Alert,
   I18nManager,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -86,6 +87,54 @@ const recVibrate = () => {
   } catch {}
 };
 
+// ── Programmatic text writes on Android Fabric ─────────────────────────
+// `inputRef.clear()` is dispatched with the `mostRecentEventCount` captured
+// at the last render — a paste/IME batch bumps the native counter before JS
+// re-renders, so `canUpdateWithEventCount` silently drops the clear and the
+// pasted text resurrects, then re-sends glued to the next message.
+// `setNativeProps({text})` is worse on Fabric: it lands in the shadow node's
+// `nativeProps_DEPRECATED`, which UIManager re-merges over every subsequent
+// commit, sticking `text` as a persistent prop that state pushes keep
+// re-applying. `setTextAndSelection` writes the buffer + cursor atomically
+// in native code instead, and `nativeEventCount` only ever increments via
+// the text watcher, so Int32.MAX_VALUE can never be rejected as stale.
+const ANDROID_TEXT_INPUT_COMMANDS: {
+  setTextAndSelection?: (
+    ref: unknown,
+    eventCount: number,
+    text: string | null,
+    start: number,
+    end: number
+  ) => void;
+} | null =
+  Platform.OS === 'android'
+    ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('react-native/Libraries/Components/TextInput/AndroidTextInputNativeComponent')
+        .Commands
+    : null;
+const FORCED_EVENT_COUNT = 0x7fffffff;
+
+function setNativeTextAndSelection(
+  instance: React.ComponentRef<typeof TextInput> | null,
+  next: string,
+  caret?: number
+): void {
+  if (!instance) return;
+  const pos = Math.max(0, Math.min(caret ?? next.length, next.length));
+  const host =
+    (instance as { getNativeRef?: () => unknown }).getNativeRef?.() ?? instance;
+  if (ANDROID_TEXT_INPUT_COMMANDS?.setTextAndSelection) {
+    ANDROID_TEXT_INPUT_COMMANDS.setTextAndSelection(host, FORCED_EVENT_COUNT, next, pos, pos);
+    return;
+  }
+  const legacy = instance as { clear?: () => void; setNativeProps?: (p: object) => void };
+  if (next === '') {
+    legacy.clear?.();
+  } else {
+    legacy.setNativeProps?.({ text: next });
+  }
+}
+
 const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
   function ChatInputBar(
     {
@@ -148,17 +197,11 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       conversationIdRef.current = conversationId;
     }, [conversationId]);
 
-    const applyProgrammaticText = useCallback((next: string, focusAfter = false) => {
+    const applyProgrammaticText = useCallback((next: string, focusAfter = false, caretPos?: number) => {
       textRef.current = next;
       const nonEmpty = next.trim().length > 0;
       setHasText((prev) => (prev === nonEmpty ? prev : nonEmpty));
-      if (inputRef.current) {
-        if (next === '') {
-          inputRef.current.clear?.();
-        } else {
-          inputRef.current.setNativeProps?.({ text: next });
-        }
-      }
+      setNativeTextAndSelection(inputRef.current, next, caretPos);
       if (mentionMembersRef.current?.length) {
         const m = next.match(/(?:^|\s)@([^\s@]*)$/);
         setMentionQuery(m ? m[1] : null);
@@ -326,12 +369,16 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         const cursor = s + emoji.length;
         selRef.current = { start: cursor, end: cursor };
         const next = prev.slice(0, s) + emoji + prev.slice(en);
-        applyProgrammaticText(next, false);
-        requestAnimationFrame(() => {
-          inputRef.current?.setNativeProps?.({
-            selection: { start: cursor, end: cursor },
+        // One atomic native write: text + cursor land together, no second
+        // selection command racing the user's next keystroke.
+        applyProgrammaticText(next, false, cursor);
+        if (Platform.OS !== 'android') {
+          requestAnimationFrame(() => {
+            inputRef.current?.setNativeProps?.({
+              selection: { start: cursor, end: cursor },
+            });
           });
-        });
+        }
       },
       [applyProgrammaticText]
     );

@@ -46,6 +46,9 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  // One ref per modal session: the backend dedupes retries carrying the
+  // same client_ref, so a failed-looking response can't double-forward.
+  const forwardBatchRef = useRef<string | null>(null);
   const [starting, setStarting] = useState(false);
   // Optional note sent as a normal text message to every selected chat
   // after the forwards land — e.g. typing the order code with the forward.
@@ -149,12 +152,22 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
     if (list.length === 0 || selected.length === 0 || sending) return;
     setSending(true);
     const ids = selected.map((c) => c.id);
+    if (!forwardBatchRef.current) {
+      forwardBatchRef.current = `fwdb_${Date.now().toString(36)}_${Math.random()
+        .toString(36)
+        .slice(2, 8)}`;
+    }
+    const batch = forwardBatchRef.current;
     const okConvs = new Set<number>();
     const errors = new Map<number, string>();
     try {
       for (const m of list) {
         try {
-          const res = await chatService.forwardMessage(m.message_id || m.id, ids);
+          const res = await chatService.forwardMessage(
+            m.message_id || m.id,
+            ids,
+            `${batch}_${m.id ?? m.message_id}`
+          );
           for (const r of res.results || []) {
             if (r.success) okConvs.add(r.conversation_id);
             else if (!errors.has(r.conversation_id)) {

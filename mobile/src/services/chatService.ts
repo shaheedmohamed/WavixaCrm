@@ -97,6 +97,7 @@ export const chatService = {
     replyToId?: string | null,
     sessionId?: number,
     mentions?: string[] | null,
+    clientRef?: string,
   ) {
     const payload: Record<string, any> = {
       conversation_id: conversationId,
@@ -105,6 +106,7 @@ export const chatService = {
     if (replyToId) payload.reply_to_id = replyToId;
     if (sessionId) payload.session_id = sessionId;
     if (mentions?.length) payload.mentions = mentions;
+    if (clientRef) payload.client_ref = clientRef;
 
     const response = await apiClient.post('/crm/messages/send', payload);
     return response.data;
@@ -139,6 +141,7 @@ export const chatService = {
       sessionId?: number;
       replyToId?: string | null;
       editSpec?: MediaEditSpec | null;
+      clientRef?: string;
       onUploadProgress?: (percent: number) => void;
     } = {}
   ) {
@@ -149,6 +152,7 @@ export const chatService = {
     if (options.sessionId) formData.append('session_id', String(options.sessionId));
     if (options.replyToId) formData.append('reply_to_id', options.replyToId);
     if (options.editSpec) formData.append('edit_spec', JSON.stringify(options.editSpec));
+    if (options.clientRef) formData.append('client_ref', options.clientRef);
 
     const filename = file.name || file.uri.split('/').pop() || (type === 'image' ? 'photo.jpg' : type === 'video' ? 'video.mp4' : 'upload.bin');
     let mime = file.mimeType;
@@ -365,10 +369,11 @@ export const chatService = {
     return response.data;
   },
 
-  async forwardMessage(messageId: string | number, targetConversationIds: number[]) {
+  async forwardMessage(messageId: string | number, targetConversationIds: number[], clientRef?: string) {
     const response = await apiClient.post('/crm/messages/forward', {
       message_id: messageId,
       target_conversation_ids: targetConversationIds,
+      ...(clientRef ? { client_ref: clientRef } : {}),
     });
     return response.data;
   },
