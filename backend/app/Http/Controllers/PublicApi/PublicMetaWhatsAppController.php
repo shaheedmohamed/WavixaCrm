@@ -101,13 +101,17 @@ class PublicMetaWhatsAppController extends Controller
                 ->setApiKeyId($request->attributes->get('api_key')?->id);
             $fallback = !empty($data['template']) ? $this->resolveTemplate($user->id, $data['template']) : null;
 
-            try {
-                $message = $messaging->sendTextMessage($phone, $data['to'], $data['message']);
-            } catch (\Throwable $e) {
-                if ($fallback && $this->isWindowError($e)) {
-                    $message = $messaging->sendTemplateMessage($phone, $data['to'], $fallback, []);
-                } else {
-                    throw $e;
+            if ($fallback && !$this->hasOpenServiceWindow($phone->id, $data['to'])) {
+                $message = $messaging->sendTemplateMessage($phone, $data['to'], $fallback, []);
+            } else {
+                try {
+                    $message = $messaging->sendTextMessage($phone, $data['to'], $data['message']);
+                } catch (\Throwable $e) {
+                    if ($fallback && $this->isWindowError($e)) {
+                        $message = $messaging->sendTemplateMessage($phone, $data['to'], $fallback, []);
+                    } else {
+                        throw $e;
+                    }
                 }
             }
 
@@ -158,8 +162,11 @@ class PublicMetaWhatsAppController extends Controller
             // Free-form first: inside the 24h window the rendered template
             // body goes out as a free "service conversation" message;
             // Meta's closed-window error falls back to the real template.
+            // Only when the window is provably open — Meta can accept a text
+            // send and still fail it asynchronously with 131047, bypassing
+            // the catch below.
             $freeText = $this->renderTemplateText($template, $data['variables'] ?? []);
-            if (!empty($freeText)) {
+            if (!empty($freeText) && $this->hasOpenServiceWindow($phone->id, $data['to'])) {
                 try {
                     $message = $messaging->sendTextMessage($phone, $data['to'], $freeText);
                 } catch (\Throwable $e) {
@@ -446,6 +453,22 @@ class PublicMetaWhatsAppController extends Controller
         return is_numeric($ref)
             ? (clone $query)->find($ref) ?? (clone $query)->where('name', $ref)->first()
             : (clone $query)->where('name', $ref)->first();
+    }
+
+    /**
+     * True when the recipient has an open 24h service window — i.e. an
+     * incoming message from them on this phone number within ~23h.
+     */
+    private function hasOpenServiceWindow(int $phoneNumberId, string $to): bool
+    {
+        $peer = preg_replace('/\D/', '', $to) ?: $to;
+        $last = MetaTestMessage::where('phone_number_id', $phoneNumberId)
+            ->where('direction', MetaTestMessage::DIRECTION_INCOMING)
+            ->where('from_phone', $peer)
+            ->latest('id')
+            ->value('created_at');
+
+        return $last !== null && \Illuminate\Support\Carbon::parse($last)->gt(now()->subHours(23));
     }
 
     /**

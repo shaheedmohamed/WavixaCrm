@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Modules\MetaTest\Models\MetaTestCampaign;
 use App\Modules\MetaTest\Models\MetaTestCampaignRecipient;
+use App\Modules\MetaTest\Models\MetaTestMessage;
 use App\Modules\MetaTest\Models\MetaTestTemplate;
 use App\Modules\MetaTest\Services\MetaTestMessagingService;
 use App\Services\SubscriptionService;
@@ -174,17 +175,18 @@ class ProcessMetaTestCampaignJob implements ShouldQueue
     }
 
     /**
-     * "auto" campaigns always try free-form text first. When Meta rejects
-     * it with a closed-window error (131047 / 132xxx re-engagement family)
-     * we fall back to the approved template. Trying first is more accurate
-     * than checking local inbound history, which only works when the
-     * webhook is already receiving messages.
+     * "auto" campaigns try free-form text first when the 24h window is
+     * provably open (recent inbound row). When Meta rejects it with a
+     * closed-window error (131047 / 132xxx re-engagement family) we fall
+     * back to the approved template. The inbound check is required: Meta
+     * can accept a text send and still fail it asynchronously with 131047,
+     * which never throws — so "try first" alone silently drops messages.
      */
     protected function sendAuto(MetaTestMessagingService $messaging, MetaTestCampaign $campaign, $phone, MetaTestCampaignRecipient $recipient)
     {
         $text = $this->resolveFreeFormText($campaign, $recipient);
 
-        if (!empty($text)) {
+        if (!empty($text) && $this->hasOpenServiceWindow($phone->id, $recipient->phone)) {
             try {
                 return $messaging->sendTextMessage($phone, $recipient->phone, $text);
             } catch (\Throwable $e) {
@@ -205,6 +207,22 @@ class ProcessMetaTestCampaignJob implements ShouldQueue
             $campaign->template,
             $this->buildComponents($campaign->template, $recipient)
         );
+    }
+
+    /**
+     * True when the recipient messaged this number within ~23h — an open
+     * customer-service window where free-form text will actually deliver.
+     */
+    protected function hasOpenServiceWindow(int $phoneNumberId, string $to): bool
+    {
+        $peer = preg_replace('/\D/', '', $to) ?: $to;
+        $last = MetaTestMessage::where('phone_number_id', $phoneNumberId)
+            ->where('direction', MetaTestMessage::DIRECTION_INCOMING)
+            ->where('from_phone', $peer)
+            ->latest('id')
+            ->value('created_at');
+
+        return $last !== null && \Illuminate\Support\Carbon::parse($last)->gt(now()->subHours(23));
     }
 
     protected function isWindowError(\Throwable $e): bool
