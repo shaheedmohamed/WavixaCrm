@@ -27,6 +27,7 @@ class SellerBotSetting extends Model
         'context_limit',
         'human_pause_minutes',
         'guard_exempt_phones',
+        'owner_notify_phone',
     ];
 
     protected $casts = [

@@ -516,3 +516,11 @@ Three reliability systems live on top of the core bot:
   engine → echoed back in the webhook → they never self-pause. Each human
   message extends the window; expiry alone resumes the bot on the next
   customer text. `human_pause_minutes=0` disables the feature.
+  2026-12-09: `notifyHandoffNeeded` also sets `ai_disabled_until` (+15m,
+  not owner-locked) when the AI flags `handoff_needed` — the reply
+  promises «خدمة العملاء هتكلمك», so the bot must not step back in.
+  Prompt rule 9 («مش عارف أفضل من إجابة مخترعة») drives it: unknown /
+  out-of-scope / explicit human request → honest "مش متاحة عندي" +
+  `handoff_needed` + `mode=out_of_scope`. Mirrored in the MetaTest port
+  (`/var/www/Wavixa`), which additionally WhatsApps the owner via
+  `guard_exempt_phones[0]` since ExpoPush doesn't exist there.

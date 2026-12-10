@@ -60,6 +60,12 @@ class ProcessSellerBotMessageJob implements ShouldQueue
             return;
         }
 
+        // Staff line — owner_notify_phone only ever RECEIVES handoff pings;
+        // if it texts the store the bot must not treat it as a customer.
+        if (SellerBotService::isStaffNotifyPhone($settings, (string) $conversation->contact_jid)) {
+            return;
+        }
+
         // Serialize turns per conversation — two rapid customer messages must
         // not produce two interleaved AI replies (or a double order).
         $lock = Cache::lock('seller_bot_conv_' . $conversation->id, 110);

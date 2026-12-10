@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  * tracked locally (WhatsApp never tells us what the agent saw).
  */
 return new class extends Migration
-{4
+{
     public function up(): void
     {
         Schema::create('whatsapp_statuses', function (Blueprint $table) {

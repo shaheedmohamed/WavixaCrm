@@ -135,6 +135,21 @@ class SellerBotService
                 || str_ends_with((string) $s->phone_number, $contactDigits));
     }
 
+    /**
+     * The handoff notify target (owner_notify_phone) is STAFF, not a
+     * customer — it only ever receives «محتاج تدخل بشري» pings. If it
+     * texts the store, the bot must never sell back to it.
+     */
+    public static function isStaffNotifyPhone(?SellerBotSetting $settings, string $peer): bool
+    {
+        $notify = preg_replace('/\D/', '', (string) ($settings?->owner_notify_phone ?? ''));
+        if (strlen($notify) < 8) {
+            return false;
+        }
+        $peer = preg_replace('/\D/', '', $peer);
+        return $peer !== '' && (str_ends_with($peer, $notify) || str_ends_with($notify, $peer));
+    }
+
     public static function isExemptContact(SellerBotSetting $settings, string $contactDigits): bool
     {
         foreach ((array) ($settings->guard_exempt_phones ?? []) as $exempt) {
@@ -359,6 +374,15 @@ class SellerBotService
             $detectedAddress
         );
 
+        // Anti-hallucination signal: is there ANY legitimate basis for naming a
+        // product this turn? (focused hits, ad resolution, active items, or the
+        // customer's own text overlapping a catalog name). Without it the model
+        // may still grab a random product from the index and pitch it.
+        $hasProductSignal = !empty($focusedProducts)
+            || !empty($activeItemsForQuote)
+            || !empty($ad)
+            || $this->textHasCatalogSignal($searchText, $catalog);
+
         $this->setTyping($session, $conversation->contact_jid, true);
 
         try {
@@ -384,6 +408,57 @@ class SellerBotService
         }
 
         $cleanReply = $this->cleanReply((string) ($result['reply'] ?? ''));
+
+        // Anti-hallucination guard — customer never mentioned any product and
+        // nothing legit is in focus, yet the model attached one anyway. One
+        // corrective retry; if that also leaks a product, fall back to a
+        // product-free reply. Always strip the invented ids so memory,
+        // last_products and order_ready aren't poisoned downstream.
+        if (!$hasProductSignal && ($this->resultNamesProduct($result, $cleanReply, $catalog))) {
+            $strippedIds = array_values(array_unique(array_filter(array_merge(
+                array_map('strval', (array) ($result['focused_product_ids'] ?? [])),
+                collect((array) ($result['items'] ?? []))->pluck('product_id')->map('strval')->all()
+            ))));
+            $fixed = null;
+            try {
+                $retry = $this->generate(
+                    $settings,
+                    $conversation,
+                    $state,
+                    $body,
+                    $knowledge,
+                    [],
+                    $catalog,
+                    $contextRows,
+                    $olderAnchorsNote,
+                    $recentStoreFollowup,
+                    $quoteNote,
+                    'تصحيح إلزامي على ردك السابق: العميل لم يذكر أي منتج في رسايله إطلاقاً — ممنوع نهائياً تسمي أو تقترح منتج معين في ردك، وممنوع تحط focused_product_ids أو items أو order_ready=true. جاوب على سؤاله العام فقط ولو محتاج تعرف المنتج اسأله بذوق اسمه أو وصفه.'
+                );
+                $retryReply = $this->cleanReply((string) ($retry['reply'] ?? ''));
+                if ($retryReply !== '' && !$this->resultNamesProduct($retry, $retryReply, $catalog)) {
+                    $fixed = $retry;
+                    $cleanReply = $retryReply;
+                }
+            } catch (\Throwable $ignored) {
+            }
+            if ($fixed) {
+                $result = $fixed;
+            } else {
+                $result['focused_product_ids'] = [];
+                $result['items'] = [];
+                $result['order_ready'] = false;
+                $result['total'] = 0;
+                $cleanReply = 'أهلاً يا فندم 🙏 تحت أمرك في أي وقت — لو بتسأل عن منتج معين ابعتلي اسمه أو وصفه وأنا أجيبلك كل تفاصيله وسعره فورًا.';
+            }
+            $this->log(
+                $settings,
+                $conversation,
+                $incoming,
+                'hallucination_guard',
+                'الموديل لزّق منتج ' . implode(',', $strippedIds ?: ['?']) . ' من غير ما العميل يذكره — ' . ($fixed ? 'اتعمل retry ونضّف' : 'اتستبدل برد عام')
+            );
+        }
 
         $this->log(
             $settings,
@@ -599,8 +674,19 @@ class SellerBotService
         string $summary,
     ): void {
         $this->log($settings, $conversation, $incoming, 'handoff_needed', mb_substr($summary, 0, 300));
+
+        // The reply just promised «خدمة العملاء هتكلمك» — pause the bot so
+        // a human can actually take over instead of the bot stepping back
+        // in. Not owner-locked: customer resume-words still clear it, and
+        // it expires on its own after human_pause_minutes.
+        if (!$conversation->ai_disabled_until || $conversation->ai_disabled_until->isPast()) {
+            $conversation->update([
+                'ai_disabled_until' => now()->addMinutes((int) ($settings->human_pause_minutes ?? 15)),
+            ]);
+        }
+
         $cacheKey = 'sbot_handoff_push_' . $conversation->id;
-        if (!Cache::add($cacheKey, 1, now()->addMinutes(5))) {
+        if (!Cache::add($cacheKey, 1, now()->addMinutes(15))) {
             return;
         }
         try {
@@ -2085,6 +2171,67 @@ class SellerBotService
         ));
     }
 
+    /**
+     * Anti-hallucination helpers — does the customer's text carry ANY token
+     * overlapping a catalog name/category, and does the model's result name a
+     * catalog product (in ids, items, or the reply text itself)?
+     */
+    private function textHasCatalogSignal(string $text, array $catalog): bool
+    {
+        $words = $this->keywords($text);
+        if (!$words || !$catalog) {
+            return false;
+        }
+        foreach ($catalog as $p) {
+            $hay = SellerBotProduct::normalizeName((string) ($p['name'] ?? '') . ' ' . (string) ($p['category'] ?? ''));
+            if ($hay === '') {
+                continue;
+            }
+            foreach ($words as $w) {
+                if (mb_strlen($w) >= 3 && str_contains($hay, $w)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private function resultNamesProduct(array $result, string $reply, array $catalog): bool
+    {
+        if (!empty($result['focused_product_ids']) || !empty($result['items']) || !empty($result['order_ready'])) {
+            return true;
+        }
+        return $this->replyMentionsCatalogProduct($reply, $catalog) !== null;
+    }
+
+    private function replyMentionsCatalogProduct(string $reply, array $catalog): ?array
+    {
+        $hay = SellerBotProduct::normalizeName($reply);
+        if ($hay === '') {
+            return null;
+        }
+        foreach ($catalog as $p) {
+            $name = SellerBotProduct::normalizeName((string) ($p['name'] ?? ''));
+            $tokens = array_values(array_filter(
+                preg_split('/[^\p{L}\p{N}]+/u', $name) ?: [],
+                fn ($t) => mb_strlen($t) >= 3
+            ));
+            if (count($tokens) < 2) {
+                continue; // single-token names are too generic to accuse on
+            }
+            $hits = 0;
+            foreach ($tokens as $t) {
+                if (str_contains($hay, $t) || str_contains($hay, $this->stemToken($t))) {
+                    $hits++;
+                }
+            }
+            if ($hits >= 2 && $hits >= (int) ceil(count($tokens) * 0.6)) {
+                return $p;
+            }
+        }
+        return null;
+    }
+
     private function resolveAdProduct(array $catalog, array $ad): ?array
     {
         if (!$catalog) {
@@ -2300,7 +2447,7 @@ class SellerBotService
         $focusedIds = collect($focusedProducts)->pluck('id')->filter()->map('strval')->all();
         $productsText = $focusedProducts
             ? collect($focusedProducts)->map(fn ($p) => $this->formatProductDetailed($p))->implode("\n")
-            : 'لا يوجد منتج محدد في النقاش حالياً';
+            : 'لا يوجد منتج محدد في النقاش حالياً — ممنوع نهائياً تسمّي أو تقترح منتج معين في ردك أو تفترض إن العميل طالب منتج من الفهرس، وممنوع تحط focused_product_ids أو items أو order_ready إلا لو العميل ذكر المنتج باسمه أو وصفه صراحة في رسايله؛ لو سؤاله عام (شحن/مواعيد/سياسات/سلام) جاوب عليه واسأله بذوق محتاج إيه بالظبط.';
 
         // Include a compact index of all remaining catalog items (when ≤60) so the
         // bot never falsely claims an existing product isn't sold — while forbidding
@@ -2362,7 +2509,10 @@ class SellerBotService
                 '5. التسعير الدقيق فقط: السعر النهائي = سعر المنتج أو الباقة + رسوم الشحن الإضافية للمنتج (مذكورة جنب كل منتج) + شحن المحافظة (39 قاهرة/جيزة/اسكندرية/وجه بحري/فيوم/بني سويف/منيا — 47 صعيد — 70 مطروح/سيناء/بحر أحمر/وادي جديد) + 9 جنيه COD. ممنوع تماماً تخمين أرقام شحن زي 60 أو 65 من دماغك! لو لسه معرفش محافظته قول سعر المنتج ورسوم شحن المنتج الإضافية إن وجدت واسأله عن محافظته لحساب الشحن بدقة.',
                 '6. قاعدة تسجيل الأوردر (حاسمة): معنى order_ready=true هو «ابعت كارت الأزرار (تأكيد / إلغاء) للعميل الآن» — هو مش بيثبّت الأوردر نهائياً من ورا العميل، بل بيعرضله الملخص والأزرار يضغط منها. لذلك أول ما يتحدد المنتج والكمية وتكون بياناته المطلوبة (الاسم والعنوان) مكتملة (سواء بعتها دلوقتي أو محفوظة في collected وقال «على نفس العنوان») والعميل أبدى رغبة الشراء («عايز أطلب/ابعته/عايزه/هاته/تمام سجل» أو عدّل طلبه المعلق) — حط order_ready=true فوراً مع items كاملة بـ product_id الحقيقي! ممنوع تسأله في رسالة نصية «تأكد وأنا أسجل» والبيانات أصلاً معاك! وبالمقابل ممنوع تقول «طلبك اتسجل» و order_ready=false.',
                 '7. لا تعد بأفعال لاحقة («هراجع حالاً وارجعلك»): كل معلومتك موجودة قدامك هنا. لينك المنتج بيتبعت فقط لما يطلب صور/تفاصيل/لينك — وللمنتج المطلوب بس.',
+                '8. مواعيد التوصيل: ممنوع نهائياً تعد العميل بيوم أو تاريخ تسليم محدد («يوصلك السبت/بكرة/بعد يومين») وممنوع تخترع أيام عمل أو جداول للشحن من دماغك — مفيش سياسة موعد ملزمة مكتوبة في معلوماتك. لو سأل عن الميعاد جاوب بالصيغة العامة: الطلب بيتأكد وبيتسلم لشركة الشحن وهي بتتواصل معاه تظبط أقرب ميعاد تسليم — ولو مصرّ على ميعاد مؤكد حط handoff_needed=true.',
+                '9. «مش عارف» أفضل من إجابة مخترعة (قاعدة حاسمة): لو العميل سأل حاجة إجابتها مش موجودة صراحة في معلوماتك (معلومات البياع / الفهرس / الشات) أو حسيت إنك مش متأكد أو الموضوع خرج عن نطاقك — ممنوع تخمّن أو تستنتج أو تفصّل إجابة من دماغك! رد بصدق وبذوق: «المعلومة دي مش متاحة عندي دلوقتي يا فندم — خدمة العملاء هتتكلم معاك ترد عليك في أقرب وقت» وحط handoff_needed=true و mode="out_of_scope". نفس الحاجة لو العميل طلب صراحة يكلم موظف بشري أو حد من خدمة العملاء. وفضل دايماً جوه موضوع النقاش الجاري — متفتحش موضوع أو جانب جديد لوحدك.',
             ]),
+            $this->todayNote(),
             "البيانات المطلوبة لتسجيل أوردر جديد: {$required}.",
             $stateNote,
             $memorySummary,
@@ -2381,6 +2531,18 @@ class SellerBotService
         ];
 
         return implode("\n\n", array_filter($parts));
+    }
+
+    /**
+     * «النهاردة كام وإيه اليوم؟» — grounds every relative-day promise
+     * («يوصلك السبت») to a real date instead of a hallucinated weekday.
+     */
+    private function todayNote(): string
+    {
+        $days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+        $now = now();
+        return 'تاريخ ووقت اليوم: ' . $days[$now->dayOfWeek] . ' ' . $now->format('Y-m-d')
+            . ' — الساعة ' . $now->format('h:i') . ($now->format('a') === 'am' ? ' صباحاً' : ' مساءً');
     }
 
     // ------------------------------------------------------------------
@@ -2402,15 +2564,17 @@ class SellerBotService
             ? $model
             : (string) config('services.gemini.default_model', 'gemini-2.5-flash');
         $orCandidates = array_values(array_unique(array_filter([
+            // Free lanes first — burn the 1000 req/day free allowance before
+            // touching credits; nemotron-3-ultra is the strongest free model.
+            'nvidia/nemotron-3-ultra-550b-a55b:free',
+            'google/gemma-4-31b-it:free',
+            'google/gemma-4-26b-a4b-it:free',
+            // Cheap paid fallback once free quota/rate-limits are exhausted.
             $preferGemini ? null : $model,
             (string) config('services.openrouter.default_model', 'google/gemini-3.8-flash'),
             'google/gemini-3.8-flash',
             'openai/gpt-4.1-mini',
-            // Last-resort free-tier rescue when the key is out of credits —
-            // several candidates because free models rate-limit/disappear often.
-            'nvidia/nemotron-3-ultra-550b-a55b:free',
-            'google/gemma-4-31b-it:free',
-            'google/gemma-4-26b-a4b-it:free',
+            // Weaker free models — last-resort safety net.
             'particle-ai/particle-1:free',
             'nvidia/nemotron-3.5-super-vl:free',
             'nvidia/nemotron-3.5-lightning:free',

@@ -83,6 +83,7 @@ class CrmSellerBotController extends Controller
             'human_pause_minutes' => 'nullable|integer|min:0|max:1440',
             'guard_exempt_phones' => 'nullable|array',
             'guard_exempt_phones.*' => 'string|max:30',
+            'owner_notify_phone' => 'nullable|string|max:30',
         ]);
 
         $owner = $this->owner();
@@ -273,6 +274,7 @@ class CrmSellerBotController extends Controller
             'context_limit' => $s->context_limit,
             'human_pause_minutes' => $s->human_pause_minutes,
             'guard_exempt_phones' => $s->guard_exempt_phones,
+            'owner_notify_phone' => $s->owner_notify_phone,
         ];
     }
 }
