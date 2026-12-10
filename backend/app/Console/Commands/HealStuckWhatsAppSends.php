@@ -97,6 +97,18 @@ class HealStuckWhatsAppSends extends Command
                 continue;
             }
 
+            // Exponential backoff per attempt: a FIRST resend still sitting on
+            // 'sent' after the session reset means the peer is simply offline —
+            // the poisoned-session case delivers within seconds of the reset.
+            // Retrying every pass only stacks copies on the server queue that
+            // all land at once when the peer reconnects (2026-12-10: customers
+            // got 3 identical messages, "الرسايل بتوصل اكتر من مره لوحدها").
+            $requiredMinutes = $minAge * (int) pow(6, $attempts); // 5min → 30min
+            if ($row->created_at->diffInMinutes(now()) < $requiredMinutes) {
+                $skipped++;
+                continue;
+            }
+
             // A newer outgoing in this conv that already reached the customer
             // proves the lane works — the stuck row is a stale ack echo, not a
             // dead session; leave it for the stale-fail sweep instead.

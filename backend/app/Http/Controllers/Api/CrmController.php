@@ -37,9 +37,13 @@ class CrmController extends Controller
 
     private function engineClient()
     {
+        // Engine-internal usync/device queries can legitimately eat ~25s when
+        // isolating a poison <user> node (chunk timeout + per-jid retry) —
+        // a 30s ceiling used to kill sends that were still going to succeed
+        // ("فشل — cURL error 28" on forwards, 2026-12-10).
         return Http::withHeaders([
             'Authorization' => 'Bearer ' . $this->apiKey,
-        ])->timeout(30);
+        ])->timeout(60);
     }
 
     /**
