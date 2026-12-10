@@ -31,3 +31,12 @@ Schedule::command('crm:sync-bot-catalog')->everyFifteenMinutes()->withoutOverlap
 // in the background — without this they sit as blank bubbles until a lucky
 // lazy view. The command bounds each pass; the job caps retries per row.
 Schedule::command('crm:resolve-pending-media')->everyMinute()->withoutOverlapping();
+
+// Sends parked on 'sent' mean the peer never confirmed delivery — usually a
+// diverged pairwise session the silent peer never retries. The watchdog
+// resets the engine-side session records and resends once per conv (max 2
+// heals per row, so an offline peer gets at most 2 extra copies); rows past
+// --max-age get stamped failed so the board stops promising a delivery that
+// never happened. --minutes=5 + every-minute scheduling = a stuck send heals
+// within ~6 minutes, no manual intervention.
+Schedule::command('whatsapp:heal-stuck-sends --minutes=5')->everyMinute()->withoutOverlapping();
