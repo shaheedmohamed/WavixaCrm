@@ -34,6 +34,14 @@ use Illuminate\Support\Facades\Log;
  */
 class SellerBotService
 {
+    /**
+     * Handoff pauses queued by notifyHandoffNeeded, keyed by conversation
+     * id. Applied by flushHandoffPause AFTER the turn's reply is sent —
+     * setting ai_disabled_until immediately made sendText suppress the
+     * very «خدمة العملاء هتكلمك» reply it announced.
+     */
+    private array $pendingHandoffPause = [];
+
     public function __construct(private SellerStoreClientFactory $stores)
     {
     }
@@ -183,6 +191,24 @@ class SellerBotService
             return;
         }
 
+        try {
+            $this->runIncomingTurn($settings, $session, $conversation, $incoming, $button);
+        } finally {
+            $this->flushHandoffPause($conversation);
+        }
+    }
+
+    /**
+     * The actual turn body — split out so handleIncoming can apply the
+     * handoff pause queued during the turn AFTER its reply is sent.
+     */
+    private function runIncomingTurn(
+        SellerBotSetting $settings,
+        WhatsAppSession $session,
+        WhatsAppConversation $conversation,
+        WhatsAppMessage $incoming,
+        ?array $button = null,
+    ): void {
         // Anti-loop governors — backstops only, high enough that real chats
         // never hit them but a runaway loop still gets caught.
         $contactDigits = preg_replace('/\D/', '', (string) $conversation->contact_jid);
@@ -449,7 +475,11 @@ class SellerBotService
                 $result['items'] = [];
                 $result['order_ready'] = false;
                 $result['total'] = 0;
-                $cleanReply = 'أهلاً يا فندم 🙏 تحت أمرك في أي وقت — لو بتسأل عن منتج معين ابعتلي اسمه أو وصفه وأنا أجيبلك كل تفاصيله وسعره فورًا.';
+                // Model went off-script twice — hand it to a human: the
+                // reply promises the handoff, notifyHandoffNeeded pings
+                // the ops line, and the queued pause lets them step in.
+                $result['handoff_needed'] = true;
+                $cleanReply = 'لحظة يا فندم 🙏 هحوّل استفسارك لخدمة العملاء ترد عليك بأدق التفاصيل في أقرب وقت.';
             }
             $this->log(
                 $settings,
@@ -675,15 +705,11 @@ class SellerBotService
     ): void {
         $this->log($settings, $conversation, $incoming, 'handoff_needed', mb_substr($summary, 0, 300));
 
-        // The reply just promised «خدمة العملاء هتكلمك» — pause the bot so
-        // a human can actually take over instead of the bot stepping back
-        // in. Not owner-locked: customer resume-words still clear it, and
-        // it expires on its own after human_pause_minutes.
-        if (!$conversation->ai_disabled_until || $conversation->ai_disabled_until->isPast()) {
-            $conversation->update([
-                'ai_disabled_until' => now()->addMinutes((int) ($settings->human_pause_minutes ?? 15)),
-            ]);
-        }
+        // The reply just promised «خدمة العملاء هتكلمك» — queue the pause,
+        // don't set it: applied by flushHandoffPause at the end of the turn
+        // so THIS reply isn't suppressed by its own handoff. Not
+        // owner-locked: customer resume-words still clear it afterwards.
+        $this->pendingHandoffPause[$conversation->id] = now()->addMinutes((int) ($settings->human_pause_minutes ?? 15));
 
         $cacheKey = 'sbot_handoff_push_' . $conversation->id;
         if (!Cache::add($cacheKey, 1, now()->addMinutes(15))) {
@@ -698,6 +724,24 @@ class SellerBotService
             );
         } catch (\Throwable $e) {
             Log::debug('SellerBot handoff push failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Apply the handoff pause queued during this turn — runs in a finally
+     * from handleIncoming so it lands after every reply path. Never
+     * shortens a longer pause parked by a human mid-turn.
+     */
+    private function flushHandoffPause(WhatsAppConversation $conversation): void
+    {
+        $until = $this->pendingHandoffPause[$conversation->id] ?? null;
+        unset($this->pendingHandoffPause[$conversation->id]);
+        if (!$until) {
+            return;
+        }
+        $conversation->refresh();
+        if (!$conversation->ai_disabled_until || $conversation->ai_disabled_until->lt($until)) {
+            $conversation->update(['ai_disabled_until' => $until]);
         }
     }
 
