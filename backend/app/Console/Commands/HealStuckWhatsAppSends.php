@@ -7,6 +7,7 @@ use App\Models\WhatsAppConversation;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppSession;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -71,6 +72,15 @@ class HealStuckWhatsAppSends extends Command
             ->where('s.status', 'connected')
             ->whereNotNull('s.session_token')
             ->where('c.contact_jid', 'not like', '%@g.us')
+            // Phantom echo-twins: a sibling row carrying the SAME message_id
+            // already reached delivered/read — this row is the webhook's
+            // duplicate insert, not a failed send; resending it double-delivers.
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('whatsapp_messages as m2')
+                    ->whereColumn('m2.message_id', 'whatsapp_messages.message_id')
+                    ->whereIn('m2.status', [WhatsAppMessage::STATUS_DELIVERED, WhatsAppMessage::STATUS_READ]);
+            })
             ->orderBy('whatsapp_messages.id')
             ->get();
 
@@ -152,42 +162,29 @@ class HealStuckWhatsAppSends extends Command
                 Log::warning("whatsapp:heal-stuck-sends peer reset failed conv {$convId}: {$e->getMessage()}");
             }
 
-            // 2. Resend through the normal queued path — the echo adopts this
-            //    row and receipts update it like any other outgoing bubble.
-            $newRow = WhatsAppMessage::create([
-                'user_id' => $row->user_id,
-                'sent_by_user_id' => $row->sent_by_user_id,
-                'session_id' => $row->session_id,
-                'conversation_id' => $row->conversation_id,
-                'from' => $row->from,
-                'to' => $row->to,
-                'message' => $row->message,
-                'message_type' => 'text',
-                'direction' => 'outgoing',
+            // 2. Resend ON THE SAME ROW through the normal queued path —
+            //    creating a fresh row used to orphan the engine echo (the
+            //    message-sent adoption's 10-min window missed sends throttled
+            //    longer than that → twin insert → the twin became the next
+            //    heal candidate → hourly duplicate sends, 2026-12-11).
+            //    Nulling message_id lets the new send's echo adopt THIS row;
+            //    same bubble, same heal_attempts counter, no duplicates.
+            $row->update([
                 'status' => WhatsAppMessage::STATUS_QUEUED,
                 'queued_at' => now(),
-                'sent_at' => now(),
-                'timestamp' => now(),
+                'message_id' => null,
+                'delivered_at' => null,
+                'read_at' => null,
+                'error_message' => null,
                 'payload' => array_merge($payload, [
                     'heal_attempts' => $attempts + 1,
-                    'healed_from' => $row->id,
+                    'heal_last_at' => now()->toDateTimeString(),
                 ]),
             ]);
 
-            SendWhatsAppMessageJob::dispatch($newRow->id);
+            SendWhatsAppMessageJob::dispatch($row->id);
 
-            // 3. The stuck row truthfully never arrived — stamp it failed so
-            //    the thread shows one failed bubble + the resent live bubble.
-            $row->update([
-                'status' => WhatsAppMessage::STATUS_FAILED,
-                'error_message' => 'لم يصل — أُعيد إرسالها تلقائيًا',
-                'payload' => array_merge($payload, [
-                    'heal_attempts' => $attempts + 1,
-                    'heal_resent_as' => $newRow->id,
-                ]),
-            ]);
-
-            Log::info("whatsapp:heal-stuck-sends resent conv {$convId} jid {$jid}: row {$row->id} -> {$newRow->id}");
+            Log::info("whatsapp:heal-stuck-sends resent conv {$convId} jid {$jid}: row {$row->id} (attempt " . ($attempts + 1) . ')');
             $healed++;
         }
 

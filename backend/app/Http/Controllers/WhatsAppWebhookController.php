@@ -371,7 +371,22 @@ class WhatsAppWebhookController extends Controller
                               ->orWhere('message_id', $data['messageId']);
                         })
                         ->when($conversation, fn ($q) => $q->where('conversation_id', $conversation->id))
-                        ->where('created_at', '>=', now()->subMinutes(10))
+                        ->where(function ($q) {
+                            // A send throttled past the 10-min window is still
+                            // the rightful owner of its echo — in-flight STATUS,
+                            // not row age, is the marker. Without this branch the
+                            // echo fell through to a twin insert (2026-12-11:
+                            // heal resends queued ~36min → echo adopted nobody →
+                            // twin 'sent' row → next heal pass resent the TWIN →
+                            // hourly duplicate messages to the customer).
+                            $q->where('created_at', '>=', now()->subMinutes(10))
+                              ->orWhereIn('status', [
+                                  WhatsAppMessage::STATUS_PENDING,
+                                  WhatsAppMessage::STATUS_QUEUED,
+                                  WhatsAppMessage::STATUS_PROCESSING,
+                                  WhatsAppMessage::STATUS_RETRYING,
+                              ]);
+                        })
                         ->orderByDesc('id')
                         ->limit(3)
                         ->get();
