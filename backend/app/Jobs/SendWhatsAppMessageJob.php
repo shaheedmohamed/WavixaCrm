@@ -189,8 +189,19 @@ class SendWhatsAppMessageJob implements ShouldQueue
             if (!$session || $session->status !== 'connected') {
                 throw new \Exception('Selected WhatsApp session is not connected');
             }
+            // A row carrying another account's session_id must not send —
+            // otherwise its text leaks out of the WRONG WhatsApp number
+            // (heal-cloned echo rows caused exactly that, 2026-12-12).
+            if ((int) $session->user_id !== (int) $message->user_id) {
+                throw new \Exception('Selected WhatsApp session belongs to a different account');
+            }
         } else {
-            $session = WhatsAppSession::where('status', 'connected')->first();
+            // Session-less rows pick a device from the OWNER's account only —
+            // a global first() sent user-158 notifications from the owner's
+            // own number.
+            $session = WhatsAppSession::where('user_id', $message->user_id)
+                ->where('status', 'connected')
+                ->first();
             if (!$session) {
                 throw new \Exception('WhatsApp not connected');
             }

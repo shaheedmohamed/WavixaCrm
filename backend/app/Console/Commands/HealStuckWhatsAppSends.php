@@ -67,6 +67,13 @@ class HealStuckWhatsAppSends extends Command
             ->where('whatsapp_messages.direction', 'outgoing')
             ->where('whatsapp_messages.status', WhatsAppMessage::STATUS_SENT)
             ->where('whatsapp_messages.message_type', 'text')
+            // Only rows this system actually queued — fromMe echoes of sends
+            // made by OTHER devices on the account (e.g. the store's own
+            // sender) carry no queued_at and are NOT ours to retry: healing
+            // them re-delivers the store's order notifications from whatever
+            // session the job falls back to (2026-12-12: owner's number got
+            // billed for the pharmacy's courier notifications all night).
+            ->whereNotNull('whatsapp_messages.queued_at')
             ->where('whatsapp_messages.created_at', '>=', $staleCutoff)
             ->where('whatsapp_messages.created_at', '<', $cutoff)
             ->where('s.status', 'connected')

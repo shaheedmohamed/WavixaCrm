@@ -163,6 +163,33 @@ quoting; order phone resolves collected→PN JID→contact_phone and ASKS the
 customer rather than submitting a LID (274641952219173-style digits =
 `invalid_phone` at SuqLive).
 
+## Cross-account send bug — heal clones leaked via owner's number (2026-12-12)
+
+Symptom: owner's own WhatsApp (01024520482, session 19) emitted dozens of
+"حالة الطلب / ليدك طلب توصيل" store notifications to pharmacy couriers all
+night — messages he never sent.
+
+- **Origin**: SuqLive's OWN WhatsApp sender is a second linked device on the
+  pharmacy number (201154465554, user 158) — running since 2026-10-22. Its
+  sends arrive as `fromMe` echoes and are stored as ordinary outgoing rows
+  (no `queued_at`, no `job_id`).
+- **Amplifier**: `whatsapp:heal-stuck-sends` treated those echo rows as
+  stuck CRM sends and re-queued them (old code cloned rows → `healed_from`
+  payload; current code re-queues same-row → `heal_attempts` payload).
+- **Leak**: `SendWhatsAppMessageJob` resolved a missing `session_id` with
+  `WhatsAppSession::where('status','connected')->first()` — GLOBAL, no
+  user filter — and stamped the chosen session on the row. User-158 rows
+  drained through session 19 (the owner's number). 42 cross-account sends
+  in 3 days.
+- **Fixes shipped**: job fallback now scoped `where('user_id', …)` +
+  rejects a `session_id` owned by a different account (mirrored in
+  `/var/www/Wavixa` job); healer query now requires
+  `queued_at IS NOT NULL` (echoes never have one — only CRM-queued sends
+  do). ~40 in-flight clone rows were failed to stop the live flood.
+- If "رسايل بتطلع من رقمي من غير ما ابعتها" returns, check
+  `whatsapp_messages` for `direction=outgoing` rows with `payload` like
+  `%heal%` or `session_id` pointing at another user's number.
+
 ## Message rows are ACCOUNT-scoped, never user-scoped (2026-12-01)
 
 `whatsapp_messages` dedupe key = the WhatsApp **account** (all
