@@ -534,11 +534,28 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     if (was && !suspended) fetchConversations('silent');
   }, [suspended, fetchConversations]);
 
+  // While realtime is connected the 6.5s silent poll is redundant — events
+  // patch rows instantly — so it drops to a 30s reconciliation net. When the
+  // socket drops, the fast cadence comes back.
+  const rtStatusRef = useRef(realtime.getStatus());
+  useEffect(
+    () =>
+      realtime.onStatus((s) => {
+        rtStatusRef.current = s;
+      }),
+    []
+  );
+
   useEffect(() => {
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
       if (!suspendedRef.current) fetchConversations('silent');
-    }, 6500);
-    return () => clearInterval(timer);
+      timer = setTimeout(tick, rtStatusRef.current === 'connected' ? 30_000 : 6_500);
+    };
+    timer = setTimeout(tick, rtStatusRef.current === 'connected' ? 30_000 : 6_500);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [fetchConversations]);
 
   // Foreground return — the OS may have suspended socket+timers; pull a

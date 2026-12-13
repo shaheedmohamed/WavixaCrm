@@ -15,6 +15,7 @@ import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Directory, File, Paths } from 'expo-file-system';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { Config } from '../constants/config';
 
@@ -66,6 +67,59 @@ export async function fetchLatestRelease(): Promise<LatestApk | null> {
 export function updateAvailable(latest: LatestApk | null): boolean {
   if (!latest) return false;
   return latest.version_code > installedVersionCode();
+}
+
+// ── Liveness heartbeat ──────────────────────────────────────────────────
+// One POST per cold start (and throttled foreground pings) — the server
+// upserts a single row per install, so a device that "يقفل ويفتح لوحده"
+// shows up as a sessions_count climbing fast. Fire-and-forget always:
+// telemetry must never throw into app code.
+
+const INSTALL_ID_KEY = 'wavixa.install_id';
+const sessionStartedAt = new Date().toISOString();
+const bootAt = Date.now();
+let installIdPromise: Promise<string> | null = null;
+
+function installId(): Promise<string> {
+  if (!installIdPromise) {
+    installIdPromise = (async () => {
+      try {
+        const saved = await AsyncStorage.getItem(INSTALL_ID_KEY);
+        if (saved) return saved;
+        const id = `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        await AsyncStorage.setItem(INSTALL_ID_KEY, id);
+        return id;
+      } catch {
+        return `ephemeral_${Math.random().toString(36).slice(2, 10)}`;
+      }
+    })();
+  }
+  return installIdPromise;
+}
+
+export async function pingServer(token?: string | null): Promise<void> {
+  try {
+    const id = await installId();
+    await fetch(`${Config.API_BASE_URL}/app-release/ping`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        install_id: id,
+        app_version: Application.nativeApplicationVersion ?? null,
+        version_code: installedVersionCode(),
+        device:
+          [Device.manufacturer, Device.modelName].filter(Boolean).join(' ') ||
+          Device.deviceName ||
+          null,
+        session_started_at: sessionStartedAt,
+        uptime_seconds: Math.round((Date.now() - bootAt) / 1000),
+      }),
+    });
+  } catch {}
 }
 
 // Devices get their ABI's split APK — roughly a third of the universal size,

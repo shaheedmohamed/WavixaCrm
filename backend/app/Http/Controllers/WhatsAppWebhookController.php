@@ -763,10 +763,12 @@ class WhatsAppWebhookController extends Controller
                 Cache::get($typingKey) ?: [],
                 fn ($e) => ($e['t'] ?? 0) > now()->timestamp - 12
             );
+            $typingBy = null;
             if ($conversation) {
                 if ($data['state'] === 'composing') {
+                    $typingBy = $this->typingSenderName($session, $conversation, $data['participant'] ?? null);
                     $typing[$conversation->id] = [
-                        'by' => $this->typingSenderName($session, $conversation, $data['participant'] ?? null),
+                        'by' => $typingBy,
                         't' => now()->timestamp,
                     ];
                 } else {
@@ -783,6 +785,7 @@ class WhatsAppWebhookController extends Controller
                     'conversation_id' => $conversation?->id,
                     'chat_jid' => $chatJid,
                     'state' => $data['state'],
+                    'by' => $typingBy,
                 ]));
             } catch (\Throwable $e) {
                 Log::debug('CRM broadcast (typing) failed: ' . $e->getMessage());

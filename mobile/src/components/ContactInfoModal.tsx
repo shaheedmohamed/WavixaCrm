@@ -6,7 +6,6 @@ import {
   Modal,
   TouchableOpacity,
   ScrollView,
-  Image,
   TextInput,
   Alert,
   ActivityIndicator,
@@ -14,6 +13,7 @@ import {
   Linking,
   Share,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -417,7 +417,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                       activeOpacity={0.8}
                     >
                       {isImg && mUri ? (
-                        <Image source={{ uri: mUri }} style={styles.cellImage} resizeMode="cover" />
+                        <Image source={{ uri: mUri }} style={styles.cellImage} contentFit="cover" />
                       ) : isVid ? (
                         <View style={[styles.cellPlaceholder, { backgroundColor: '#202C33' }]}>
                           <Ionicons name="videocam" size={24} color="#00A884" />

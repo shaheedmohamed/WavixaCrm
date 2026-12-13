@@ -81,6 +81,23 @@ export const chatService = {
     return response.data;
   },
 
+  async getStats() {
+    const response = await apiClient.get<{
+      success: boolean;
+      stats: {
+        total_devices: number;
+        connected_devices: number;
+        total_agents: number;
+        total_conversations: number;
+        unread_conversations: number;
+        resolved_conversations: number;
+        messages_sent_today: number;
+        messages_received_today: number;
+      };
+    }>('/crm/stats');
+    return response.data;
+  },
+
   async getMessages(
     conversationId: number,
     options: { before_id?: number; after_id?: number; around_id?: number | string; limit?: number; peek?: boolean } = {}

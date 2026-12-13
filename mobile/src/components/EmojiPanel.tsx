@@ -8,11 +8,13 @@ import React, {
 } from 'react';
 import {
   FlatList,
+  StyleProp,
   StyleSheet,
   Text,
   TouchableOpacity,
   Vibration,
   View,
+  ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { EMOJI_CATEGORIES } from '../data/emojiData';
@@ -297,4 +299,35 @@ const styles = StyleSheet.create({
   emoji: {
     fontSize: 24,
   },
+});
+
+/**
+ * Mount-once wrapper: builds the panel on first `open`, then keeps it mounted
+ * (hidden via display:none) so the emoji↔keyboard swap never pays the full
+ * EmojiPanel mount cost again — that remount was a major jank source on
+ * low-RAM devices (dataset rebuild + FlatList init on every toggle).
+ */
+export const LazyEmojiPanel: React.FC<{
+  open: boolean;
+  height: number;
+  onPick: (emoji: string) => void;
+  style?: StyleProp<ViewStyle>;
+}> = ({ open, height, onPick, style }) => {
+  const [everOpened, setEverOpened] = useState(open);
+  // Derived-state latch (react.dev/you-might-not-need-an-effect): the first
+  // `open` flips this during render so the panel mounts in the same pass —
+  // once mounted it stays mounted (hidden), killing the remount jank.
+  if (open && !everOpened) {
+    setEverOpened(true);
+  }
+  if (!everOpened) return null;
+  return (
+    <View style={[style, !open && lazyStyles.hidden]}>
+      <EmojiPanel height={height} onPick={onPick} />
+    </View>
+  );
+};
+
+const lazyStyles = StyleSheet.create({
+  hidden: { display: 'none' },
 });

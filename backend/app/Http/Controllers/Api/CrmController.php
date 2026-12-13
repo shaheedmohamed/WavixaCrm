@@ -534,20 +534,26 @@ class CrmController extends Controller
         $connectedDevices = WhatsAppSession::whereIn('id', $allowedSessionIds)->where('status', 'connected')->count();
         $totalAgents = User::where('crm_parent_id', $owner->id)->count();
 
-        $totalConversations = WhatsAppConversation::whereIn('session_id', $allowedSessionIds)->count();
-        $unreadConversations = WhatsAppConversation::whereIn('session_id', $allowedSessionIds)
-            ->where('unread_count', '>', 0)
-            ->count();
+        // One grouped count instead of three table scans; resolved tracks the
+        // agent tab's own "resolved by me" semantics for non-owners.
+        $caller = Auth::user();
+        $convCounts = WhatsAppConversation::whereIn('session_id', $allowedSessionIds)
+            ->selectRaw('COUNT(*) AS total')
+            ->selectRaw('COALESCE(SUM(unread_count > 0), 0) AS unread')
+            ->selectRaw(
+                $caller && $caller->crm_role === 'agent'
+                    ? 'COALESCE(SUM(resolved_by = ' . (int) $caller->id . '), 0) AS resolved'
+                    : 'COALESCE(SUM(resolved_at IS NOT NULL), 0) AS resolved'
+            )
+            ->first();
 
-        $messagesSentToday = WhatsAppMessage::whereIn('session_id', $allowedSessionIds)
-            ->where('direction', 'outgoing')
-            ->whereDate('created_at', now()->today())
-            ->count();
-
-        $messagesReceivedToday = WhatsAppMessage::whereIn('session_id', $allowedSessionIds)
-            ->where('direction', 'incoming')
-            ->whereDate('created_at', now()->today())
-            ->count();
+        // Range predicate — whereDate() wraps the column in DATE() and
+        // defeats the created_at index on every call.
+        $msgCounts = WhatsAppMessage::whereIn('session_id', $allowedSessionIds)
+            ->where('created_at', '>=', now()->startOfDay())
+            ->selectRaw("COALESCE(SUM(direction = 'outgoing'), 0) AS sent")
+            ->selectRaw("COALESCE(SUM(direction = 'incoming'), 0) AS received")
+            ->first();
 
         return response()->json([
             'success' => true,
@@ -555,10 +561,11 @@ class CrmController extends Controller
                 'total_devices' => $totalDevices,
                 'connected_devices' => $connectedDevices,
                 'total_agents' => $totalAgents,
-                'total_conversations' => $totalConversations,
-                'unread_conversations' => $unreadConversations,
-                'messages_sent_today' => $messagesSentToday,
-                'messages_received_today' => $messagesReceivedToday,
+                'total_conversations' => (int) ($convCounts->total ?? 0),
+                'unread_conversations' => (int) ($convCounts->unread ?? 0),
+                'resolved_conversations' => (int) ($convCounts->resolved ?? 0),
+                'messages_sent_today' => (int) ($msgCounts->sent ?? 0),
+                'messages_received_today' => (int) ($msgCounts->received ?? 0),
             ],
         ]);
     }

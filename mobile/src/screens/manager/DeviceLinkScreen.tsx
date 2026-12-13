@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { Colors } from '../../constants/theme';
@@ -130,7 +130,7 @@ export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
               </View>
             ) : qrUri ? (
               <View style={s.qrBox}>
-                <Image source={{ uri: qrUri }} style={s.qr} resizeMode="contain" />
+                <Image source={{ uri: qrUri }} style={s.qr} contentFit="contain" />
                 <Text style={s.qrHint}>واتساب ← الأجهزة المرتبطة ← ربط جهاز ← امسح الكود</Text>
               </View>
             ) : (

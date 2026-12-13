@@ -146,6 +146,10 @@ Route::middleware(['api', HandleCors::class])->group(function () {
     // login, and a dying process can't reliably reach authenticated routes.
     Route::post('/app-release/report-error', [\App\Http\Controllers\Api\AppReleaseController::class, 'reportError'])
         ->middleware('throttle:public');
+    // App liveness heartbeat — public like report-error (fires pre-login on
+    // cold start). One upserted row per install; carries no account data.
+    Route::post('/app-release/ping', [\App\Http\Controllers\Api\AppReleaseController::class, 'ping'])
+        ->middleware('throttle:public');
 
     // CRM Pricing & Plans (Public + Authenticated quote & catalog)
     Route::get('/crm/plans', [\App\Http\Controllers\Api\CrmPricingController::class, 'index'])

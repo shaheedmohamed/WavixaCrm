@@ -10,12 +10,12 @@ import {
   Alert,
   Animated,
   BackHandler,
-  Image,
   Keyboard,
   TextInput,
   Modal,
   Pressable,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -33,7 +33,7 @@ import { MessageBubble } from '../components/MessageBubble';
 import { SwipeableMessageRow } from '../components/SwipeableMessageRow';
 import { ChatAvatar } from '../components/ChatAvatar';
 import { ChatWallpaper } from '../components/ChatWallpaper';
-import { EmojiPanel } from '../components/EmojiPanel';
+import { LazyEmojiPanel } from '../components/EmojiPanel';
 import { ChatKeyboardSyncContainer } from '../components/ChatKeyboardSyncContainer';
 import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
 import { ChatInputBar, ChatInputBarHandle } from '../components/ChatInputBar';
@@ -923,12 +923,29 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     })();
   }, [initialConv.id]);
 
+  // Socket health drives the poll cadence — while realtime is connected the
+  // fast poll is redundant (message.new/status/typing land instantly), so it
+  // drops to a 15s reconciliation net. Disconnected → back to the fast poll.
+  const rtStatusRef = useRef(realtime.getStatus());
+  useEffect(
+    () =>
+      realtime.onStatus((s) => {
+        rtStatusRef.current = s;
+      }),
+    []
+  );
+
   useEffect(() => {
     if (isDeadConversation) return;
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
       fetchLatestWindow('poll');
-    }, 4000);
-    return () => clearInterval(timer);
+      timer = setTimeout(tick, rtStatusRef.current === 'connected' ? 15_000 : 4_000);
+    };
+    timer = setTimeout(tick, rtStatusRef.current === 'connected' ? 15_000 : 4_000);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [fetchLatestWindow, isDeadConversation]);
 
   // Foreground return — the socket/timers may have been suspended; pull a
@@ -959,6 +976,34 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       });
     });
     return off;
+  }, [initialConv.id]);
+
+  // Live typing — the chatstate webhook broadcasts `typing` on the CRM
+  // channel; landing it here shows "يكتب الآن…" instantly instead of
+  // waiting for the poll to carry the cache flag.
+  useEffect(() => {
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
+    const off = realtime.on((ev) => {
+      if (ev.type !== 'typing') return;
+      const d = ev.data || {};
+      if (d.conversation_id !== initialConv.id) return;
+      if (clearTimer) {
+        clearTimeout(clearTimer);
+        clearTimer = null;
+      }
+      if (d.state === 'composing') {
+        setTyping({ by: d.by ?? null });
+        // The backend prunes the flag after ~12s of silence; mirror that
+        // locally in case the 'paused' stanza never lands.
+        clearTimer = setTimeout(() => setTyping(null), 12_000);
+      } else {
+        setTyping(null);
+      }
+    });
+    return () => {
+      off();
+      if (clearTimer) clearTimeout(clearTimer);
+    };
   }, [initialConv.id]);
 
   // Instant delivery — the backend broadcasts `message.new`/`message.status`
@@ -1057,6 +1102,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         setMessages((prev) => mergeChronologicalMessages(prev, [m], 'append_newer'));
         if (m.direction === 'incoming') {
           knownIncomingIds.current.add(m.id ?? m.message_id);
+          setTyping(null); // a landed message ends the composing state
           if (!chatPrefs.isMuted(initialConv.id, initialConv.contact_jid)) playChatIncoming();
           if (scrolledUpRef.current) setNewBelowCount((c) => c + 1);
         }
@@ -2448,6 +2494,31 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     return map;
   }, [messages]);
 
+  // Bubbles only read 4 conversation fields — handing them the whole object
+  // meant every realtime patch (presence flip, unread bump, note count) minted
+  // a new identity and busted React.memo on EVERY mounted bubble at once.
+  // A stable pick keeps shallow-compare intact unless one of those 4 changes.
+  const bubbleConversation = useMemo(
+    () =>
+      conversation
+        ? {
+            id: conversation.id,
+            contact_jid: conversation.contact_jid,
+            contact_avatar: conversation.contact_avatar,
+            session_id: conversation.session_id,
+          }
+        : null,
+    // Narrowed on purpose — bubbles read only these 4 fields; depending on
+    // `conversation` itself would bust memo on every realtime patch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      conversation?.id,
+      conversation?.contact_jid,
+      conversation?.contact_avatar,
+      conversation?.session_id,
+    ]
+  );
+
   const renderMessageItem = useCallback(
     ({ item, index }: { item: Message; index: number }) => {
       const olderMsg = index + 1 < invertedMessages.length ? invertedMessages[index + 1] : null;
@@ -2515,7 +2586,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               isFirstInRun={isFirstInRun}
               tightAbove={tightAbove}
               entryAnimation={entryAnimation}
-              conversation={conversation}
+              conversation={bubbleConversation}
               contactTitle={contactTitle}
               quoted={
                 item.reply_to_id
@@ -2567,7 +2638,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       handleSwipeReply,
       highlightedMsgKey,
       isGroup,
-      conversation,
+      bubbleConversation,
       contactTitle,
       messagesByWamid,
       handleViewMedia,
@@ -2904,10 +2975,14 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                       contentContainerStyle={styles.messagesList}
                       keyboardShouldPersistTaps="handled"
                       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
-                      removeClippedSubviews={false}
+                      // Clip offscreen cells — every mounted bubble holds its
+                      // decoded image bitmap in the native heap; un-clipped
+                      // lists on media-heavy chats blew RAM until Android
+                      // killed the app outright (the "يفتح يقفل لوحده" OOM).
+                      removeClippedSubviews
                       maxToRenderPerBatch={8}
                       updateCellsBatchingPeriod={40}
-                      windowSize={9}
+                      windowSize={7}
                       initialNumToRender={
                         needsUnreadJump
                           ? Math.min(Math.max(14, (initialConv.unread_count || 0) + 6), 30)
@@ -3109,11 +3184,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               onKeyboardVisibleChange={setIsKeyboardVisible}
             >
               {roomInner}
-              {emojiOpen ? (
-                <View style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: '#F0F2F5' }}>
-                  <EmojiPanel height={280} onPick={handlePickEmoji} />
-                </View>
-              ) : null}
+              <LazyEmojiPanel
+                open={emojiOpen}
+                height={280}
+                onPick={handlePickEmoji}
+                style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: '#F0F2F5' }}
+              />
             </KeyboardSafeView>
           );
         })()}

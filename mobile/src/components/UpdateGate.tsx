@@ -6,10 +6,12 @@ import type { File } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Application from 'expo-application';
 import { realtime } from '../services/realtime';
+import { useAuth } from '../context/AuthContext';
 import {
   downloadApk,
   fetchLatestRelease,
   launchInstaller,
+  pingServer,
   updateAvailable,
   type LatestApk,
 } from '../services/appUpdate';
@@ -34,6 +36,12 @@ type GatePhase = 'idle' | 'downloading' | 'ready' | 'install_blocked' | 'error';
  */
 export const UpdateGate: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const { token } = useAuth();
+  const tokenRef = useRef<string | null>(token);
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+  const lastPingRef = useRef(0);
   const [latest, setLatest] = useState<LatestApk | null>(null);
   const [phase, setPhase] = useState<GatePhase>('idle');
   // Dismissal is per-version — a newer publish re-shows the banner.
@@ -139,13 +147,22 @@ export const UpdateGate: React.FC = () => {
     []
   );
 
-  // Download kicks off the moment a pending release is known — the wall is
-  // gone, so nothing waits for visibility.
-  useEffect(() => {
-    if (latest && !fileRef.current && !busyRef.current && phase !== 'downloading') {
-      startDownload(latest);
+  // Download is TAP-GATED, never automatic: releases ship almost daily and a
+  // silent ~130MB pull per release per device burned mobile data + CPU in the
+  // background — the phone got hot and laggy with no visible cause. The
+  // banner announces the release; the fetch starts only when the user asks.
+  const requestInstall = useCallback(() => {
+    if (fileRef.current) {
+      install();
+      return;
     }
-  }, [latest, phase, startDownload]);
+    if (latestRef.current) {
+      void startDownload(latestRef.current).then(() => {
+        // User already consented by tapping — go straight to the installer.
+        if (fileRef.current) install();
+      });
+    }
+  }, [install, startDownload]);
 
   const phaseRef = useRef<GatePhase>(phase);
   const installRef = useRef(install);
@@ -157,9 +174,17 @@ export const UpdateGate: React.FC = () => {
 
   useEffect(() => {
     const kickoff = setTimeout(check, 0);
+    // Liveness heartbeat — cold-start ping is how "الاب بيقفل لوحده" shows
+    // up in data; foreground pings are throttled to one per minute.
+    void pingServer(tokenRef.current);
+    lastPingRef.current = Date.now();
     const timer = setInterval(check, RECHECK_MS);
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      if (Date.now() - lastPingRef.current > 60_000) {
+        lastPingRef.current = Date.now();
+        void pingServer(tokenRef.current);
+      }
       check();
       // Back from the unknown-sources screen → resume the installer once.
       // Only when WE sent them there — a blind install_blocked → launch on
@@ -186,7 +211,7 @@ export const UpdateGate: React.FC = () => {
 
   const bannerVisible =
     !!latest &&
-    ((phase === 'ready' && latest.version_code !== dismissedFor) || phase === 'install_blocked');
+    (latest.version_code !== dismissedFor || phase === 'install_blocked');
 
   useEffect(() => {
     Animated.timing(slide, {
@@ -227,18 +252,20 @@ export const UpdateGate: React.FC = () => {
         />
         <View style={styles.textWrap}>
           <Text style={styles.title}>
-            {blocked ? 'محتاج إذن التثبيت' : `تحديث ${latest.version_name} جاهز`}
+            {blocked ? 'محتاج إذن التثبيت' : `تحديث ${latest.version_name} متاح`}
           </Text>
           <Text style={styles.sub}>
             {blocked
               ? 'فعّل «تثبيت من مصادر غير معروفة» من الإعدادات'
-              : 'ثبّته — مش هياخد دقيقة'}
+              : phase === 'downloading'
+                ? 'جاري تحميل التحديث…'
+                : `~${Math.max(1, Math.round((latest.size_bytes || 0) / 1048576))}MB — ثبّته لما تكون فاضي`}
           </Text>
         </View>
         <TouchableOpacity
           style={styles.actionBtn}
           activeOpacity={0.85}
-          disabled={installBusy}
+          disabled={installBusy || phase === 'downloading'}
           onPress={blocked
             ? () => {
                 wentToSettingsRef.current = true;
@@ -247,10 +274,16 @@ export const UpdateGate: React.FC = () => {
                   { data: `package:${Application.applicationId}` }
                 ).catch(() => {});
               }
-            : install}
+            : requestInstall}
         >
           <Text style={styles.actionText}>
-            {blocked ? 'الإعدادات' : installBusy ? 'جاري…' : 'ثبّت'}
+            {blocked
+              ? 'الإعدادات'
+              : phase === 'downloading'
+                ? 'بيحمّل…'
+                : installBusy
+                  ? 'جاري…'
+                  : 'ثبّت'}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity

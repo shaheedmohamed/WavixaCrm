@@ -598,3 +598,63 @@ Three reliability systems live on top of the core bot:
   `handoff_needed` + `mode=out_of_scope`. Mirrored in the MetaTest port
   (`/var/www/Wavixa`), which additionally WhatsApps the owner via
   `guard_exempt_phones[0]` since ExpoPush doesn't exist there.
+
+## Mobile perf round (2026-12-14) — app "يقفل/يهنج لوحده" root causes
+
+User report: the CareBot app self-closes/reopens, keyboard stutters,
+everything lags. Four real causes, all fixed app-side (ship via next
+`release-apk.sh`):
+
+- **UpdateGate auto-download REMOVED.** Every published release used to
+  trigger a silent ~131MB (now ~50MB arm64) background APK download on
+  EVERY device, then `launchInstaller` killed/relaunched the app — with
+  12 releases in 5 days that WAS the "يقفل لوحده". Now: banner announces
+  the release, download starts ONLY on the "ثبّت" tap (tap-gated —
+  `requestInstall`), dismiss/snooze allowed (`REMIND_MS` 30min). The
+  update system itself is kept — it notifies, it never acts alone.
+- **OOM kill source — stock RN `<Image>`.** Every URI image decoded a
+  full-res bitmap that stayed resident while mounted; combined with the
+  room FlatList's `removeClippedSubviews={false}` a media-heavy chat
+  ballooned RAM until Android reaped the process. `expo-image` (view-size
+  decode + disk/memory cache) now backs every URI image app-wide — 21
+  files swapped (`MessageBubble` media + sender avatars, `ChatAvatar`,
+  video posters, audio avatars, link previews, reply thumbs, status/
+  media/contact viewers, wallpapers, screens). Local `require()` assets
+  (CareBotLogo, SupportModal) and `ZoomableImage`'s `Animated.Image`
+  (reanimated pinch-zoom) intentionally stayed on RN Image;
+  `MediaComposerModal` keeps RN `Image.getSize` and renders via an
+  `ExpoImage` alias (`contentFit="fill"` replaces `resizeMode="stretch"`).
+  Room FlatList also got `removeClippedSubviews` + `windowSize` tuning.
+- **Memo bomb fixed.** `MessageBubble` was memoized but received the WHOLE
+  `conversation` object — every realtime patch (presence flip, unread
+  bump) minted a new identity and repainted ALL mounted bubbles. Room now
+  passes a stable `bubbleConversation` Pick(id, contact_jid,
+  contact_avatar, session_id) — eslint-disable on the narrowed deps is
+  intentional.
+- **EmojiPanel mount-once.** Both dock paths (KeyboardSync + fallback)
+  remounted the full emoji dataset+FlatList on every emoji↔keyboard
+  toggle. `LazyEmojiPanel` latches mount on first open via the
+  derived-state-in-render pattern (refs-in-render and setState-in-effect
+  are both lint-banned here) and hides with `display:none` after.
+- **Adaptive polls.** Room poll 4s→15s and list poll 6.5s→30s WHILE the
+  realtime socket is `connected` (self-rescheduling setTimeout reading
+  `realtime.getStatus()` via `onStatus` — falls straight back to the fast
+  cadence on disconnect). Room now consumes the realtime `typing` event
+  directly (backend payload gained `by` — the webhook already broadcast
+  the event, mobile just never listened) and clears typing on a landed
+  incoming message.
+- **Backend:** `GET /crm/stats` was 6 separate COUNTs with
+  `whereDate(created_at)` (DATE() wrap defeats the index on 315k rows) —
+  now 2 grouped queries with a `created_at >=` range predicate, plus a
+  new `resolved_conversations` field (agent-scoped = `resolved_by` self).
+  `StatsScreen` calls it ONCE — it used to fire 3 full scoped
+  `getConversations(per_page=1)` calls just for COUNTs.
+- **Heartbeat telemetry.** `POST /api/app-release/ping` (public,
+  throttle:public) upserts one `app_release_pings` row per `install_id`:
+  version_code, device, sessions_count, session_started_at, uptime,
+  last_ping. App pings on cold start + throttled (60s) foreground returns
+  (`pingServer` in appUpdate.ts; install id = persisted AsyncStorage UUID).
+  sessions_count climbing fast on one install = crash/restart loop in
+  data — the signal we never had when users reported the self-closing.
+- Routes re-cached after adding the ping route (`php artisan route:cache`
+  — routes are now cached going forward; re-run after route edits).

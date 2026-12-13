@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity, Linking } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchLinkPreview, firstUrl, LinkPreview } from '../services/linkPreview';
 
@@ -42,7 +43,7 @@ export const LinkPreviewCard: React.FC<{
       onPress={open}
     >
       {preview.image ? (
-        <Image source={{ uri: preview.image }} style={styles.image} resizeMode="cover" />
+        <Image source={{ uri: preview.image }} style={styles.image} contentFit="cover" />
       ) : null}
       <View style={styles.body}>
         {preview.title ? (

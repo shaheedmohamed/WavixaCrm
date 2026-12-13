@@ -5,7 +5,6 @@ import {
   BackHandler,
   Dimensions,
   FlatList,
-  Image,
   Linking,
   RefreshControl,
   SectionList,
@@ -16,6 +15,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -430,7 +430,7 @@ const MediaGridPane: React.FC<{
           delayLongPress={240}
         >
           {imgUri ? (
-            <Image source={{ uri: imgUri }} style={styles.cellImage} resizeMode="cover" />
+            <Image source={{ uri: imgUri }} style={styles.cellImage} contentFit="cover" />
           ) : (
             <View style={[styles.cellImage, styles.cellNoThumb]}>
               <Ionicons

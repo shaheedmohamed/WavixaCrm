@@ -12,6 +12,7 @@ import {
   Platform,
   Dimensions,
 } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -833,14 +834,14 @@ const CroppedRotatedImage: React.FC<{
           justifyContent: 'center',
         }}
       >
-        <Image
+        <ExpoImage
           source={{ uri }}
           style={{
             width: rawImgW,
             height: rawImgH,
             transform: [{ rotate: `${rotation}deg` }],
           }}
-          resizeMode="stretch"
+          contentFit="fill"
         />
       </View>
     </View>

@@ -5,11 +5,11 @@ import {
   StyleSheet,
   Modal,
   Pressable,
-  Image,
   Dimensions,
   ActivityIndicator,
   StatusBar,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -222,7 +222,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
             key={`i-${current.id}`}
             source={{ uri }}
             style={styles.media}
-            resizeMode="contain"
+            contentFit="contain"
           />
         ) : isText ? (
           <View style={styles.center}>

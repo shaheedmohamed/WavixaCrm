@@ -4,13 +4,13 @@ import {
   Text,
   StyleSheet,
   Modal,
-  Image,
   ScrollView,
   Dimensions,
   TouchableOpacity,
   FlatList,
   ActivityIndicator,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { File, Paths } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Ionicons } from '@expo/vector-icons';
@@ -314,7 +314,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                         <Image
                           source={{ uri: it.uri }}
                           style={styles.thumbnail}
-                          resizeMode="cover"
+                          contentFit="cover"
                         />
                       ) : (
                         <View style={styles.videoThumbBox}>

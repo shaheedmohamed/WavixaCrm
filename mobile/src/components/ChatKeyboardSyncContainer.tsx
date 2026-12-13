@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import ReAnimated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useGenericKeyboardHandler } from 'react-native-keyboard-controller';
-import { EmojiPanel } from './EmojiPanel';
+import { LazyEmojiPanel } from './EmojiPanel';
 
 /** GPU-composited keyboard + emoji dock for ChatRoomScreen when native
  *  react-native-keyboard-controller is present. Slides via translateY on the
@@ -132,11 +132,12 @@ export const ChatKeyboardSyncContainer: React.FC<{
         {children}
       </ReAnimated.View>
       <ReAnimated.View style={[styles.emojiDockOuter, bottomDockAnimStyle]}>
-        {emojiOpen ? (
-          <View style={[styles.emojiDockInner, { paddingBottom: Math.max(bottomInset, 4) }]}>
-            <EmojiPanel height={panelHeight} onPick={onPickEmoji} />
-          </View>
-        ) : null}
+        <LazyEmojiPanel
+          open={emojiOpen}
+          height={panelHeight}
+          onPick={onPickEmoji}
+          style={[styles.emojiDockInner, { paddingBottom: Math.max(bottomInset, 4) }]}
+        />
       </ReAnimated.View>
     </View>
   );

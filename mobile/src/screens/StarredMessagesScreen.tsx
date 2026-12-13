@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   RefreshControl,
   StatusBar,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { chatService } from '../services/chatService';
@@ -113,7 +113,7 @@ const StarredThumb: React.FC<{ item: StarredMessageItem; token: string | null }>
     return (
       <View style={styles.thumbWrap}>
         {uri ? (
-          <Image source={{ uri }} style={styles.thumb} resizeMode="cover" />
+          <Image source={{ uri }} style={styles.thumb} contentFit="cover" />
         ) : (
           <View style={[styles.thumb, styles.thumbEmpty]}>
             <Ionicons

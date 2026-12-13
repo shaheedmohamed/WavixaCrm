@@ -28,15 +28,14 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
   useEffect(() => {
     const fetchCounts = async () => {
       try {
-        const [allRes, unreadRes, resolvedRes] = await Promise.all([
-          chatService.getConversations({ per_page: 1 }),
-          chatService.getConversations({ unread_only: true, per_page: 1 }),
-          chatService.getConversations({ scope: 'resolved', per_page: 1 }),
-        ]);
-
-        if (allRes.success) setTotalChats(allRes.pagination?.total || 0);
-        if (unreadRes.success) setUnreadChats(unreadRes.pagination?.total || 0);
-        if (resolvedRes.success) setResolvedChats(resolvedRes.pagination?.total || 0);
+        // One stats call — three per_page=1 conversation queries used to run
+        // the full scoped list query just for the COUNT.
+        const res = await chatService.getStats();
+        if (res.success) {
+          setTotalChats(res.stats.total_conversations || 0);
+          setUnreadChats(res.stats.unread_conversations || 0);
+          setResolvedChats(res.stats.resolved_conversations || 0);
+        }
       } catch (err) {
         console.error('Failed to load stats:', err);
       } finally {

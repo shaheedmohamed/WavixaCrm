@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { formatAudioSeconds } from '../services/media';
 
@@ -41,7 +42,7 @@ const VideoMessageBubbleComponent: React.FC<VideoMessageBubbleProps> = ({
         <Image
           source={{ uri: posterUri }}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
+          contentFit="cover"
           onError={() => setPosterFailed(true)}
         />
       ) : null}

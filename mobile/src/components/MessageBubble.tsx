@@ -5,12 +5,14 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   Linking,
   ActivityIndicator,
  I18nManager,
 } from 'react-native';
 import ReAnimated, { withSpring, withTiming } from 'react-native-reanimated';
+// expo-image decodes at the VIEW size with a real disk+memory cache — stock
+// RN Image kept full-res bitmaps per mounted bubble (the OOM lag source).
+import { Image as ExpoImage } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { MessageText } from './MessageText';
 import { LinkPreviewCard } from './LinkPreviewCard';
@@ -444,9 +446,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               >
                 <Text style={styles.groupAvatarText}>{senderInitials}</Text>
                 {senderAvatarUri && !senderAvatarFailed ? (
-                  <Image
+                  <ExpoImage
                     source={{ uri: senderAvatarUri }}
                     style={StyleSheet.absoluteFill}
+                    contentFit="cover"
                     onError={() => setSenderAvatarFailed(true)}
                   />
                 ) : null}
@@ -642,7 +645,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               delayLongPress={240}
               activeOpacity={0.9}
             >
-              <Image
+              <ExpoImage
                 source={{
                   uri: displayImageUri,
                 }}
@@ -652,7 +655,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     ? { transform: [{ rotate: `${message.edit_spec.rotation}deg` }] }
                     : null,
                 ]}
-                resizeMode={type === 'sticker' ? 'contain' : 'cover'}
+                contentFit={type === 'sticker' ? 'contain' : 'cover'}
+                transition={120}
                 onLoad={() => setImgState('ok')}
                 onError={() => setImgState('error')}
               />

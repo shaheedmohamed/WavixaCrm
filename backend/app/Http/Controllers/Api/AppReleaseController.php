@@ -54,6 +54,55 @@ class AppReleaseController extends Controller
     }
 
     /**
+     * Lightweight liveness heartbeat — the app POSTs once per cold start
+     * (and on foreground pings) with its install id + version + uptime.
+     * Upserted one row per install: sessions_count climbing fast on the
+     * same install is the "الاب بيقفل ويفتح لوحده" signal in data, and
+     * version_code spread shows the rollout state across devices.
+     */
+    public function ping(\Illuminate\Http\Request $request)
+    {
+        $data = $request->validate([
+            'install_id' => 'required|string|max:80',
+            'app_version' => 'nullable|string|max:40',
+            'version_code' => 'nullable|integer|min:0',
+            'device' => 'nullable|string|max:160',
+            'session_started_at' => 'nullable|date',
+            'uptime_seconds' => 'nullable|integer|min:0|max:604800',
+        ]);
+
+        try {
+            $ping = \App\Models\AppReleasePing::firstOrNew(['install_id' => $data['install_id']]);
+            $startedAt = isset($data['session_started_at'])
+                ? \Illuminate\Support\Carbon::parse($data['session_started_at'])
+                : null;
+            if ($startedAt && (!$ping->session_started_at || !$ping->session_started_at->eq($startedAt))) {
+                $ping->sessions_count = ($ping->sessions_count ?? 0) + 1;
+                $ping->session_started_at = $startedAt;
+            }
+            $ping->fill([
+                // Public route — resolve the bearer token manually so logged-in
+                // installs are attributable (logged-out pings stay null).
+                'user_id' => $request->user()?->id
+                    ?? ($request->bearerToken()
+                        ? \Laravel\Sanctum\PersonalAccessToken::findToken($request->bearerToken())?->tokenable_id
+                        : null),
+                'app_version' => $data['app_version'] ?? null,
+                'version_code' => (int) ($data['version_code'] ?? 0),
+                'device' => $data['device'] ?? null,
+                'uptime_seconds' => (int) ($data['uptime_seconds'] ?? 0),
+                'last_ping_at' => now(),
+            ]);
+            $ping->save();
+        } catch (\Throwable $e) {
+            // Telemetry must never break the app — swallow and ACK.
+            \Illuminate\Support\Facades\Log::debug('app-release ping failed: ' . $e->getMessage());
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
      * Mobile crash/error telemetry — devices POST JS fatal errors and the
      * error-boundary render crash here so we can actually see why the app
      * "يقفل لوحده" in production (Hermes stack + app version + device).

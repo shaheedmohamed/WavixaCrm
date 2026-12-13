@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, Image, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { FontAwesome, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { avatarSrc } from '../services/media';
@@ -39,6 +40,8 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
         <Image
           source={{ uri }}
           style={{ width: size, height: size, borderRadius: radius, backgroundColor: '#E9EDEF' }}
+          contentFit="cover"
+          transition={90}
           onError={() => setFailedUri(uri)}
         />
       ) : (

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { View, Text, StyleSheet, Pressable, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { createAudioPlayer, AudioPlayer, AudioStatus, setAudioModeAsync } from 'expo-audio';
 import { Message } from '../types/crm';
@@ -239,7 +240,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   ) : (
     <View style={styles.avatarWrap}>
       {avatarUri ? (
-        <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+        <Image source={{ uri: avatarUri }} style={styles.avatarImg} contentFit="cover" />
       ) : (
         <View style={styles.avatarFallback}>
           <Text style={styles.avatarLetter}>

@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Image, StyleSheet, Dimensions } from 'react-native';
+import { View, StyleSheet, Dimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 
 interface ChatWallpaperProps {
@@ -45,7 +46,7 @@ const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri }) => 
       <Image
         source={{ uri: customUri }}
         style={StyleSheet.absoluteFill}
-        resizeMode="cover"
+        contentFit="cover"
       />
     );
   }
