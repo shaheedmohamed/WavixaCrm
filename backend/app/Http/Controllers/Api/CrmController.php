@@ -2970,6 +2970,12 @@ class CrmController extends Controller
                 'type' => 'text',
                 ...$this->peerLidParams($dest),
             ];
+            // Engine-side idempotency: the app's client_ref is the same key a
+            // retry carries, so a second submission (timeout retry, double
+            // tap) is rejected/adopted at the engine instead of sending twice.
+            if (is_string($clientRef) && trim($clientRef) !== '') {
+                $payload['clientMessageId'] = 'cref_' . mb_substr(trim($clientRef), 0, 80);
+            }
             if ($mentions) {
                 $payload['mentions'] = $mentions;
             }
@@ -3417,6 +3423,10 @@ class CrmController extends Controller
                 'sent_at' => now(),
                 'timestamp' => now(),
             ]);
+
+            // The pending row IS this send's identity — any retry that reaches
+            // the engine again with it must be deduped, never double-sent.
+            $enginePayload['clientMessageId'] = 'wa_msg_' . $pending->id;
 
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", $enginePayload);
             $engineData = $res->json();
@@ -4000,7 +4010,7 @@ class CrmController extends Controller
             }
             foreach ($sources as $source) {
                 try {
-                    $msg = $this->forwardToConversation($source, $conv, $request->user());
+                    $msg = $this->forwardToConversation($source, $conv, $request->user(), $clientRef);
                     $results[] = ['conversation_id' => $conv->id, 'source_id' => $source->id, 'success' => true, 'message' => $msg];
                 } catch (\Throwable $e) {
                     $results[] = ['conversation_id' => $conv->id, 'source_id' => $source->id, 'success' => false, 'error' => $e->getMessage()];
@@ -4024,7 +4034,7 @@ class CrmController extends Controller
     /**
      * Re-send a stored message's content to another conversation as a forward.
      */
-    private function forwardToConversation(WhatsAppMessage $source, WhatsAppConversation $conv, User $sender): WhatsAppMessage
+    private function forwardToConversation(WhatsAppMessage $source, WhatsAppConversation $conv, User $sender, ?string $clientRef = null): WhatsAppMessage
     {
         $session = $conv->session;
         if (!$session || !$this->sessionIsLive($session)) {
@@ -4042,15 +4052,22 @@ class CrmController extends Controller
         $type = $source->message_type ?: 'text';
         $label = $source->message ?: '';
 
+        // Engine idempotency key: one logical forward (batch ref + target +
+        // source) may only ever emit one stanza, however many times it retries.
+        $idemToken = is_string($clientRef) && trim($clientRef) !== ''
+            ? 'fwd_' . sha1(trim($clientRef) . '|' . $conv->id . '|' . $source->id)
+            : null;
+
         if ($type === 'text' || !in_array($type, ['image', 'video', 'audio', 'voice', 'document', 'sticker'])) {
-            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", [
+            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", array_filter([
                 'sessionId' => $token,
                 'to' => $dest,
                 'message' => $label,
                 'type' => 'text',
                 'forwarded' => true,
+                'clientMessageId' => $idemToken,
                 ...$this->peerLidParams($dest),
-            ]);
+            ], fn ($v) => $v !== null));
             $engineData = $res->json();
         } else {
             // Media forward: re-upload the file we stored on send/receive.
@@ -4100,7 +4117,7 @@ class CrmController extends Controller
                 }
             }
 
-            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", [
+            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", array_filter([
                 'sessionId' => $token,
                 'to' => $dest,
                 'type' => $type,
@@ -4110,8 +4127,9 @@ class CrmController extends Controller
                 'mimeType' => $source->media_mime_type,
                 'seconds' => $source->media_meta['seconds'] ?? null,
                 'forwarded' => true,
+                'clientMessageId' => $idemToken,
                 ...$this->peerLidParams($dest),
-            ]);
+            ], fn ($v) => $v !== null));
             $engineData = $res->json();
         }
 

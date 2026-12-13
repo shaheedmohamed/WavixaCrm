@@ -66,18 +66,33 @@ class HealStuckWhatsAppSends extends Command
             ->join('whatsapp_sessions as s', 's.id', '=', 'whatsapp_messages.session_id')
             ->where('whatsapp_messages.direction', 'outgoing')
             ->where('whatsapp_messages.status', WhatsAppMessage::STATUS_SENT)
-            ->where('whatsapp_messages.message_type', 'text')
-            // Only rows this system actually queued — fromMe echoes of sends
+            // Every resendable type — a stuck image/doc is the same dead
+            // pairwise-session symptom as stuck text and must auto-recover
+            // the same way (2026-12-13: Reham's image sat 'sent' 8h while
+            // the text-only filter hid it). 'interactive' stays out — its
+            // buttons can't be re-fetched safely.
+            ->whereIn('whatsapp_messages.message_type', ['text', 'image', 'video', 'voice', 'document', 'location', 'contact'])
+            // Only rows THIS system actually sent — fromMe echoes of sends
             // made by OTHER devices on the account (e.g. the store's own
-            // sender) carry no queued_at and are NOT ours to retry: healing
-            // them re-delivers the store's order notifications from whatever
-            // session the job falls back to (2026-12-12: owner's number got
-            // billed for the pharmacy's courier notifications all night).
-            ->whereNotNull('whatsapp_messages.queued_at')
+            // sender) carry neither queued_at nor sent_by_user_id and are NOT
+            // ours to retry: healing them re-delivers the store's order
+            // notifications from whatever session the job falls back to
+            // (2026-12-12: owner's number got billed for the pharmacy's
+            // courier notifications all night). App sends go synchronous
+            // (queued_at IS NULL) but DO stamp sent_by_user_id — requiring
+            // either column covers every row we authored while still
+            // excluding foreign echoes.
+            ->where(function ($q) {
+                $q->whereNotNull('whatsapp_messages.queued_at')
+                    ->orWhereNotNull('whatsapp_messages.sent_by_user_id');
+            })
             ->where('whatsapp_messages.created_at', '>=', $staleCutoff)
             ->where('whatsapp_messages.created_at', '<', $cutoff)
             ->where('s.status', 'connected')
             ->whereNotNull('s.session_token')
+            // Never heal a row stamped onto another account's session — that
+            // is the exact leak signature from 2026-12-12.
+            ->whereColumn('s.user_id', 'whatsapp_messages.user_id')
             ->where('c.contact_jid', 'not like', '%@g.us')
             // Phantom echo-twins: a sibling row carrying the SAME message_id
             // already reached delivered/read — this row is the webhook's

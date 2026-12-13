@@ -54,6 +54,10 @@ class CrmSendScheduled extends Command
                         'to' => $dest,
                         'message' => $row->body,
                         'type' => 'text',
+                        // The scheduled row is the send's identity — a claimed
+                        // row that somehow re-fires must dedupe at the engine,
+                        // not emit a second stanza.
+                        'clientMessageId' => 'sched_' . $row->id,
                     ]);
 
                 $engineData = $res->json();

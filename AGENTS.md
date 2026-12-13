@@ -163,6 +163,53 @@ quoting; order phone resolves collected→PN JID→contact_phone and ASKS the
 customer rather than submitting a LID (274641952219173-style digits =
 `invalid_phone` at SuqLive).
 
+## WhatsApp sends: definitive fix for "مش بتوصل + بتتكرر" (2026-12-13)
+
+The recurring complaint had FOUR stacked causes; all are now closed:
+
+- **App sends were invisible to the healer.** `sendMessage`/`sendMedia` go
+  synchronous (no queue → `queued_at IS NULL`), and the 2026-12-12 echo-guard
+  required `queued_at IS NOT NULL` → 499+ app rows could never auto-recover
+  from "stuck sent" (single ✓ forever). Healer now accepts
+  `queued_at IS NOT NULL OR sent_by_user_id IS NOT NULL` AND
+  `s.user_id = messages.user_id` (the same-account guard that still blocks
+  the 12-12 echo leak). It also now heals media/doc/location/contact types,
+  not just `text` — a stuck image was the live repro (conv 9729 @lid).
+- **Zombie job flood (recurrence of 12-06).** 39 `processing` rows on
+  disconnected session 19 spun 115–170 attempts each for ~25h — every retry
+  was a queued job that would late-send if the session ever reconnected.
+  `SendWhatsAppMessageJob` now fails the row once
+  `session.status='disconnected' && attempts >= 15` (~19min of backoff grace).
+  Rows + `jobs` entries were cleaned manually on 12-13.
+- **Mid-send kill duplicates.** Workers ran `--timeout=60` while engine HTTP
+  calls take up to 100s → SIGKILL mid-encrypt → queue retry → second stanza.
+  ALL FIVE worker units now run `--timeout=120`
+  (`wavixa-crm-queue{,-2,-3}`, `wavixa-queue`, academy already 120).
+  **There are THREE crm-queue services** — `ps aux` can show multiple
+  `queue:work` rows legitimately; they're unit-managed (not orphans).
+- **No end-to-end idempotency.** The engine's `clientMessageId` gate existed
+  but every caller sent `Date.now()`. NOW: engine
+  `IdempotencyManager` records per-token state (`acquire`/`markSent`/
+  `markFailed`); a re-submitted SENT token returns
+  `{success, messageId:<original>, deduped:true}` (adopt, no second stanza);
+  in-flight resubmission gets `409 code=DUPLICATE_IN_FLIGHT`. Laravel sends
+  `wa_msg_<row_id>` (heal resends suffix `_h<heal_attempts>` since those are
+  deliberate new stanzas), app sends `cref_<client_ref>`, forwards
+  `fwd_<sha1>`, scheduled `sched_<id>`; the job maps
+  `DUPLICATE_IN_FLIGHT → THROTTLE:30` (release+adopt). Mirrored to
+  `/var/www/Wavixa` job (additive only — its older flow kept).
+- **check-number false-negatives.** The job's pre-check digit-stripped
+  `@lid` destinations and queried the LID id as a phone → false "غير مسجل"
+  killed every healed LID resend. Skipped unless the dest is a real
+  `@s.whatsapp.net`/bare-number PN.
+- **root cron poisons logs** — fixed at source: crontab now runs
+  `runuser -u www-data -- php artisan schedule:run` for all three projects;
+  today's log + `bootstrap/cache/config.php` re-owned to www-data.
+
+The ONLY engine tree on disk is `/var/www/Wavixa/whatsapp-engine` (git-tracked
+in the Wavixa repo) — the old `/var/www/WavixaCRM/whatsapp-engine` clone no
+longer exists, despite the note in `/var/www/Wavixa/AGENTS.md`.
+
 ## Cross-account send bug — heal clones leaked via owner's number (2026-12-12)
 
 Symptom: owner's own WhatsApp (01024520482, session 19) emitted dozens of
