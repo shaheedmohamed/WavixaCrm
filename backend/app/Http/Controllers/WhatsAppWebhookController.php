@@ -13,6 +13,7 @@ use App\Jobs\SendWhatsAppMessageJob;
 use App\Services\UserReputationService;
 use App\Services\MetaPixelService;
 use App\Services\WebhookDispatcher;
+use App\Services\WhatsAppEngineReconciler;
 use App\Services\WhatsAppLidResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -77,7 +78,21 @@ class WhatsAppWebhookController extends Controller
         $existing = $query->orderByRaw('session_id = ? DESC', [$session->id])->first();
 
         if ($existing) {
-            $existing->update($values);
+            // Never overwrite CRM ownership/idempotency metadata or downgrade status on echo upsert.
+            $existingUpdates = $values;
+            if ($existing->origin && $existing->origin !== WhatsAppMessage::ORIGIN_PHONE_ECHO) {
+                unset($existingUpdates['origin'], $existingUpdates['sent_by_user_id'], $existingUpdates['idempotency_key']);
+            }
+            if (!empty($existing->idempotency_key) && empty($existingUpdates['idempotency_key'])) {
+                unset($existingUpdates['idempotency_key']);
+            }
+            if (WhatsAppEngineReconciler::statusRank($existing->status) >= WhatsAppEngineReconciler::statusRank($existingUpdates['status'] ?? null)) {
+                unset($existingUpdates['status'], $existingUpdates['delivered_at']);
+            }
+            if (is_array($existing->payload) && isset($existingUpdates['payload']) && is_array($existingUpdates['payload'])) {
+                $existingUpdates['payload'] = array_merge($existing->payload, $existingUpdates['payload']);
+            }
+            $existing->update($existingUpdates);
             $row = $existing->fresh() ?? $existing;
         } else {
             $row = WhatsAppMessage::create($values + [
@@ -269,6 +284,7 @@ class WhatsAppWebhookController extends Controller
                 'message' => 'nullable|string',
                 'messageType' => 'nullable|string',
                 'messageId' => 'required|string',
+                'clientMessageId' => 'nullable|string|max:120',
                 'mediaUrl' => 'nullable|string',
                 'autoReply' => 'nullable',
                 'timestamp' => 'nullable',
@@ -343,28 +359,27 @@ class WhatsAppWebhookController extends Controller
             $lockName = 'wa_msg_sent_' . sha1($sessionId . '|' . $data['messageId']);
             $locked = (int) (DB::select('SELECT GET_LOCK(?, 10) AS l', [$lockName])[0]->l ?? 0);
 
+            $priorStatus = null;
             try {
-                // Find the message by messageId or create a new one if it doesn't exist.
-                // Account-scoped: a group stanza lives once per member device —
-                // a global first() could grab the OTHER device's incoming copy.
+                // Find the message by messageId or idempotency_key first, then fall back
+                // to conversation-scoped pending adoption.
                 $message = WhatsAppMessage::where('message_id', $data['messageId']);
                 $this->scopeToAccount($message, $session);
                 $message = $message->first();
 
+                if (!$message && !empty($data['clientMessageId'])) {
+                    $message = WhatsAppMessage::where('session_id', $sessionId)
+                        ->where('idempotency_key', $data['clientMessageId'])
+                        ->first();
+                }
+
                 if (!$message) {
-                    // Queued/CRM sends create the row before (or right after) the
-                    // engine responds, sometimes without the engine message_id
-                    // stamped yet. Adopt that in-flight row instead of duplicating.
-                    // Match is conversation-scoped + tail-based: bot rows carry a
-                    // "*AI* ✦" prefix the echo's bare `message` never equals, and
-                    // an exact-text compare used to miss them → twin rows.
                     $tail = mb_substr(trim((string) ($data['message'] ?? '')), -20);
                     $candidates = WhatsAppMessage::where('session_id', $sessionId)
                         ->where('direction', 'outgoing')
-                        // Pending rows (no id yet) AND rows the send job
-                        // stamped with THIS id mid-flight — the stamp can
-                        // land between the lookup above and this query,
-                        // which is exactly how twin rows happened.
+                        ->where(function ($q) {
+                            $q->whereNull('origin')->orWhere('origin', '!=', WhatsAppMessage::ORIGIN_PHONE_ECHO);
+                        })
                         ->where(function ($q) use ($data) {
                             $q->whereNull('message_id')->orWhere('message_id', '')
                               ->orWhere('message_id', 'like', 'pend_media_%')
@@ -372,19 +387,13 @@ class WhatsAppWebhookController extends Controller
                         })
                         ->when($conversation, fn ($q) => $q->where('conversation_id', $conversation->id))
                         ->where(function ($q) {
-                            // A send throttled past the 10-min window is still
-                            // the rightful owner of its echo — in-flight STATUS,
-                            // not row age, is the marker. Without this branch the
-                            // echo fell through to a twin insert (2026-12-11:
-                            // heal resends queued ~36min → echo adopted nobody →
-                            // twin 'sent' row → next heal pass resent the TWIN →
-                            // hourly duplicate messages to the customer).
                             $q->where('created_at', '>=', now()->subMinutes(10))
                               ->orWhereIn('status', [
                                   WhatsAppMessage::STATUS_PENDING,
                                   WhatsAppMessage::STATUS_QUEUED,
                                   WhatsAppMessage::STATUS_PROCESSING,
                                   WhatsAppMessage::STATUS_RETRYING,
+                                  WhatsAppMessage::STATUS_AMBIGUOUS,
                               ]);
                         })
                         ->orderByDesc('id')
@@ -400,21 +409,27 @@ class WhatsAppWebhookController extends Controller
                         $t = $data['messageType'] ?? 'text';
                         return $t !== 'text' && $m->message_type === $t && str_starts_with((string) $m->message_id, 'pend_media_');
                     });
-                    // No text to discriminate on (media/empty body): adopt only
-                    // when a single row is pending — picking the newest of
-                    // several could claim the wrong send.
                     if (!$message && $candidates->count() === 1) {
                         $message = $candidates->first();
                     }
                 }
 
                 if ($message) {
+                    $priorStatus = $message->status;
                     $updateData = [
-                        'status' => WhatsAppMessage::STATUS_SENT,
-                        'sent_at' => now(),
+                        'completed_at' => $message->completed_at ?: now(),
+                        'sent_at' => $message->sent_at ?: now(),
+                        'error_message' => null,
                     ];
+                    // Forward-only: never rewind delivered/read back to sent.
+                    if (WhatsAppEngineReconciler::statusRank($message->status) < WhatsAppEngineReconciler::statusRank(WhatsAppMessage::STATUS_SENT)) {
+                        $updateData['status'] = WhatsAppMessage::STATUS_SENT;
+                    }
                     if (empty($message->message_id) || str_starts_with((string) $message->message_id, 'pend_media_')) {
                         $updateData['message_id'] = $data['messageId'];
+                    }
+                    if (empty($message->idempotency_key) && !empty($data['clientMessageId'])) {
+                        $updateData['idempotency_key'] = $data['clientMessageId'];
                     }
                     if (empty($message->from) && $from) {
                         $updateData['from'] = $from;
@@ -442,13 +457,15 @@ class WhatsAppWebhookController extends Controller
                         'session_id' => $sessionId,
                         'conversation_id' => $conversation?->id,
                         'from' => $from,
-                        'to' => $data['to'],
+                        'to' => $toJid,
                         'message' => $data['message'] ?? '',
                         'message_type' => $data['messageType'] ?? 'text',
                         'message_id' => $data['messageId'],
+                        'idempotency_key' => $data['clientMessageId'] ?? null,
                         'media_url' => $data['mediaUrl'] ?? null,
                         'status' => WhatsAppMessage::STATUS_SENT,
                         'direction' => 'outgoing',
+                        'origin' => !empty($data['autoReply']) ? WhatsAppMessage::ORIGIN_CRM_BOT : WhatsAppMessage::ORIGIN_CRM_API,
                         'sent_at' => now(),
                         'timestamp' => now(),
                     ]);
@@ -457,6 +474,16 @@ class WhatsAppWebhookController extends Controller
                 if ($locked) {
                     DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
                 }
+            }
+
+            if ($priorStatus !== null && in_array($priorStatus, [
+                WhatsAppMessage::STATUS_PENDING,
+                WhatsAppMessage::STATUS_QUEUED,
+                WhatsAppMessage::STATUS_PROCESSING,
+                WhatsAppMessage::STATUS_RETRYING,
+                WhatsAppMessage::STATUS_AMBIGUOUS,
+            ], true) && $message->status === WhatsAppMessage::STATUS_SENT) {
+                $this->broadcastStatus($message);
             }
 
             // Update auto reply log status if this was an auto reply
@@ -527,7 +554,7 @@ class WhatsAppWebhookController extends Controller
             ]);
 
             $ids = $data['messageIds'] ?? [$data['messageId']];
-            $rank = ['sent' => 1, 'delivered' => 2, 'read' => 3];
+            $rank = WhatsAppEngineReconciler::STATUS_RANK;
             $tsColumn = $status === WhatsAppMessage::STATUS_READ ? 'read_at' : 'delivered_at';
             $eventName = $status === WhatsAppMessage::STATUS_READ ? 'message.read' : 'message.delivered';
 
@@ -580,15 +607,36 @@ class WhatsAppWebhookController extends Controller
                         $lowerStatuses = $status === WhatsAppMessage::STATUS_READ
                             ? [WhatsAppMessage::STATUS_SENT, WhatsAppMessage::STATUS_DELIVERED]
                             : [WhatsAppMessage::STATUS_SENT];
-                        $extras = WhatsAppMessage::where('conversation_id', $conv->id)
+                        $isPhoneEchoReceipt = $message->origin === WhatsAppMessage::ORIGIN_PHONE_ECHO
+                            || ($message->message_id && !str_starts_with((string) $message->message_id, '3EB0'));
+
+                        $extrasQuery = WhatsAppMessage::where('conversation_id', $conv->id)
                             ->where('direction', 'outgoing')
                             ->where('id', '!=', $message->id)
                             ->whereIn('status', $lowerStatuses)
                             ->where(function ($q) use ($message) {
                                 $q->where('timestamp', '<=', $message->timestamp ?? $message->created_at)
                                     ->orWhereNull('timestamp');
-                            })
-                            ->get();
+                            });
+
+                        // Never let a phone/WA-Web echo (e.g. A5... from :87)
+                        // falsely paint an older stuck CRM message (3EB0...)
+                        // as delivered/read — agents often re-type on :87
+                        // precisely because the CRM stanza never arrived.
+                        if ($isPhoneEchoReceipt) {
+                            $extrasQuery->where(function ($q) {
+                                $q->where('origin', WhatsAppMessage::ORIGIN_PHONE_ECHO)
+                                    ->orWhere(function ($q2) {
+                                        $q2->whereNull('origin')
+                                            ->where('message_id', 'not like', '3EB0%');
+                                    });
+                            });
+                        }
+
+                        $extras = $extrasQuery->get()->filter(function ($m) {
+                            $pl = is_array($m->payload) ? $m->payload : [];
+                            return empty($pl['peer_reset_at']);
+                        })->values();
                         if ($extras->isNotEmpty()) {
                             $extraIds = $extras->pluck('id');
                             if ($status === WhatsAppMessage::STATUS_READ) {
@@ -2630,7 +2678,7 @@ public function messageRevoked(Request $request)
                     'session_id' => $session->id,
                     'conversation_id' => $conversation->id,
                     'from' => $fromMe ? $session->phone_number : $senderPhone,
-                    'to' => $fromMe ? $contactPhone : $session->phone_number,
+                    'to' => $fromMe ? ($conversation->contact_jid ?: $fromJid) : $session->phone_number,
                     // Group sender's pushname — the bubble label prefers the
                     // owner's saved contact name, resolved at read time.
                     'sender_name' => ($isGroup && !$fromMe) ? $senderName : null,
@@ -2638,6 +2686,7 @@ public function messageRevoked(Request $request)
                     'media_mime_type' => $data['mimeType'] ?? null,
                     'message_type' => $messageType,
                     'direction' => $fromMe ? 'outgoing' : 'incoming',
+                    'origin' => $fromMe ? WhatsAppMessage::ORIGIN_PHONE_ECHO : WhatsAppMessage::ORIGIN_INCOMING,
                     // fromMe = sent from the phone app. It reached the server
                     // (single ✓) but not necessarily the device — 'delivered'
                     // here was the phantom ✓✓; real receipts advance it.

@@ -289,10 +289,11 @@
                 <!-- Outgoing ticks — same states as the in-chat bubble ticks -->
                 <span v-if="c.last_message_direction === 'outgoing'" class="text-xs">
                   <span v-if="c.last_message_status === 'failed'" class="text-[#f15c6d] font-bold">✗</span>
+                  <span v-else-if="c.last_message_status === 'ambiguous'" class="text-amber-400" title="جاري التأكد من الإرسال">⏳</span>
                   <span v-else-if="c.last_message_status === 'read'" class="text-[#53bdeb] font-bold">✓✓</span>
-                  <span v-else-if="c.last_message_status === 'delivered' || !c.last_message_status" class="text-[#96a4ad]">✓✓</span>
-                  <span v-else-if="c.last_message_status === 'sending' || c.last_message_status === 'queued'" class="text-[#96a4ad]">🕐</span>
-                  <span v-else class="text-[#96a4ad]">✓</span>
+                  <span v-else-if="c.last_message_status === 'delivered'" class="text-[#96a4ad]">✓✓</span>
+                  <span v-else-if="c.last_message_status === 'sent'" class="text-[#96a4ad]">✓</span>
+                  <span v-else class="text-[#96a4ad]">🕐</span>
                 </span>
                 <!-- Media icons -->
                 <span v-if="c.last_message_type === 'image'" class="text-[#aebac1]">📷 صورة</span>
@@ -884,11 +885,13 @@
                 <svg v-if="m.starred_at" class="w-3 h-3 inline-block ml-0.5" fill="#8696a0" viewBox="0 0 24 24"><path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
                 <span>{{ formatTime(m.timestamp || m.created_at) }}</span>
                 <span v-if="m.direction === 'outgoing'">
-                  <span v-if="m.status === 'sending'" class="text-[#96a4ad]">🕐</span>
-                  <span v-else-if="m.status === 'failed'" class="text-[#f15c6d] font-bold" title="فشل الإرسال">✗</span>
+                  <span v-if="['sending', 'pending', 'queued', 'processing', 'retrying'].includes(m.status)" class="text-[#96a4ad]">🕐</span>
+                  <span v-else-if="m.status === 'ambiguous'" class="text-amber-400 cursor-pointer" title="جاري التأكد — اضغط للتحقق" @click.stop="retryStoredMessage(m)">⏳</span>
+                  <span v-else-if="m.status === 'failed'" class="text-[#f15c6d] font-bold cursor-pointer" :title="(m.error_message || 'فشل الإرسال') + ' — اضغط لإعادة المحاولة'" @click.stop="retryStoredMessage(m)">✗</span>
                   <span v-else-if="m.status === 'read'" class="text-[#53bdeb] font-bold">✓✓</span>
                   <span v-else-if="m.status === 'delivered'" class="text-[#96a4ad]">✓✓</span>
-                  <span v-else class="text-[#96a4ad]">✓</span>
+                  <span v-else-if="m.status === 'sent'" class="text-[#96a4ad]">✓</span>
+                  <span v-else class="text-[#96a4ad]">🕐</span>
                 </span>
               </div>
 
@@ -3982,6 +3985,7 @@ const drainSendQueue = async () => {
           message: item.text,
           reply_to_id: item.replyToId || undefined,
           mentions: item.mentions,
+          client_ref: item.tempId,
         });
         const idx = messages.value.findIndex((m) => m.id === item.tempId);
         if (res.success && res.message) {
@@ -4019,17 +4023,57 @@ const drainSendQueue = async () => {
             await loadConversations();
           }
         } else if (idx !== -1) {
-          messages.value[idx].status = 'failed';
+          messages.value[idx].status = res?.code === 'SEND_AMBIGUOUS' ? 'ambiguous' : 'failed';
         }
       } catch (err) {
-        // One dead message must not stall the rest of the queue.
+        const httpStatus = err?.response?.status;
+        const data = err?.response?.data;
+        const code = data?.code;
         const idx = messages.value.findIndex((m) => m.id === item.tempId);
-        if (idx !== -1) messages.value[idx].status = 'failed';
-        alert(err.response?.data?.message || 'فشل إرسال الرسالة');
+        if (httpStatus === 409 && code === 'DUPLICATE_IN_FLIGHT') {
+          if (idx !== -1) messages.value[idx].status = 'pending';
+        } else {
+          const isAmb = httpStatus === 504 || code === 'SEND_AMBIGUOUS' || err?.code === 'ECONNABORTED';
+          if (idx !== -1) {
+            if (data?.message_row) {
+              messages.value.splice(idx, 1, data.message_row);
+            } else {
+              messages.value[idx].status = isAmb ? 'ambiguous' : 'failed';
+              messages.value[idx].error_message = data?.message || messages.value[idx].error_message;
+            }
+          }
+          if (!isAmb) {
+            alert(data?.message || 'فشل إرسال الرسالة');
+          }
+        }
       }
     }
   } finally {
     sending.value = false;
+  }
+};
+
+const retryStoredMessage = async (m) => {
+  if (!m || typeof m.id !== 'number' || m.id <= 0) return;
+  const prevStatus = m.status;
+  m.status = 'pending';
+  try {
+    const res = await crm.retryMessage(m.id);
+    if (res?.success && res.message) {
+      Object.assign(m, res.message);
+    } else {
+      m.status = res?.code === 'SEND_AMBIGUOUS' ? 'ambiguous' : 'failed';
+    }
+  } catch (err) {
+    const data = err?.response?.data;
+    const isAmb = err?.response?.status === 504 || data?.code === 'SEND_AMBIGUOUS';
+    if (err?.response?.status === 409 && data?.code === 'DUPLICATE_IN_FLIGHT') {
+      m.status = 'pending';
+    } else if (data?.message_row) {
+      Object.assign(m, data.message_row);
+    } else {
+      m.status = isAmb ? 'ambiguous' : (prevStatus || 'failed');
+    }
   }
 };
 
@@ -4060,6 +4104,7 @@ const handleFileSelected = async (type, event) => {
   formData.append('session_id', sendSessionId.value);
   formData.append('type', sendType);
   formData.append('file', file);
+  formData.append('client_ref', 'web_med_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
   if (caption) formData.append('caption', caption);
   if (replyTarget.value?.message_id) {
     formData.append('reply_to_id', replyTarget.value.message_id);
@@ -4124,6 +4169,7 @@ const sendPastedFile = async (file) => {
   formData.append('session_id', sendSessionId.value);
   formData.append('type', sendType);
   formData.append('file', named);
+  formData.append('client_ref', 'web_paste_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
   if (caption) formData.append('caption', caption);
   if (replyTarget.value?.message_id) {
     formData.append('reply_to_id', replyTarget.value.message_id);
@@ -4674,9 +4720,12 @@ const handleRealtimeEvent = (evt) => {
         // An outgoing echo can beat our own HTTP response — claim the
         // pending optimistic bubble (same text) instead of appending a
         // second row.
+        const mRef = m.payload?.client_ref || (typeof m.idempotency_key === 'string' && m.idempotency_key.startsWith('cref_') ? m.idempotency_key.slice(5) : null);
         const tempIdx = m.direction === 'outgoing'
           ? messages.value.findIndex(
-              (x) => typeof x.id !== 'number' && x.direction === 'outgoing' && x.message === m.message
+              (x) =>
+                typeof x.id !== 'number' &&
+                ((mRef && x.id === mRef) || (x.direction === 'outgoing' && x.message === m.message))
             )
           : -1;
         if (tempIdx !== -1) messages.value.splice(tempIdx, 1, m);
@@ -4697,13 +4746,14 @@ const handleRealtimeEvent = (evt) => {
           status: data.status,
           conversation_last_status: data.conversation_last_status,
         }];
-    const order = { sending: 0, sent: 1, delivered: 2, read: 3 };
+    const order = { failed: 0, sending: 0, pending: 0, queued: 0, processing: 0, retrying: 0, ambiguous: 0, sent: 1, delivered: 2, read: 3 };
     for (const it of items) {
       const idx = messages.value.findIndex(
         (x) => x.id === it.message_id || x.message_id === it.external_message_id
       );
       if (idx !== -1 && (order[it.status] ?? 0) >= (order[messages.value[idx].status] ?? 0)) {
         messages.value[idx].status = it.status;
+        if (it.error_message !== undefined) messages.value[idx].error_message = it.error_message;
       }
       // Backend flags the receipt that hit the conversation's latest message —
       // that alone may move the list tick (sent → delivered → read).

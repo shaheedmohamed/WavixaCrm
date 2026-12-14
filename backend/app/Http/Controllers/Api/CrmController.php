@@ -10,8 +10,11 @@ use App\Services\DeviceInfoService;
 use App\Services\FraudDetectionService;
 use App\Models\WhatsAppConversation;
 use App\Models\WhatsAppMessage;
+use App\Models\WhatsAppSendAttempt;
 use App\Models\WhatsAppSession;
 use App\Services\CrmSubscriptionService;
+use App\Services\WhatsAppEngineReconciler;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -37,13 +40,12 @@ class CrmController extends Controller
 
     private function engineClient()
     {
-        // Engine-internal usync/device queries can legitimately eat ~25s when
-        // isolating a poison <user> node (chunk timeout + per-jid retry) —
-        // a 30s ceiling used to kill sends that were still going to succeed
-        // ("فشل — cURL error 28" on forwards, 2026-12-10).
+        // Engine-internal usync/device queries can take ~25-50s on large or
+        // poison-JID groups — 75s exceeds that ceiling cleanly while staying
+        // under mobile's 80s send timeout.
         return Http::withHeaders([
             'Authorization' => 'Bearer ' . $this->apiKey,
-        ])->timeout(60);
+        ])->timeout(75);
     }
 
     /**
@@ -776,7 +778,15 @@ class CrmController extends Controller
             $response = $this->engineClient()->get("{$this->engineUrl}/api/whatsapp/status/{$token}");
             if ($response->successful()) {
                 $data = $response->json();
-                $status = $data['status'] ?? 'disconnected';
+                // whatsapp_sessions.status enum only allows pending|connected|disconnected —
+                // raw engine states (logged_out, reconnecting, error, ...) must be mapped or
+                // the update throws and the QR/status never reaches the pairing modal.
+                $engineStatus = (string) ($data['status'] ?? 'disconnected');
+                $status = match ($engineStatus) {
+                    'connected' => 'connected',
+                    'pending', 'connecting', 'authenticating', 'reconnecting', 'syncing' => 'pending',
+                    default => 'disconnected',
+                };
                 $phone = $data['phoneNumber'] ?? $session->phone_number;
 
                 if ($status !== $session->status || ($phone && $phone !== $session->phone_number)) {
@@ -2964,10 +2974,93 @@ class CrmController extends Controller
         $text = trim($request->message);
         $mentions = $this->sanitizeMentionJids($request->input('mentions'));
 
-        $clientRef = $request->input('client_ref');
-        if ($dup = $this->findClientRefDuplicate($conversation, $clientRef)) {
-            return response()->json(['success' => true, 'message' => $dup, 'deduped' => true]);
+        $clientRef = is_scalar($request->input('client_ref')) ? trim((string) $request->input('client_ref')) : '';
+        $idemKey = $clientRef !== ''
+            ? 'cref_' . mb_substr($clientRef, 0, 80)
+            : 'crm_' . (string) Str::uuid();
+        $reconciler = app(WhatsAppEngineReconciler::class);
+
+        $existing = WhatsAppMessage::where('session_id', $session->id)
+            ->where('idempotency_key', $idemKey)
+            ->first()
+            ?? ($clientRef !== '' ? $this->findClientRefDuplicate($conversation, $clientRef) : null);
+
+        if ($existing) {
+            $state = $reconciler->reconcile($existing, 'crm_sync');
+            $existingFresh = $existing->fresh('sentBy:id,name') ?? $existing;
+            if ($state === 'already_sent') {
+                return response()->json(['success' => true, 'message' => $existingFresh, 'deduped' => true]);
+            }
+            if ($state === 'in_flight') {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'DUPLICATE_IN_FLIGHT',
+                    'message' => 'الرسالة قيد الإرسال بالفعل',
+                    'message_row' => $existingFresh,
+                ], 409);
+            }
         }
+
+        $replyToId = is_scalar($request->reply_to_id) ? (string) $request->reply_to_id : null;
+        $quoted = $this->findQuotedMessage($conversation, $replyToId);
+
+        // Outbox row persisted BEFORE calling the engine so webhook races,
+        // timeouts, and retries always reconcile onto one authoritative record.
+        $msgRecord = $existing;
+        if (!$msgRecord) {
+            try {
+                $msgRecord = WhatsAppMessage::create([
+                    'user_id' => $conversation->user_id,
+                    'sent_by_user_id' => $request->user()->id,
+                    'session_id' => $session->id,
+                    'conversation_id' => $conversation->id,
+                    'from' => $session->phone_number,
+                    'to' => $dest,
+                    'message' => $text,
+                    'message_type' => 'text',
+                    'message_id' => null,
+                    'idempotency_key' => $idemKey,
+                    'direction' => 'outgoing',
+                    'origin' => WhatsAppMessage::ORIGIN_CRM_HUMAN,
+                    'status' => WhatsAppMessage::STATUS_PENDING,
+                    'reply_to_id' => $replyToId,
+                    'mentioned_jids' => $mentions ? array_values($mentions) : null,
+                    'payload' => $clientRef !== '' ? ['client_ref' => mb_substr($clientRef, 0, 80)] : null,
+                    'sent_at' => now(),
+                    'timestamp' => now(),
+                ]);
+            } catch (QueryException $qe) {
+                $msgRecord = WhatsAppMessage::where('session_id', $session->id)
+                    ->where('idempotency_key', $idemKey)
+                    ->first();
+                if (!$msgRecord) {
+                    throw $qe;
+                }
+                $state = $reconciler->reconcile($msgRecord, 'crm_sync');
+                $msgFresh = $msgRecord->fresh('sentBy:id,name') ?? $msgRecord;
+                if ($state === 'already_sent') {
+                    return response()->json(['success' => true, 'message' => $msgFresh, 'deduped' => true]);
+                }
+                if ($state === 'in_flight') {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'DUPLICATE_IN_FLIGHT',
+                        'message' => 'الرسالة قيد الإرسال بالفعل',
+                        'message_row' => $msgFresh,
+                    ], 409);
+                }
+            }
+        } else {
+            $msgRecord->update([
+                'status' => WhatsAppMessage::STATUS_PENDING,
+                'error_message' => null,
+                'idempotency_key' => $msgRecord->idempotency_key ?: $idemKey,
+                'origin' => $msgRecord->origin ?: WhatsAppMessage::ORIGIN_CRM_HUMAN,
+            ]);
+            $idemKey = $msgRecord->idempotency_key;
+        }
+
+        $attempt = WhatsAppSendAttempt::start($msgRecord->id, 'crm_sync', $idemKey);
 
         try {
             $payload = [
@@ -2975,76 +3068,88 @@ class CrmController extends Controller
                 'to' => $dest,
                 'message' => $text,
                 'type' => 'text',
+                'clientMessageId' => $idemKey,
                 ...$this->peerLidParams($dest),
             ];
-            // Engine-side idempotency: the app's client_ref is the same key a
-            // retry carries, so a second submission (timeout retry, double
-            // tap) is rejected/adopted at the engine instead of sending twice.
-            if (is_string($clientRef) && trim($clientRef) !== '') {
-                $payload['clientMessageId'] = 'cref_' . mb_substr(trim($clientRef), 0, 80);
-            }
             if ($mentions) {
                 $payload['mentions'] = $mentions;
             }
-
-            $replyToId = is_scalar($request->reply_to_id) ? (string) $request->reply_to_id : null;
-            $quoted = $this->findQuotedMessage($conversation, $replyToId);
             if ($quoted && $quoted->message_id) {
                 $payload['replyTo'] = $this->buildReplyTo($quoted, $session, $conversation);
             }
 
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", $payload);
-
             $engineData = $res->json();
-            // Laravel's HTTP client does not throw on 4xx/5xx — without this
-            // check a rejected send (session down, rate limit, encrypt
-            // failure) still wrote a 'sent' row and the agent saw a phantom
-            // delivered-looking message that never left the server.
+
             if (!$res->successful() || !($engineData['success'] ?? false)) {
-                $err = $engineData['message'] ?? ('HTTP ' . $res->status());
-                Log::warning("CRM sendMessage engine rejected [{$res->status()}]: {$err}");
-                return response()->json(['success' => false, 'message' => 'فشل إرسال الرسالة: ' . $err], 502);
-            }
-            $messageId = $engineData['messageId'] ?? ('out_' . uniqid());
+                $err = (string) ($engineData['message'] ?? ('HTTP ' . $res->status()));
+                $errCode = is_array($engineData) ? ($engineData['code'] ?? null) : null;
+                $kind = WhatsAppEngineReconciler::classifyResponse($res);
 
-            // The engine's message-sent webhook may have already stored this
-            // message (it fires the moment the send resolves). Serialize with
-            // the same lock name the webhook uses so we never write twice.
-            $lockName = 'wa_msg_sent_' . sha1($session->id . '|' . $messageId);
-            $locked = (int) (\Illuminate\Support\Facades\DB::select('SELECT GET_LOCK(?, 10) AS l', [$lockName])[0]->l ?? 0);
+                if ($kind === 'in_flight') {
+                    $attempt?->finish('in_flight', ['http_status' => $res->status(), 'error_code' => $errCode, 'error_message' => $err]);
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'DUPLICATE_IN_FLIGHT',
+                        'message' => 'الرسالة قيد الإرسال بالفعل',
+                        'message_row' => $msgRecord->fresh('sentBy:id,name') ?? $msgRecord,
+                    ], 409);
+                }
 
-            try {
-                $msgRecord = WhatsAppMessage::where('message_id', $messageId)->first();
-                if ($msgRecord) {
-                    $msgRecord->update(array_filter([
-                        'conversation_id' => $msgRecord->conversation_id ?: $conversation->id,
-                        'reply_to_id' => $replyToId,
-                        'mentioned_jids' => $mentions ?: null,
-                    ]));
-                } else {
-                    $msgRecord = WhatsAppMessage::create([
-                        'user_id' => $conversation->user_id,
-                        'sent_by_user_id' => $request->user()->id,
-                        'session_id' => $session->id,
-                        'conversation_id' => $conversation->id,
-                        'from' => $session->phone_number,
-                        'to' => $dest,
-                        'message' => $text,
-                        'message_type' => 'text',
-                        'message_id' => $messageId,
-                        'direction' => 'outgoing',
-                        'status' => 'sent',
-                        'reply_to_id' => $replyToId,
-                        'mentioned_jids' => !empty($payload['mentions']) ? array_values($payload['mentions']) : null,
-                        'sent_at' => now(),
-                        'timestamp' => now(),
+                if ($kind === 'ambiguous') {
+                    if ($reconciler->reconcile($msgRecord, 'crm_sync') === 'already_sent') {
+                        $msgRecord = $msgRecord->fresh('sentBy:id,name') ?? $msgRecord;
+                        $attempt?->finish('deduped', ['http_status' => $res->status(), 'external_message_id' => $msgRecord->message_id]);
+                        return response()->json(['success' => true, 'message' => $msgRecord, 'deduped' => true]);
+                    }
+                    $msgRecord->update([
+                        'status' => WhatsAppMessage::STATUS_AMBIGUOUS,
+                        'error_message' => 'انتهت مهلة الانتظار — جاري التحقق من الإرسال',
                     ]);
+                    $reconciler->syncConversationAndBroadcast($msgRecord);
+                    $attempt?->finish('ambiguous', ['http_status' => $res->status(), 'error_code' => $errCode, 'error_message' => $err]);
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SEND_AMBIGUOUS',
+                        'message' => 'انتهت مهلة الاستجابة من الواتساب — جاري التأكد قبل إعادة الإرسال',
+                        'message_row' => $msgRecord->fresh('sentBy:id,name') ?? $msgRecord,
+                    ], 504);
                 }
-            } finally {
-                if ($locked) {
-                    \Illuminate\Support\Facades\DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
-                }
+
+                Log::warning("CRM sendMessage engine rejected [{$res->status()}] ({$errCode}): {$err}");
+                $msgRecord->update([
+                    'status' => WhatsAppMessage::STATUS_FAILED,
+                    'failed_at' => now(),
+                    'error_message' => mb_substr($err, 0, 500),
+                ]);
+                $reconciler->syncConversationAndBroadcast($msgRecord);
+                $attempt?->finish($kind === 'transient' ? 'failed_transient' : 'failed_definite', [
+                    'http_status' => $res->status(),
+                    'error_code' => $errCode,
+                    'error_message' => $err,
+                ]);
+                return response()->json([
+                    'success' => false,
+                    'code' => $errCode ?: 'SEND_FAILED',
+                    'message' => 'فشل إرسال الرسالة: ' . $err,
+                    'message_row' => $msgRecord->fresh('sentBy:id,name') ?? $msgRecord,
+                ], 502);
             }
+
+            $messageId = $engineData['messageId'] ?? ('out_' . uniqid());
+            $msgRecord = $reconciler->promoteSentRow($msgRecord, $messageId, array_filter([
+                'conversation_id' => $conversation->id,
+                'sent_by_user_id' => $request->user()->id,
+                'origin' => WhatsAppMessage::ORIGIN_CRM_HUMAN,
+                'idempotency_key' => $idemKey,
+                'reply_to_id' => $replyToId,
+                'mentioned_jids' => !empty($payload['mentions']) ? array_values($payload['mentions']) : null,
+            ], fn ($v) => $v !== null && $v !== ''));
+            $attempt?->finish(!empty($engineData['deduped']) ? 'deduped' : 'accepted', [
+                'http_status' => $res->status(),
+                'external_message_id' => $msgRecord->message_id,
+            ]);
+
             $msgRecord?->loadMissing('sentBy:id,name');
             $this->stampClientRef($msgRecord, $clientRef);
             if ($msgRecord && !empty($msgRecord->mentioned_jids)) {
@@ -3053,11 +3158,14 @@ class CrmController extends Controller
                 $this->decorateMentions($conversation, collect([$msgRecord]));
             }
 
+            $convLastStatus = WhatsAppEngineReconciler::statusRank($msgRecord?->status) >= WhatsAppEngineReconciler::statusRank('sent')
+                ? $msgRecord->status
+                : 'sent';
             $conversation->update(array_merge([
                 'last_message' => $text,
                 'last_message_type' => 'text',
                 'last_message_direction' => 'outgoing',
-                'last_message_status' => 'sent',
+                'last_message_status' => $convLastStatus,
                 'last_message_at' => now(),
                 'last_outgoing_user_id' => $request->user()->id,
                 'unread_count' => 0,
@@ -3146,7 +3254,220 @@ class CrmController extends Controller
             ]);
         } catch (\Throwable $e) {
             Log::error("CRM sendMessage engine error: " . $e->getMessage());
-            return response()->json(['success' => false, 'message' => 'فشل إرسال الرسالة: ' . $e->getMessage()], 500);
+            $recState = $reconciler->reconcile($msgRecord, 'crm_sync');
+            if ($recState === 'already_sent') {
+                $msgRecord = $msgRecord->fresh('sentBy:id,name') ?? $msgRecord;
+                $attempt?->finish('deduped', ['external_message_id' => $msgRecord->message_id, 'error_message' => $e->getMessage()]);
+                return response()->json(['success' => true, 'message' => $msgRecord, 'deduped' => true]);
+            }
+            if ($recState === 'in_flight') {
+                $attempt?->finish('in_flight', ['error_message' => $e->getMessage()]);
+                return response()->json([
+                    'success' => false,
+                    'code' => 'DUPLICATE_IN_FLIGHT',
+                    'message' => 'الرسالة قيد الإرسال بالفعل',
+                    'message_row' => $msgRecord->fresh('sentBy:id,name') ?? $msgRecord,
+                ], 409);
+            }
+            $kind = WhatsAppEngineReconciler::classifyThrowable($e);
+            if ($kind === 'ambiguous') {
+                $msgRecord->update([
+                    'status' => WhatsAppMessage::STATUS_AMBIGUOUS,
+                    'error_message' => 'انتهت مهلة الانتظار — جاري التحقق من الإرسال',
+                ]);
+                $reconciler->syncConversationAndBroadcast($msgRecord);
+                $attempt?->finish('ambiguous', ['error_code' => 'SEND_AMBIGUOUS', 'error_message' => $e->getMessage()]);
+                return response()->json([
+                    'success' => false,
+                    'code' => 'SEND_AMBIGUOUS',
+                    'message' => 'انتهت مهلة الاستجابة من الواتساب — جاري التأكد قبل إعادة الإرسال',
+                    'message_row' => $msgRecord->fresh('sentBy:id,name') ?? $msgRecord,
+                ], 504);
+            }
+            $msgRecord->update([
+                'status' => WhatsAppMessage::STATUS_FAILED,
+                'failed_at' => now(),
+                'error_message' => mb_substr($e->getMessage(), 0, 500),
+            ]);
+            $reconciler->syncConversationAndBroadcast($msgRecord);
+            $attempt?->finish('failed_transient', ['error_message' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'code' => 'SEND_FAILED',
+                'message' => 'فشل إرسال الرسالة: ' . $e->getMessage(),
+                'message_row' => $msgRecord->fresh('sentBy:id,name') ?? $msgRecord,
+            ], 500);
+        }
+    }
+
+    /**
+     * Reconcile or retry a stored failed/ambiguous outgoing message by DB id
+     * using its durable idempotency_key so a retry adopts any prior send.
+     */
+    public function retryMessage(Request $request, $id)
+    {
+        $allowedSessionIds = $this->getAllowedSessionIds();
+        $msgRecord = WhatsAppMessage::whereIn('session_id', $allowedSessionIds)
+            ->where('id', (int) $id)
+            ->where('direction', 'outgoing')
+            ->firstOrFail();
+
+        $conversation = WhatsAppConversation::findOrFail($msgRecord->conversation_id);
+        if ($locker = $this->conversationLocker($conversation, $request->user())) {
+            return $this->lockedResponse($locker);
+        }
+
+        $reconciler = app(WhatsAppEngineReconciler::class);
+        $recState = $reconciler->reconcile($msgRecord, 'crm_retry');
+        if ($recState === 'already_sent') {
+            return response()->json([
+                'success' => true,
+                'message' => $msgRecord->fresh('sentBy:id,name'),
+                'deduped' => true,
+            ]);
+        }
+        if ($recState === 'in_flight') {
+            return response()->json([
+                'success' => false,
+                'code' => 'DUPLICATE_IN_FLIGHT',
+                'message' => 'الرسالة قيد الإرسال بالفعل',
+                'message_row' => $msgRecord->fresh('sentBy:id,name'),
+            ], 409);
+        }
+
+        if (!in_array($msgRecord->status, [WhatsAppMessage::STATUS_FAILED, WhatsAppMessage::STATUS_AMBIGUOUS], true)) {
+            return response()->json([
+                'success' => true,
+                'message' => $msgRecord->fresh('sentBy:id,name'),
+            ]);
+        }
+
+        $session = $msgRecord->session ?: $conversation->session;
+        if (!$session || !$this->sessionIsLive($session)) {
+            return response()->json(['success' => false, 'message' => 'الجهاز غير متصل حالياً بالواتساب'], 400);
+        }
+
+        $token = $session->session_token ?: (string) $session->id;
+        $dest = $this->resolveDestJid($conversation);
+        $idemKey = $msgRecord->idempotency_key ?: ('wa_msg_' . $msgRecord->id);
+        $msgRecord->update([
+            'status' => WhatsAppMessage::STATUS_PENDING,
+            'error_message' => null,
+            'idempotency_key' => $idemKey,
+        ]);
+
+        $attempt = WhatsAppSendAttempt::start($msgRecord->id, 'crm_retry', $idemKey);
+        try {
+            $type = $msgRecord->message_type ?: 'text';
+            if ($type === 'text') {
+                $payload = [
+                    'sessionId' => $token,
+                    'to' => $dest,
+                    'message' => (string) $msgRecord->message,
+                    'type' => 'text',
+                    'clientMessageId' => $idemKey,
+                    ...$this->peerLidParams($dest),
+                ];
+                if (!empty($msgRecord->mentioned_jids)) {
+                    $payload['mentions'] = $msgRecord->mentioned_jids;
+                }
+                if ($msgRecord->reply_to_id) {
+                    $quoted = $this->findQuotedMessage($conversation, (string) $msgRecord->reply_to_id);
+                    if ($quoted && $quoted->message_id) {
+                        $payload['replyTo'] = $this->buildReplyTo($quoted, $session, $conversation);
+                    }
+                }
+                $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", $payload);
+            } else {
+                $mediaUrl = $msgRecord->media_url;
+                $localPath = $mediaUrl && !str_starts_with($mediaUrl, 'http')
+                    ? public_path(ltrim($mediaUrl, '/'))
+                    : null;
+                if ($localPath && !is_file($localPath)) {
+                    $localPath = null;
+                }
+                if (!$localPath && !$mediaUrl) {
+                    $msgRecord->update(['status' => WhatsAppMessage::STATUS_FAILED, 'error_message' => 'ملف الوسائط غير متوفر لإعادة الإرسال']);
+                    $attempt?->finish('failed_definite', ['error_message' => 'media missing']);
+                    return response()->json(['success' => false, 'message' => 'ملف الوسائط غير متوفر لإعادة الإرسال'], 422);
+                }
+                $enginePayload = array_filter([
+                    'sessionId' => $token,
+                    'to' => $dest,
+                    'type' => $type,
+                    'caption' => $msgRecord->media_caption ?? '',
+                    'fileName' => $msgRecord->media_meta['fileName'] ?? null,
+                    'mimeType' => $msgRecord->media_mime_type,
+                    'seconds' => $msgRecord->media_meta['seconds'] ?? null,
+                    'localFilePath' => $localPath,
+                    'content' => $localPath ? null : $mediaUrl,
+                    'clientMessageId' => $idemKey,
+                    ...$this->peerLidParams($dest),
+                ], fn ($v) => $v !== null);
+                $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", $enginePayload);
+            }
+
+            $engineData = $res->json();
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                $err = (string) ($engineData['message'] ?? ('HTTP ' . $res->status()));
+                $kind = WhatsAppEngineReconciler::classifyResponse($res);
+                if ($kind === 'in_flight') {
+                    $attempt?->finish('in_flight', ['http_status' => $res->status(), 'error_message' => $err]);
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'DUPLICATE_IN_FLIGHT',
+                        'message' => 'الرسالة قيد الإرسال بالفعل',
+                        'message_row' => $msgRecord->fresh('sentBy:id,name'),
+                    ], 409);
+                }
+                if ($kind === 'ambiguous') {
+                    if ($reconciler->reconcile($msgRecord, 'crm_retry') === 'already_sent') {
+                        $msgRecord = $msgRecord->fresh('sentBy:id,name');
+                        $attempt?->finish('deduped', ['http_status' => $res->status(), 'external_message_id' => $msgRecord->message_id]);
+                        return response()->json(['success' => true, 'message' => $msgRecord, 'deduped' => true]);
+                    }
+                    $msgRecord->update(['status' => WhatsAppMessage::STATUS_AMBIGUOUS, 'error_message' => 'انتهت مهلة الانتظار — جاري التحقق من الإرسال']);
+                    $reconciler->syncConversationAndBroadcast($msgRecord);
+                    $attempt?->finish('ambiguous', ['http_status' => $res->status(), 'error_message' => $err]);
+                    return response()->json(['success' => false, 'code' => 'SEND_AMBIGUOUS', 'message' => 'انتهت مهلة الاستجابة — جاري التأكد', 'message_row' => $msgRecord->fresh('sentBy:id,name')], 504);
+                }
+                $msgRecord->update(['status' => WhatsAppMessage::STATUS_FAILED, 'failed_at' => now(), 'error_message' => mb_substr($err, 0, 500)]);
+                $reconciler->syncConversationAndBroadcast($msgRecord);
+                $attempt?->finish($kind === 'transient' ? 'failed_transient' : 'failed_definite', ['http_status' => $res->status(), 'error_message' => $err]);
+                return response()->json(['success' => false, 'code' => $engineData['code'] ?? 'SEND_FAILED', 'message' => 'فشل إرسال الرسالة: ' . $err, 'message_row' => $msgRecord->fresh('sentBy:id,name')], 502);
+            }
+
+            $messageId = $engineData['messageId'] ?? ('out_' . uniqid());
+            $msgRecord = $reconciler->promoteSentRow($msgRecord, $messageId, [
+                'idempotency_key' => $idemKey,
+            ]);
+            $attempt?->finish(!empty($engineData['deduped']) ? 'deduped' : 'accepted', ['http_status' => $res->status(), 'external_message_id' => $msgRecord->message_id]);
+            $reconciler->syncConversationAndBroadcast($msgRecord);
+            $msgRecord->loadMissing('sentBy:id,name');
+            return response()->json(['success' => true, 'message' => $msgRecord]);
+        } catch (\Throwable $e) {
+            $recState = $reconciler->reconcile($msgRecord, 'crm_retry');
+            if ($recState === 'already_sent') {
+                $msgRecord = $msgRecord->fresh('sentBy:id,name');
+                $attempt?->finish('deduped', ['external_message_id' => $msgRecord->message_id, 'error_message' => $e->getMessage()]);
+                return response()->json(['success' => true, 'message' => $msgRecord, 'deduped' => true]);
+            }
+            $kind = WhatsAppEngineReconciler::classifyThrowable($e);
+            $msgRecord->update([
+                'status' => $kind === 'ambiguous' ? WhatsAppMessage::STATUS_AMBIGUOUS : WhatsAppMessage::STATUS_FAILED,
+                'error_message' => mb_substr($e->getMessage(), 0, 500),
+            ]);
+            if ($kind !== 'ambiguous') {
+                $msgRecord->update(['failed_at' => now()]);
+            }
+            $reconciler->syncConversationAndBroadcast($msgRecord);
+            $attempt?->finish($kind === 'ambiguous' ? 'ambiguous' : 'failed_transient', ['error_message' => $e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'code' => $kind === 'ambiguous' ? 'SEND_AMBIGUOUS' : 'SEND_FAILED',
+                'message' => 'فشل إعادة الإرسال: ' . $e->getMessage(),
+                'message_row' => $msgRecord->fresh('sentBy:id,name'),
+            ], $kind === 'ambiguous' ? 504 : 500);
         }
     }
 
@@ -3258,9 +3579,31 @@ class CrmController extends Controller
         }
         $token = $session->session_token ?: (string) $session->id;
 
-        $clientRef = $request->input('client_ref');
-        if ($dup = $this->findClientRefDuplicate($conversation, $clientRef)) {
-            return response()->json(['success' => true, 'message' => $dup, 'deduped' => true]);
+        $clientRef = is_scalar($request->input('client_ref')) ? trim((string) $request->input('client_ref')) : '';
+        $idemKey = $clientRef !== ''
+            ? 'cref_' . mb_substr($clientRef, 0, 80)
+            : 'crm_med_' . (string) Str::uuid();
+        $reconciler = app(WhatsAppEngineReconciler::class);
+
+        $existing = WhatsAppMessage::where('session_id', $session->id)
+            ->where('idempotency_key', $idemKey)
+            ->first()
+            ?? ($clientRef !== '' ? $this->findClientRefDuplicate($conversation, $clientRef) : null);
+
+        if ($existing) {
+            $state = $reconciler->reconcile($existing, 'crm_media');
+            $existingFresh = $existing->fresh('sentBy:id,name') ?? $existing;
+            if ($state === 'already_sent') {
+                return response()->json(['success' => true, 'message' => $existingFresh, 'deduped' => true]);
+            }
+            if ($state === 'in_flight') {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'DUPLICATE_IN_FLIGHT',
+                    'message' => 'الوسائط قيد الإرسال بالفعل',
+                    'message_row' => $existingFresh,
+                ], 409);
+            }
         }
 
         $type = $request->type;
@@ -3403,103 +3746,166 @@ class CrmController extends Controller
                 'seconds' => $seconds,
             ], fn ($v) => $v !== null && $v !== '');
 
-            // Persist a pending row BEFORE calling the engine. It already
-            // carries the local media URL, so the bubble stays playable even
-            // when the engine call times out after actually sending — the
-            // message-sent webhook then owns the real-id row and media_url
-            // would otherwise stay empty forever.
-            $pending = WhatsAppMessage::create([
-                'user_id' => $conversation->user_id,
-                'sent_by_user_id' => $request->user()->id,
-                'session_id' => $session->id,
-                'conversation_id' => $conversation->id,
-                'from' => $session->phone_number,
-                'to' => $dest,
-                'message' => $caption ?: ($type === 'voice' ? '[تسجيل صوتي]' : '[' . $type . ']'),
-                'message_type' => $type,
-                'message_id' => 'pend_media_' . uniqid(),
-                'direction' => 'outgoing',
-                'status' => WhatsAppMessage::STATUS_PENDING,
-                'media_url' => $mediaUrl,
-                'media_caption' => $caption ?: null,
-                'media_mime_type' => $mimeType,
-                'media_size' => $fileSize,
-                'media_meta' => $pendingMeta ?: null,
-                'reply_to_id' => $replyToId,
-                'mentioned_jids' => $mentions ?: null,
-                'sent_at' => now(),
-                'timestamp' => now(),
-            ]);
+            // Persist (or reuse) an Outbox row BEFORE calling the engine so
+            // local media_url stays playable even across timeouts/retries.
+            $pending = $existing;
+            if (!$pending) {
+                try {
+                    $pending = WhatsAppMessage::create([
+                        'user_id' => $conversation->user_id,
+                        'sent_by_user_id' => $request->user()->id,
+                        'session_id' => $session->id,
+                        'conversation_id' => $conversation->id,
+                        'from' => $session->phone_number,
+                        'to' => $dest,
+                        'message' => $caption ?: ($type === 'voice' ? '[تسجيل صوتي]' : '[' . $type . ']'),
+                        'message_type' => $type,
+                        'message_id' => null,
+                        'idempotency_key' => $idemKey,
+                        'direction' => 'outgoing',
+                        'origin' => WhatsAppMessage::ORIGIN_CRM_HUMAN,
+                        'status' => WhatsAppMessage::STATUS_PENDING,
+                        'media_url' => $mediaUrl,
+                        'media_caption' => $caption ?: null,
+                        'media_mime_type' => $mimeType,
+                        'media_size' => $fileSize,
+                        'media_meta' => $pendingMeta ?: null,
+                        'reply_to_id' => $replyToId,
+                        'mentioned_jids' => $mentions ?: null,
+                        'payload' => $clientRef !== '' ? ['client_ref' => mb_substr($clientRef, 0, 80)] : null,
+                        'sent_at' => now(),
+                        'timestamp' => now(),
+                    ]);
+                } catch (QueryException $qe) {
+                    $pending = WhatsAppMessage::where('session_id', $session->id)
+                        ->where('idempotency_key', $idemKey)
+                        ->first();
+                    if (!$pending) {
+                        throw $qe;
+                    }
+                    $state = $reconciler->reconcile($pending, 'crm_media');
+                    $pendingFresh = $pending->fresh('sentBy:id,name') ?? $pending;
+                    if ($state === 'already_sent') {
+                        return response()->json(['success' => true, 'message' => $pendingFresh, 'deduped' => true]);
+                    }
+                    if ($state === 'in_flight') {
+                        return response()->json([
+                            'success' => false,
+                            'code' => 'DUPLICATE_IN_FLIGHT',
+                            'message' => 'الوسائط قيد الإرسال بالفعل',
+                            'message_row' => $pendingFresh,
+                        ], 409);
+                    }
+                }
+            } else {
+                $pending->update([
+                    'status' => WhatsAppMessage::STATUS_PENDING,
+                    'error_message' => null,
+                    'idempotency_key' => $pending->idempotency_key ?: $idemKey,
+                    'origin' => $pending->origin ?: WhatsAppMessage::ORIGIN_CRM_HUMAN,
+                    'media_url' => $mediaUrl ?: $pending->media_url,
+                    'media_caption' => $caption ?: $pending->media_caption,
+                    'media_mime_type' => $mimeType ?: $pending->media_mime_type,
+                    'media_size' => $fileSize ?: $pending->media_size,
+                    'media_meta' => $pendingMeta ?: $pending->media_meta,
+                ]);
+                $idemKey = $pending->idempotency_key;
+            }
 
-            // The pending row IS this send's identity — any retry that reaches
-            // the engine again with it must be deduped, never double-sent.
-            $enginePayload['clientMessageId'] = 'wa_msg_' . $pending->id;
+            $attempt = WhatsAppSendAttempt::start($pending->id, 'crm_media', $idemKey);
+            $enginePayload['clientMessageId'] = $idemKey;
 
             $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", $enginePayload);
             $engineData = $res->json();
-            // Non-2xx responses don't throw — an engine rejection (session
-            // down, rate limit, encrypt failure) used to promote the pending
-            // row to 'sent', so media vanished while looking delivered.
+
             if (!$res->successful() || !($engineData['success'] ?? false)) {
-                $err = $engineData['message'] ?? ('HTTP ' . $res->status());
-                Log::warning("CRM sendMedia engine rejected [{$res->status()}]: {$err}");
-                $pending->update(['status' => WhatsAppMessage::STATUS_FAILED]);
-                return response()->json(['success' => false, 'message' => 'فشل إرسال الوسائط: ' . $err], 502);
+                $err = (string) ($engineData['message'] ?? ('HTTP ' . $res->status()));
+                $errCode = is_array($engineData) ? ($engineData['code'] ?? null) : null;
+                $kind = WhatsAppEngineReconciler::classifyResponse($res);
+
+                if ($kind === 'in_flight') {
+                    $attempt?->finish('in_flight', ['http_status' => $res->status(), 'error_code' => $errCode, 'error_message' => $err]);
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'DUPLICATE_IN_FLIGHT',
+                        'message' => 'الوسائط قيد الإرسال بالفعل',
+                        'message_row' => $pending->fresh('sentBy:id,name') ?? $pending,
+                    ], 409);
+                }
+
+                if ($kind === 'ambiguous') {
+                    if ($reconciler->reconcile($pending, 'crm_media') === 'already_sent') {
+                        $pending = $pending->fresh('sentBy:id,name') ?? $pending;
+                        $attempt?->finish('deduped', ['http_status' => $res->status(), 'external_message_id' => $pending->message_id]);
+                        return response()->json(['success' => true, 'message' => $pending, 'deduped' => true]);
+                    }
+                    $pending->update([
+                        'status' => WhatsAppMessage::STATUS_AMBIGUOUS,
+                        'error_message' => 'انتهت مهلة الانتظار — جاري التحقق من الإرسال',
+                    ]);
+                    $reconciler->syncConversationAndBroadcast($pending);
+                    $attempt?->finish('ambiguous', ['http_status' => $res->status(), 'error_code' => $errCode, 'error_message' => $err]);
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SEND_AMBIGUOUS',
+                        'message' => 'انتهت مهلة الاستجابة من الواتساب — جاري التأكد قبل إعادة الإرسال',
+                        'message_row' => $pending->fresh('sentBy:id,name') ?? $pending,
+                    ], 504);
+                }
+
+                Log::warning("CRM sendMedia engine rejected [{$res->status()}] ({$errCode}): {$err}");
+                $pending->update([
+                    'status' => WhatsAppMessage::STATUS_FAILED,
+                    'failed_at' => now(),
+                    'error_message' => mb_substr($err, 0, 500),
+                ]);
+                $reconciler->syncConversationAndBroadcast($pending);
+                $attempt?->finish($kind === 'transient' ? 'failed_transient' : 'failed_definite', [
+                    'http_status' => $res->status(),
+                    'error_code' => $errCode,
+                    'error_message' => $err,
+                ]);
+                return response()->json([
+                    'success' => false,
+                    'code' => $errCode ?: 'SEND_FAILED',
+                    'message' => 'فشل إرسال الوسائط: ' . $err,
+                    'message_row' => $pending->fresh('sentBy:id,name') ?? $pending,
+                ], 502);
             }
             $messageId = $engineData['messageId'] ?? ('out_media_' . uniqid());
 
-            // Same race as sendMessage: the engine's message-sent webhook can
-            // persist the row first — serialize on the shared lock name.
-            $lockName = 'wa_msg_sent_' . sha1($session->id . '|' . $messageId);
-            $locked = (int) (\Illuminate\Support\Facades\DB::select('SELECT GET_LOCK(?, 10) AS l', [$lockName])[0]->l ?? 0);
+            $msgRecord = $reconciler->promoteSentRow($pending, $messageId, array_filter([
+                'conversation_id' => $conversation->id,
+                'sent_by_user_id' => $request->user()->id,
+                'origin' => WhatsAppMessage::ORIGIN_CRM_HUMAN,
+                'idempotency_key' => $idemKey,
+                'media_url' => $mediaUrl,
+                'media_caption' => $caption,
+                'media_mime_type' => $mimeType,
+                'media_size' => $fileSize,
+                'message_type' => $type,
+                'reply_to_id' => $replyToId,
+                'media_meta' => $pendingMeta ?: null,
+            ], fn ($v) => $v !== null && $v !== ''));
+            $attempt?->finish(!empty($engineData['deduped']) ? 'deduped' : 'accepted', [
+                'http_status' => $res->status(),
+                'external_message_id' => $msgRecord->message_id,
+            ]);
 
-            try {
-                $msgRecord = WhatsAppMessage::where('message_id', $messageId)->first();
-                if ($msgRecord && $msgRecord->id !== $pending->id) {
-                    // The webhook already wrote the real row — merge our
-                    // pending media fields onto it and drop the placeholder.
-                    $pending->delete();
-                    $msgRecord->update(array_filter([
-                        'conversation_id' => $msgRecord->conversation_id ?: $conversation->id,
-                        'sent_by_user_id' => $request->user()->id,
-                        'media_url' => $mediaUrl,
-                        'media_caption' => $caption,
-                        'media_mime_type' => $mimeType,
-                        'media_size' => $fileSize,
-                        'message_type' => $type,
-                        'reply_to_id' => $replyToId,
-                    ], fn($v) => $v !== null && $v !== ''));
-                    $meta = $msgRecord->media_meta ?: [];
-                    if ($fileName && empty($meta['fileName'])) $meta['fileName'] = $fileName;
-                    if ($seconds && empty($meta['seconds'])) $meta['seconds'] = $seconds;
-                    if ($meta) $msgRecord->update(['media_meta' => $meta]);
-                } else {
-                    // No webhook row yet — promote our pending row to the real
-                    // engine id. When the webhook lands later it finds this
-                    // row by message_id and updates it in place.
-                    $pending->update([
-                        'message_id' => $messageId,
-                        'status' => WhatsAppMessage::STATUS_SENT,
-                        'media_meta' => $pendingMeta ?: null,
-                    ]);
-                    $msgRecord = $pending;
-                }
-            } finally {
-                if ($locked) {
-                    \Illuminate\Support\Facades\DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
-                }
-            }
             $this->stampClientRef($msgRecord, $clientRef);
             $msgRecord?->loadMissing('sentBy:id,name');
             if ($msgRecord && !empty($msgRecord->mentioned_jids)) {
                 $this->decorateMentions($conversation, collect([$msgRecord]));
             }
 
+            $convLastStatus = WhatsAppEngineReconciler::statusRank($msgRecord?->status) >= WhatsAppEngineReconciler::statusRank('sent')
+                ? $msgRecord->status
+                : 'sent';
             $conversation->update(array_merge([
                 'last_message' => $caption ?: ($type === 'image' ? '📷 صورة' : ($type === 'video' ? '🎥 فيديو' : '🎤 تسجيل صوتي')),
                 'last_message_type' => $type,
                 'last_message_direction' => 'outgoing',
-                'last_message_status' => 'sent',
+                'last_message_status' => $convLastStatus,
                 'last_message_at' => now(),
                 'last_outgoing_user_id' => $request->user()->id,
                 'unread_count' => 0,
@@ -3553,13 +3959,59 @@ class CrmController extends Controller
             ]);
         } catch (\Throwable $e) {
             Log::error("CRM sendMedia engine error: " . $e->getMessage());
-            // The media file is already stored — keep the row playable and
-            // mark it failed. If the engine actually sent it, the
-            // message-sent webhook stamps the real id/status later.
             if (isset($pending) && $pending instanceof WhatsAppMessage) {
-                $pending->update(['status' => WhatsAppMessage::STATUS_FAILED]);
+                $recState = $reconciler->reconcile($pending, 'crm_media');
+                if ($recState === 'already_sent') {
+                    $pending = $pending->fresh('sentBy:id,name') ?? $pending;
+                    if (isset($attempt)) {
+                        $attempt->finish('deduped', ['external_message_id' => $pending->message_id, 'error_message' => $e->getMessage()]);
+                    }
+                    return response()->json(['success' => true, 'message' => $pending, 'deduped' => true]);
+                }
+                if ($recState === 'in_flight') {
+                    if (isset($attempt)) {
+                        $attempt->finish('in_flight', ['error_message' => $e->getMessage()]);
+                    }
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'DUPLICATE_IN_FLIGHT',
+                        'message' => 'الوسائط قيد الإرسال بالفعل',
+                        'message_row' => $pending->fresh('sentBy:id,name') ?? $pending,
+                    ], 409);
+                }
+                $kind = WhatsAppEngineReconciler::classifyThrowable($e);
+                if ($kind === 'ambiguous') {
+                    $pending->update([
+                        'status' => WhatsAppMessage::STATUS_AMBIGUOUS,
+                        'error_message' => 'انتهت مهلة الانتظار — جاري التحقق من الإرسال',
+                    ]);
+                    $reconciler->syncConversationAndBroadcast($pending);
+                    if (isset($attempt)) {
+                        $attempt->finish('ambiguous', ['error_code' => 'SEND_AMBIGUOUS', 'error_message' => $e->getMessage()]);
+                    }
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'SEND_AMBIGUOUS',
+                        'message' => 'انتهت مهلة الاستجابة من الواتساب — جاري التأكد قبل إعادة الإرسال',
+                        'message_row' => $pending->fresh('sentBy:id,name') ?? $pending,
+                    ], 504);
+                }
+                $pending->update([
+                    'status' => WhatsAppMessage::STATUS_FAILED,
+                    'failed_at' => now(),
+                    'error_message' => mb_substr($e->getMessage(), 0, 500),
+                ]);
+                $reconciler->syncConversationAndBroadcast($pending);
+                if (isset($attempt)) {
+                    $attempt->finish('failed_transient', ['error_message' => $e->getMessage()]);
+                }
             }
-            return response()->json(['success' => false, 'message' => 'فشل إرسال الوسائط: ' . $e->getMessage()], 500);
+            return response()->json([
+                'success' => false,
+                'code' => 'SEND_FAILED',
+                'message' => 'فشل إرسال الوسائط: ' . $e->getMessage(),
+                'message_row' => isset($pending) && $pending instanceof WhatsAppMessage ? ($pending->fresh('sentBy:id,name') ?? $pending) : null,
+            ], 500);
         }
     }
 
@@ -4063,127 +4515,186 @@ class CrmController extends Controller
         // source) may only ever emit one stanza, however many times it retries.
         $idemToken = is_string($clientRef) && trim($clientRef) !== ''
             ? 'fwd_' . sha1(trim($clientRef) . '|' . $conv->id . '|' . $source->id)
-            : null;
+            : 'fwd_' . (string) Str::uuid();
+        $reconciler = app(WhatsAppEngineReconciler::class);
 
-        if ($type === 'text' || !in_array($type, ['image', 'video', 'audio', 'voice', 'document', 'sticker'])) {
-            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", array_filter([
-                'sessionId' => $token,
-                'to' => $dest,
-                'message' => $label,
-                'type' => 'text',
-                'forwarded' => true,
-                'clientMessageId' => $idemToken,
-                ...$this->peerLidParams($dest),
-            ], fn ($v) => $v !== null));
-            $engineData = $res->json();
-        } else {
-            // Media forward: re-upload the file we stored on send/receive.
-            // Rows whose file never landed (history-sync/meta-only rows) get
-            // one lazy resolve through the engine before giving up.
-            $mediaUrl = $source->media_url ?: $this->resolveLazyMediaUrl($source);
-            if (!$mediaUrl) {
-                throw new \RuntimeException('الوسائط غير متوفرة للتحويل');
+        $existing = WhatsAppMessage::where('session_id', $session->id)
+            ->where('idempotency_key', $idemToken)
+            ->first();
+        if ($existing) {
+            $state = $reconciler->reconcile($existing, 'crm_forward');
+            if ($state === 'already_sent') {
+                $existing->loadMissing('sentBy:id,name');
+                return $existing;
             }
+            if ($state === 'in_flight') {
+                throw new \RuntimeException('التحويل قيد الإرسال بالفعل');
+            }
+        }
 
-            $content = null;
-            if (str_starts_with($mediaUrl, 'http')) {
-                $content = $mediaUrl; // engine resolves http(s) itself
+        $isTextForward = $type === 'text' || !in_array($type, ['image', 'video', 'audio', 'voice', 'document', 'sticker']);
+        $mediaUrl = $isTextForward ? null : ($source->media_url ?: $this->resolveLazyMediaUrl($source));
+        if (!$isTextForward && !$mediaUrl) {
+            throw new \RuntimeException('الوسائط غير متوفرة للتحويل');
+        }
+
+        $msgRecord = $existing;
+        if (!$msgRecord) {
+            $msgRecord = WhatsAppMessage::create([
+                'user_id' => $conv->user_id,
+                'sent_by_user_id' => $sender->id,
+                'session_id' => $session->id,
+                'conversation_id' => $conv->id,
+                'from' => $session->phone_number,
+                'to' => $dest,
+                'message' => $label ?: "[{$type}]",
+                'media_url' => $mediaUrl ?: $source->media_url,
+                'media_caption' => $source->media_caption,
+                'media_mime_type' => $source->media_mime_type,
+                'media_size' => $source->media_size,
+                'media_meta' => $source->media_meta,
+                'message_type' => $type,
+                'is_forwarded' => true,
+                'message_id' => null,
+                'idempotency_key' => $idemToken,
+                'direction' => 'outgoing',
+                'origin' => WhatsAppMessage::ORIGIN_CRM_FORWARD,
+                'status' => WhatsAppMessage::STATUS_PENDING,
+                'sent_at' => now(),
+                'timestamp' => now(),
+            ]);
+        } else {
+            $msgRecord->update(['status' => WhatsAppMessage::STATUS_PENDING, 'error_message' => null]);
+        }
+
+        $attempt = WhatsAppSendAttempt::start($msgRecord->id, 'crm_forward', $idemToken);
+        $alreadyPromoted = false;
+
+        try {
+            if ($isTextForward) {
+                $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", array_filter([
+                    'sessionId' => $token,
+                    'to' => $dest,
+                    'message' => $label,
+                    'type' => 'text',
+                    'forwarded' => true,
+                    'clientMessageId' => $idemToken,
+                    ...$this->peerLidParams($dest),
+                ], fn ($v) => $v !== null));
+                $engineData = $res->json();
             } else {
-                $rel = ltrim($mediaUrl, '/');
-                $path = public_path($rel);
-                if (!is_file($path)) {
-                    // Inbound media is decrypted by the engine into the main
-                    // app's docroot — nginx serves it from there via the
-                    // @crm_media_main fallback, so check that dir too.
-                    $alt = '/var/www/Wavixa/backend/public/' . $rel;
-                    if (is_file($alt)) {
-                        $path = $alt;
+                $content = null;
+                if (str_starts_with($mediaUrl, 'http')) {
+                    $content = $mediaUrl; // engine resolves http(s) itself
+                } else {
+                    $rel = ltrim($mediaUrl, '/');
+                    $path = public_path($rel);
+                    if (!is_file($path)) {
+                        $alt = '/var/www/Wavixa/backend/public/' . $rel;
+                        if (is_file($alt)) {
+                            $path = $alt;
+                        }
                     }
-                }
-                if (!is_file($path) && ($healed = $this->resolveLazyMediaUrl($source))) {
-                    $mediaUrl = $healed;
-                    if (str_starts_with($mediaUrl, 'http')) {
-                        $content = $mediaUrl;
-                    } else {
-                        $rel = ltrim($mediaUrl, '/');
-                        $path = public_path($rel);
-                        if (!is_file($path)) {
-                            $alt = '/var/www/Wavixa/backend/public/' . $rel;
-                            if (is_file($alt)) {
-                                $path = $alt;
+                    if (!is_file($path) && ($healed = $this->resolveLazyMediaUrl($source))) {
+                        $mediaUrl = $healed;
+                        if (str_starts_with($mediaUrl, 'http')) {
+                            $content = $mediaUrl;
+                        } else {
+                            $rel = ltrim($mediaUrl, '/');
+                            $path = public_path($rel);
+                            if (!is_file($path)) {
+                                $alt = '/var/www/Wavixa/backend/public/' . $rel;
+                                if (is_file($alt)) {
+                                    $path = $alt;
+                                }
                             }
                         }
                     }
+                    if (!$content && !is_file($path)) {
+                        throw new \RuntimeException('ملف الوسائط غير موجود على الخادم');
+                    }
+                    if (!$content) {
+                        $mime = explode(';', (string) ($source->media_mime_type ?: 'application/octet-stream'))[0];
+                        $content = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
+                    }
                 }
-                if (!$content && !is_file($path)) {
-                    throw new \RuntimeException('ملف الوسائط غير موجود على الخادم');
+
+                $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", array_filter([
+                    'sessionId' => $token,
+                    'to' => $dest,
+                    'type' => $type,
+                    'content' => $content,
+                    'caption' => $source->media_caption,
+                    'fileName' => $source->media_meta['fileName'] ?? null,
+                    'mimeType' => $source->media_mime_type,
+                    'seconds' => $source->media_meta['seconds'] ?? null,
+                    'forwarded' => true,
+                    'clientMessageId' => $idemToken,
+                    ...$this->peerLidParams($dest),
+                ], fn ($v) => $v !== null));
+                $engineData = $res->json();
+            }
+
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                $err = (string) ($engineData['message'] ?? ('HTTP ' . $res->status()));
+                $kind = WhatsAppEngineReconciler::classifyResponse($res);
+                if ($kind === 'in_flight') {
+                    $attempt?->finish('in_flight', ['http_status' => $res->status(), 'error_message' => $err]);
+                    throw new \RuntimeException('التحويل قيد الإرسال بالفعل');
                 }
-                if (!$content) {
-                    $mime = explode(';', (string) ($source->media_mime_type ?: 'application/octet-stream'))[0];
-                    $content = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
+                if ($kind === 'ambiguous') {
+                    if ($reconciler->reconcile($msgRecord, 'crm_forward') === 'already_sent') {
+                        $msgRecord = $msgRecord->fresh('sentBy:id,name') ?? $msgRecord;
+                        $attempt?->finish('deduped', ['http_status' => $res->status(), 'external_message_id' => $msgRecord->message_id]);
+                        $alreadyPromoted = true;
+                    } else {
+                        $msgRecord->update(['status' => WhatsAppMessage::STATUS_AMBIGUOUS, 'error_message' => 'انتهت مهلة الانتظار — جاري التحقق من الإرسال']);
+                        $reconciler->syncConversationAndBroadcast($msgRecord);
+                        $attempt?->finish('ambiguous', ['http_status' => $res->status(), 'error_message' => $err]);
+                        throw new \RuntimeException('انتهت مهلة الاستجابة — جاري التأكد من التحويل');
+                    }
+                } else {
+                    $msgRecord->update(['status' => WhatsAppMessage::STATUS_FAILED, 'failed_at' => now(), 'error_message' => mb_substr($err, 0, 500)]);
+                    $attempt?->finish($kind === 'transient' ? 'failed_transient' : 'failed_definite', ['http_status' => $res->status(), 'error_message' => $err]);
+                    throw new \RuntimeException($err);
                 }
             }
 
-            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", array_filter([
-                'sessionId' => $token,
-                'to' => $dest,
-                'type' => $type,
-                'content' => $content,
-                'caption' => $source->media_caption,
-                'fileName' => $source->media_meta['fileName'] ?? null,
-                'mimeType' => $source->media_mime_type,
-                'seconds' => $source->media_meta['seconds'] ?? null,
-                'forwarded' => true,
-                'clientMessageId' => $idemToken,
-                ...$this->peerLidParams($dest),
-            ], fn ($v) => $v !== null));
-            $engineData = $res->json();
-        }
-
-        if (!$res->successful() || !($engineData['success'] ?? false)) {
-            throw new \RuntimeException($engineData['message'] ?? ('HTTP ' . $res->status()));
-        }
-
-        $messageId = $engineData['messageId'] ?? ('fwd_' . uniqid());
-
-        $lockName = 'wa_msg_sent_' . sha1($session->id . '|' . $messageId);
-        $locked = (int) (\Illuminate\Support\Facades\DB::select('SELECT GET_LOCK(?, 10) AS l', [$lockName])[0]->l ?? 0);
-
-        try {
-            $msgRecord = WhatsAppMessage::where('message_id', $messageId)->first();
-            if ($msgRecord) {
-                $msgRecord->update(array_filter([
-                    'is_forwarded' => true,
-                    'conversation_id' => $msgRecord->conversation_id ?: $conv->id,
-                ], fn($v) => $v !== null));
-            } else {
-                $msgRecord = WhatsAppMessage::create([
-                    'user_id' => $conv->user_id,
-                    'sent_by_user_id' => $sender->id,
-                    'session_id' => $session->id,
+            if (!$alreadyPromoted) {
+                $messageId = $engineData['messageId'] ?? ('fwd_' . uniqid());
+                $msgRecord = $reconciler->promoteSentRow($msgRecord, $messageId, [
                     'conversation_id' => $conv->id,
-                    'from' => $session->phone_number,
-                    'to' => $dest,
-                    'message' => $label ?: "[{$type}]",
-                    'media_url' => $source->media_url,
-                    'media_caption' => $source->media_caption,
-                    'media_mime_type' => $source->media_mime_type,
-                    'media_size' => $source->media_size,
-                    'media_meta' => $source->media_meta,
-                    'message_type' => $type,
+                    'sent_by_user_id' => $sender->id,
+                    'origin' => WhatsAppMessage::ORIGIN_CRM_FORWARD,
+                    'idempotency_key' => $idemToken,
                     'is_forwarded' => true,
-                    'message_id' => $messageId,
-                    'direction' => 'outgoing',
-                    'status' => 'sent',
-                    'sent_at' => now(),
-                    'timestamp' => now(),
+                ]);
+                $attempt?->finish(!empty($engineData['deduped']) ? 'deduped' : 'accepted', [
+                    'http_status' => $res->status(),
+                    'external_message_id' => $msgRecord->message_id,
                 ]);
             }
-        } finally {
-            if ($locked) {
-                \Illuminate\Support\Facades\DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
+        } catch (\Throwable $e) {
+            $recState = $reconciler->reconcile($msgRecord, 'crm_forward');
+            if ($recState === 'already_sent') {
+                $msgRecord = $msgRecord->fresh('sentBy:id,name') ?? $msgRecord;
+                $attempt?->finish('deduped', ['external_message_id' => $msgRecord->message_id, 'error_message' => $e->getMessage()]);
+            } elseif ($msgRecord->status === WhatsAppMessage::STATUS_PENDING) {
+                $kind = WhatsAppEngineReconciler::classifyThrowable($e);
+                $msgRecord->update([
+                    'status' => $kind === 'ambiguous' ? WhatsAppMessage::STATUS_AMBIGUOUS : WhatsAppMessage::STATUS_FAILED,
+                    'error_message' => mb_substr($e->getMessage(), 0, 500),
+                ]);
+                if ($kind !== 'ambiguous') {
+                    $msgRecord->update(['failed_at' => now()]);
+                }
+                $attempt?->finish($kind === 'ambiguous' ? 'ambiguous' : 'failed_definite', ['error_message' => $e->getMessage()]);
+                throw $e;
+            } else {
+                throw $e;
             }
         }
+
         $msgRecord?->loadMissing('sentBy:id,name');
 
         \App\Services\ExpoPushService::clearConversation($sender->id, $conv->id);

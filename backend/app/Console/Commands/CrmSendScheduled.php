@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Models\CrmScheduledMessage;
 use App\Models\WhatsAppMessage;
+use App\Models\WhatsAppSendAttempt;
+use App\Services\WhatsAppEngineReconciler;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -46,52 +48,74 @@ class CrmSendScheduled extends Command
 
                 $dest = $conv->contact_jid
                     ?: (preg_replace('/\D/', '', (string) $conv->contact_phone) . '@s.whatsapp.net');
+                $idemKey = 'sched_' . $row->id;
+                $reconciler = app(WhatsAppEngineReconciler::class);
+
+                $msg = WhatsAppMessage::where('session_id', $session->id)
+                    ->where('idempotency_key', $idemKey)
+                    ->first();
+                if ($msg && $reconciler->reconcile($msg, 'crm_scheduled') === 'already_sent') {
+                    $row->update(['status' => 'sent', 'sent_message_id' => $msg->id]);
+                    continue;
+                }
+                if (!$msg) {
+                    $msg = WhatsAppMessage::create([
+                        'user_id' => $conv->user_id,
+                        'sent_by_user_id' => $row->user_id,
+                        'session_id' => $session->id,
+                        'conversation_id' => $conv->id,
+                        'from' => $session->phone_number,
+                        'to' => $dest,
+                        'message' => $row->body,
+                        'message_type' => 'text',
+                        'message_id' => null,
+                        'idempotency_key' => $idemKey,
+                        'direction' => 'outgoing',
+                        'origin' => WhatsAppMessage::ORIGIN_CRM_SCHEDULED,
+                        'status' => WhatsAppMessage::STATUS_PENDING,
+                        'sent_at' => now(),
+                        'timestamp' => now(),
+                    ]);
+                }
+
+                $attempt = WhatsAppSendAttempt::start($msg->id, 'crm_scheduled', $idemKey);
 
                 $res = Http::withHeaders(['Authorization' => 'Bearer ' . $apiKey])
-                    ->timeout(30)
+                    ->timeout(75)
                     ->post("{$engineUrl}/api/whatsapp/send-message", [
                         'sessionId' => $session->session_token,
                         'to' => $dest,
                         'message' => $row->body,
                         'type' => 'text',
-                        // The scheduled row is the send's identity — a claimed
-                        // row that somehow re-fires must dedupe at the engine,
-                        // not emit a second stanza.
-                        'clientMessageId' => 'sched_' . $row->id,
+                        'clientMessageId' => $idemKey,
                     ]);
 
                 $engineData = $res->json();
-                // Non-2xx doesn't throw — an engine rejection used to mark
-                // the scheduled row 'sent' while nothing left the server.
                 if (!$res->successful() || !($engineData['success'] ?? false)) {
-                    throw new \RuntimeException(
-                        'engine rejected send: ' . ($engineData['message'] ?? ('HTTP ' . $res->status()))
-                    );
+                    $err = (string) ($engineData['message'] ?? ('HTTP ' . $res->status()));
+                    $kind = WhatsAppEngineReconciler::classifyResponse($res);
+                    if ($kind === 'ambiguous' && $reconciler->reconcile($msg, 'crm_scheduled') === 'already_sent') {
+                        $msg = $msg->fresh() ?? $msg;
+                        $attempt?->finish('deduped', ['http_status' => $res->status(), 'external_message_id' => $msg->message_id]);
+                        $row->update(['status' => 'sent', 'sent_message_id' => $msg->id]);
+                        continue;
+                    }
+                    $msg->update([
+                        'status' => $kind === 'ambiguous' ? WhatsAppMessage::STATUS_AMBIGUOUS : WhatsAppMessage::STATUS_FAILED,
+                        'error_message' => mb_substr($err, 0, 500),
+                    ]);
+                    $attempt?->finish($kind === 'ambiguous' ? 'ambiguous' : 'failed_definite', ['http_status' => $res->status(), 'error_message' => $err]);
+                    throw new \RuntimeException('engine rejected send: ' . $err);
                 }
                 $messageId = $engineData['messageId'] ?? ('out_' . uniqid());
-
-                $lockName = 'wa_msg_sent_' . sha1($session->id . '|' . $messageId);
-                $locked = (int) (DB::select('SELECT GET_LOCK(?, 10) AS l', [$lockName])[0]->l ?? 0);
-                try {
-                    $msg = WhatsAppMessage::where('message_id', $messageId)->first()
-                        ?? WhatsAppMessage::create([
-                            'user_id' => $conv->user_id,
-                            'sent_by_user_id' => $row->user_id,
-                            'session_id' => $session->id,
-                            'conversation_id' => $conv->id,
-                            'from' => $session->phone_number,
-                            'to' => $dest,
-                            'message' => $row->body,
-                            'message_type' => 'text',
-                            'message_id' => $messageId,
-                            'direction' => 'outgoing',
-                            'status' => 'sent',
-                            'sent_at' => now(),
-                            'timestamp' => now(),
-                        ]);
-                } finally {
-                    if ($locked) DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
-                }
+                $msg = $reconciler->promoteSentRow($msg, $messageId, [
+                    'origin' => WhatsAppMessage::ORIGIN_CRM_SCHEDULED,
+                    'idempotency_key' => $idemKey,
+                ]);
+                $attempt?->finish(!empty($engineData['deduped']) ? 'deduped' : 'accepted', [
+                    'http_status' => $res->status(),
+                    'external_message_id' => $msg->message_id,
+                ]);
 
                 $conv->update([
                     'last_message' => $row->body,

@@ -251,6 +251,7 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::get('/conversations/{id}/messages', [\App\Http\Controllers\Api\CrmController::class, 'getMessages']);
         Route::post('/messages/send', [\App\Http\Controllers\Api\CrmController::class, 'sendMessage']);
         Route::post('/messages/send-media', [\App\Http\Controllers\Api\CrmController::class, 'sendMedia']);
+        Route::post('/messages/{id}/retry', [\App\Http\Controllers\Api\CrmController::class, 'retryMessage']);
         Route::get('/conversations/{id}/members', [\App\Http\Controllers\Api\CrmController::class, 'getGroupMembers']);
         Route::post('/messages/forward', [\App\Http\Controllers\Api\CrmController::class, 'forwardMessage']);
         Route::post('/messages/delete', [\App\Http\Controllers\Api\CrmController::class, 'deleteMessage']);

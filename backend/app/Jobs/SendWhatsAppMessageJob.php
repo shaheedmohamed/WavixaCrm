@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Models\WhatsAppMessage;
+use App\Models\WhatsAppSendAttempt;
 use App\Models\WhatsAppSession;
 use App\Services\AdminAlertService;
 use App\Services\PhoneNormalizer;
@@ -12,6 +13,7 @@ use App\Services\SubscriptionService;
 use App\Services\WebhookDispatcher;
 use App\Services\LinkMaskerService;
 use App\Services\UserReputationService;
+use App\Services\WhatsAppEngineReconciler;
 use App\Services\WhatsAppWarmupService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -121,51 +123,99 @@ class SendWhatsAppMessageJob implements ShouldQueue
             }
         }
 
+        $lastAttempt = null;
+        $reconciler = app(WhatsAppEngineReconciler::class);
+
         try {
-            $this->processMessage($message, $subscriptionService);
+            $this->processMessage($message, $subscriptionService, $reconciler, $lastAttempt);
         } catch (\RuntimeException $e) {
             if (str_starts_with($e->getMessage(), 'THROTTLE:')) {
                 $delay = (int) substr($e->getMessage(), 9);
                 $this->release($delay);
                 return;
             }
-            if ($this->isTransient($e) && $this->attempts() < $this->tries) {
-                $this->release($this->backoff * max(1, $this->attempts()));
-                return;
-            }
-            $this->fail($e);
+            $this->handleSendFailure($message, $e, $reconciler, $lastAttempt);
             return;
         } catch (\Throwable $e) {
-            // Transient transport errors (engine restarting, socket flap)
-            // retry instead of killing the message on the first hiccup.
-            if ($this->isTransient($e) && $this->attempts() < $this->tries) {
-                $this->release($this->backoff * max(1, $this->attempts()));
-                return;
-            }
-            $this->fail($e);
+            $this->handleSendFailure($message, $e, $reconciler, $lastAttempt);
             return;
         } finally {
             $lock->release();
         }
     }
 
-    /** Errors worth retrying — dead recipients/bans/type errors stay fatal. */
-    private function isTransient(\Throwable $e): bool
+    private function handleSendFailure(
+        WhatsAppMessage $message,
+        \Throwable $e,
+        WhatsAppEngineReconciler $reconciler,
+        ?WhatsAppSendAttempt $attempt
+    ): void {
+        $recState = $reconciler->reconcile($message, 'queue_job');
+        if ($recState === 'already_sent') {
+            $attempt?->finish('deduped', [
+                'external_message_id' => $message->fresh()?->message_id,
+                'error_message' => $e->getMessage(),
+            ]);
+            return;
+        }
+        if ($recState === 'in_flight') {
+            $attempt?->finish('in_flight', ['error_message' => $e->getMessage()]);
+            $this->release(30);
+            return;
+        }
+
+        $kind = $this->classifyException($e);
+        if ($kind === 'ambiguous') {
+            $message->update([
+                'status' => WhatsAppMessage::STATUS_AMBIGUOUS,
+                'error_message' => 'انتهت مهلة الاتصال بالمحرك بعد إرسال الطلب — جاري التحقق',
+            ]);
+            $reconciler->syncConversationAndBroadcast($message);
+            $attempt?->finish('ambiguous', ['error_code' => 'SEND_AMBIGUOUS', 'error_message' => $e->getMessage()]);
+            Log::warning("WhatsApp message {$message->id} marked ambiguous: " . $e->getMessage());
+            return;
+        }
+
+        if ($kind === 'transient' && $this->attempts() < $this->tries) {
+            $attempt?->finish('failed_transient', ['error_message' => $e->getMessage()]);
+            $this->release(min(120, $this->backoff * max(1, $this->attempts())));
+            return;
+        }
+
+        $attempt?->finish('failed_definite', ['error_message' => $e->getMessage()]);
+        $this->fail($e);
+    }
+
+    private function classifyException(\Throwable $e): string
     {
         $m = $e->getMessage();
-        foreach (['not active', 'not connected', 'not live', 'cURL', 'timed out', 'timeout', 'refused', 'HTTP 429', 'HTTP 5', 'Connection Closed', 'Stream Errored'] as $needle) {
-            if (mb_stripos($m, $needle) !== false) {
-                return true;
-            }
+        if (preg_match('/^ENGINE:(\d+):([A-Z0-9_]*):(.*)$/s', $m, $matches)) {
+            return WhatsAppEngineReconciler::classifyError((int) $matches[1], $matches[2], $matches[3]);
         }
-        return false;
+        return WhatsAppEngineReconciler::classifyThrowable($e);
     }
 
     /**
      * Process the actual message sending.
      */
-    private function processMessage(WhatsAppMessage $message, SubscriptionService $subscriptionService): void
-    {
+    private function processMessage(
+        WhatsAppMessage $message,
+        SubscriptionService $subscriptionService,
+        WhatsAppEngineReconciler $reconciler,
+        ?WhatsAppSendAttempt &$attempt = null
+    ): void {
+        if ($message->origin === WhatsAppMessage::ORIGIN_PHONE_ECHO) {
+            Log::info("WhatsApp queue job: skipping phone_echo row {$message->id}");
+            return;
+        }
+        if (in_array($message->status, [
+            WhatsAppMessage::STATUS_SENT,
+            WhatsAppMessage::STATUS_DELIVERED,
+            WhatsAppMessage::STATUS_READ,
+        ], true) && !empty($message->message_id)) {
+            return;
+        }
+
         // Update status to processing and record time
         $message->update([
             'status' => WhatsAppMessage::STATUS_PROCESSING,
@@ -181,7 +231,19 @@ class SendWhatsAppMessageJob implements ShouldQueue
             throw new \Exception('تم تعليق الحساب مؤقتاً بسبب سلوك مرتبط بمخاطر عالية. يرجى مراجعة الدعم.');
         }
 
-        $to = $this->normalizePhone($message->to);
+        $convJid = $message->conversation_id
+            ? DB::table('whatsapp_conversations')->where('id', $message->conversation_id)->value('contact_jid')
+            : null;
+        $rawTo = (string) $message->to;
+        if (is_string($convJid) && str_ends_with($convJid, '@lid') && !str_contains($rawTo, '@')) {
+            $to = $convJid;
+        } elseif (!str_contains($rawTo, '@') && preg_match('/^\d{14,}$/', ltrim($rawTo, '+'))) {
+            $lidCand = ltrim($rawTo, '+') . '@lid';
+            $isKnownLid = DB::table('whatsapp_lid_mappings')->where('lid', $lidCand)->exists();
+            $to = $isKnownLid ? $lidCand : $this->normalizePhone($rawTo);
+        } else {
+            $to = $this->normalizePhone($rawTo);
+        }
 
         // Validate WhatsApp connection - use the session_id directly if available
         if ($message->session_id) {
@@ -231,6 +293,17 @@ class SendWhatsAppMessageJob implements ShouldQueue
         // LID contacts die at the gate).
         try {
             $isPnDest = !str_contains($to, '@') || str_ends_with($to, '@s.whatsapp.net');
+            if ($isPnDest) {
+                // normalizePhone already stripped any @lid suffix — a LID
+                // contact arrives as bare digits and would be dialed as a
+                // phone → false "غير مسجل". Re-check the conversation jid.
+                $convJid = $message->conversation_id
+                    ? DB::table('whatsapp_conversations')->where('id', $message->conversation_id)->value('contact_jid')
+                    : null;
+                if (is_string($convJid) && str_ends_with($convJid, '@lid')) {
+                    $isPnDest = false;
+                }
+            }
             if ($isPnDest) {
                 $checkResponse = $this->request(15)->post("{$serviceUrl}/api/whatsapp/check-number", [
                     'userId' => $nodeUserId,
@@ -285,7 +358,23 @@ class SendWhatsAppMessageJob implements ShouldQueue
             $this->setTyping($session, $to, true);
         }
 
-        $idemToken = $this->idempotencyToken($message);
+        $idemToken = $message->idempotency_key ?: $this->idempotencyToken($message);
+        $resolvedOrigin = $message->origin ?: (
+            $message->campaign_id
+                ? WhatsAppMessage::ORIGIN_CRM_CAMPAIGN
+                : ((is_array($message->payload) && !empty($message->payload['bot']))
+                    ? WhatsAppMessage::ORIGIN_CRM_BOT
+                    : WhatsAppMessage::ORIGIN_CRM_API)
+        );
+        if (!$message->idempotency_key || !$message->origin) {
+            $message->update([
+                'idempotency_key' => $idemToken,
+                'origin' => $resolvedOrigin,
+            ]);
+        }
+
+        $attempt = WhatsAppSendAttempt::start($message->id, 'queue_job', $idemToken);
+
         $result = match ($message->message_type) {
             'text' => $this->sendTextMessage($serviceUrl, $nodeUserId, $to, $messageContent, $message, $idemToken),
             'image', 'video', 'voice' => $this->sendMediaMessage(
@@ -311,15 +400,17 @@ class SendWhatsAppMessageJob implements ShouldQueue
             $remaining = $subscriptionService->consumeMessage($user);
         }
 
-        // Update message as sent
-        $message->update([
+        $messageId = (string) ($result['messageId'] ?? ('job_' . uniqid()));
+        $message = $reconciler->promoteSentRow($message, $messageId, [
             'message' => $messageContent,
-            'status' => WhatsAppMessage::STATUS_SENT,
-            'message_id' => $result['messageId'] ?? null,
-            'completed_at' => now(),
-            'sent_at' => now(),
-            'error_message' => null,
+            'origin' => $resolvedOrigin,
+            'idempotency_key' => $idemToken,
         ]);
+        $attempt?->finish(!empty($result['deduped']) ? 'deduped' : 'accepted', [
+            'http_status' => 200,
+            'external_message_id' => $message->message_id,
+        ]);
+        $reconciler->syncConversationAndBroadcast($message);
 
         if ($message->campaign_recipient_id) {
             $recipient = \App\Models\WhatsAppCampaignRecipient::find($message->campaign_recipient_id);
@@ -803,19 +894,21 @@ class SendWhatsAppMessageJob implements ShouldQueue
     {
         if (!$response->successful()) {
             $errData = $response->json();
-            // The same idempotency token is mid-send in another request —
-            // retry shortly and ADOPT its result instead of firing a second
-            // stanza (this is the anti-duplicate path, not a real failure).
-            if (($errData['code'] ?? '') === 'DUPLICATE_IN_FLIGHT') {
+            $code = is_array($errData) ? (string) ($errData['code'] ?? '') : '';
+            $msg = is_array($errData) ? (string) ($errData['message'] ?? '') : '';
+            if ($code === 'DUPLICATE_IN_FLIGHT') {
                 throw new \RuntimeException('THROTTLE:30');
             }
-            throw new \Exception("WhatsApp service returned HTTP {$response->status()}");
+            $summary = $msg !== '' ? $msg : ("HTTP {$response->status()}");
+            throw new \RuntimeException("ENGINE:{$response->status()}:{$code}:{$summary}");
         }
 
         $data = $response->json();
 
         if (!($data['success'] ?? false)) {
-            throw new \Exception($data['message'] ?? "Failed to send {$type} message");
+            $code = (string) ($data['code'] ?? 'SEND_FAILED');
+            $msg = (string) ($data['message'] ?? "Failed to send {$type} message");
+            throw new \RuntimeException("ENGINE:200:{$code}:{$msg}");
         }
 
         return $data;

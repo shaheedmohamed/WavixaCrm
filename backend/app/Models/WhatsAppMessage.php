@@ -36,9 +36,11 @@ class WhatsAppMessage extends Model
         'longitude',
         'sender_country',
         'message_id',
+        'idempotency_key',
         'job_id',
         'message_type',
         'direction',
+        'origin',
         'status',
         'attempts',
         'error_message',
@@ -88,9 +90,19 @@ class WhatsAppMessage extends Model
     public const STATUS_SENT = 'sent';
     public const STATUS_FAILED = 'failed';
     public const STATUS_RETRYING = 'retrying';
+    public const STATUS_AMBIGUOUS = 'ambiguous';
     public const STATUS_DELIVERED = 'delivered';
     public const STATUS_READ = 'read';
     public const STATUS_SCHEDULED = 'scheduled';
+
+    public const ORIGIN_CRM_HUMAN = 'crm_human';
+    public const ORIGIN_CRM_BOT = 'crm_bot';
+    public const ORIGIN_CRM_CAMPAIGN = 'crm_campaign';
+    public const ORIGIN_CRM_API = 'crm_api';
+    public const ORIGIN_CRM_SCHEDULED = 'crm_scheduled';
+    public const ORIGIN_CRM_FORWARD = 'crm_forward';
+    public const ORIGIN_PHONE_ECHO = 'phone_echo';
+    public const ORIGIN_INCOMING = 'incoming';
 
     public function apiKey(): BelongsTo
     {
@@ -121,5 +133,10 @@ class WhatsAppMessage extends Model
     public function sentBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'sent_by_user_id');
+    }
+
+    public function sendAttempts(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(WhatsAppSendAttempt::class, 'whatsapp_message_id');
     }
 }

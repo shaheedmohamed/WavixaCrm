@@ -127,10 +127,11 @@
                 <!-- Outgoing ticks — same states as the in-chat bubble ticks -->
                 <span v-if="c.last_message_direction === 'outgoing'" class="text-xs">
                   <span v-if="c.last_message_status === 'failed'" class="text-[#f15c6d] font-bold">✗</span>
+                  <span v-else-if="c.last_message_status === 'ambiguous'" class="text-amber-400">⏳</span>
                   <span v-else-if="c.last_message_status === 'read'" class="text-[#53bdeb] font-bold">✓✓</span>
-                  <span v-else-if="c.last_message_status === 'delivered' || !c.last_message_status" class="text-[#8696a0]">✓✓</span>
-                  <span v-else-if="c.last_message_status === 'sending' || c.last_message_status === 'queued'" class="text-[#8696a0]">🕐</span>
-                  <span v-else class="text-[#8696a0]">✓</span>
+                  <span v-else-if="c.last_message_status === 'delivered'" class="text-[#8696a0]">✓✓</span>
+                  <span v-else-if="c.last_message_status === 'sent'" class="text-[#8696a0]">✓</span>
+                  <span v-else class="text-[#8696a0]">🕐</span>
                 </span>
                 <!-- Media icons -->
                 <span v-if="c.last_message_type === 'image'" class="text-[#aebac1]">📷 صورة</span>
@@ -426,11 +427,13 @@
                 <div class="flex items-center justify-end gap-1 text-[10px] text-[#8696a0] mt-1 select-none">
                   <span>{{ formatTime(m.timestamp || m.created_at) }}</span>
                   <span v-if="m.direction === 'outgoing'">
-                    <span v-if="m.status === 'sending'" class="text-[#8696a0]">🕐</span>
+                    <span v-if="['sending', 'pending', 'queued', 'processing', 'retrying'].includes(m.status)" class="text-[#8696a0]">🕐</span>
+                    <span v-else-if="m.status === 'ambiguous'" class="text-amber-400" title="جاري التأكد">⏳</span>
                     <span v-else-if="m.status === 'failed'" class="text-[#f15c6d] font-bold" title="فشل الإرسال">✗</span>
                     <span v-else-if="m.status === 'read'" class="text-[#53bdeb] font-bold">✓✓</span>
                     <span v-else-if="m.status === 'delivered'" class="text-[#8696a0]">✓✓</span>
-                    <span v-else class="text-[#8696a0]">✓</span>
+                    <span v-else-if="m.status === 'sent'" class="text-[#8696a0]">✓</span>
+                    <span v-else class="text-[#8696a0]">🕐</span>
                   </span>
                 </div>
 

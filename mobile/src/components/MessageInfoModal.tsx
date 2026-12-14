@@ -25,9 +25,13 @@ const fmtDay = (d: Date) =>
 const fmtStamp = (d: Date | null) => (d ? `${fmtTime(d)} — ${fmtDay(d)}` : '—');
 
 const STATUS_LABEL: Record<string, string> = {
-  pending: 'قيد الإرسال',
-  sent: 'تم الإرسال',
-  delivered: 'تم التوصيل',
+  pending: 'قيد الإرسال (لم يخرج من التطبيق بعد)',
+  queued: 'في طابور الإرسال (لم يخرج من الخادم بعد)',
+  processing: 'جاري الإرسال إلى واتساب',
+  retrying: 'جاري إعادة المحاولة',
+  ambiguous: 'معلّق — جاري التحقق من الوصول لواتساب',
+  sent: 'تم الإرسال لخادم واتساب (في انتظار وصوله لهاتف العميل)',
+  delivered: 'تم التوصيل لهاتف العميل',
   read: 'تمت القراءة',
   failed: 'فشل الإرسال',
 };
@@ -48,14 +52,15 @@ export const MessageInfoModal: React.FC<{
     toDate(message.sent_at as any) ?? toDate(message.timestamp as any) ?? toDate(message.created_at as any);
   const deliveredAt = toDate(message.delivered_at as any);
   const readAt = toDate(message.read_at as any);
-  const status = String(message.status || 'sent');
+  const status = String(message.status || 'pending');
+  const reachedServer = ['sent', 'delivered', 'read'].includes(status);
 
   const rows = [
     {
-      icon: <Ionicons name="checkmark" size={22} color="#8696A0" />,
-      label: 'تم الإرسال',
-      time: fmtStamp(sentAt),
-      active: true,
+      icon: <Ionicons name="checkmark" size={22} color={reachedServer ? '#8696A0' : '#C6CDD2'} />,
+      label: 'وصل لخادم واتساب',
+      time: reachedServer ? fmtStamp(sentAt) : '—',
+      active: reachedServer,
     },
     {
       icon: <Ionicons name="checkmark-done" size={22} color={readAt || deliveredAt ? '#8696A0' : '#C6CDD2'} />,
@@ -109,10 +114,19 @@ export const MessageInfoModal: React.FC<{
             </View>
           ))}
 
-          {status === 'failed' && (
+          {(status === 'failed' || status === 'ambiguous') && (
             <View style={styles.failedRow}>
-              <MaterialCommunityIcons name="alert-circle-outline" size={18} color="#EF4444" />
-              <Text style={styles.failedText}>فشل الإرسال — الرسالة لم تصل لخادم واتساب</Text>
+              <MaterialCommunityIcons
+                name={status === 'ambiguous' ? 'clock-alert-outline' : 'alert-circle-outline'}
+                size={18}
+                color={status === 'ambiguous' ? '#D97706' : '#EF4444'}
+              />
+              <Text style={[styles.failedText, status === 'ambiguous' && { color: '#D97706' }]}>
+                {message.error_message ||
+                  (status === 'ambiguous'
+                    ? 'الرسالة في انتظار التأكد من خادم واتساب'
+                    : 'فشل الإرسال — الرسالة لم تصل لخادم واتساب')}
+              </Text>
             </View>
           )}
 

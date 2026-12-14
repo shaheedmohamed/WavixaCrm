@@ -57,7 +57,74 @@ class CrmCheckAlerts extends Command
             $this->checkCaps($pref, $owner);
         }
         $this->checkKeywords($pref, $sessionIds);
+        $this->checkDeliveryHealth($pref, $sessionIds);
         $this->maybeDailyReport($pref, $sessionIds);
+    }
+
+    /**
+     * Detect delivery degradation (e.g. protocol regression where CRM sends
+     * stay stuck on 'sent' instead of reaching devices) or stuck queue jobs.
+     */
+    private function checkDeliveryHealth(CrmAlertPref $pref, $sessionIds): void
+    {
+        if ($sessionIds->isEmpty()) {
+            return;
+        }
+
+        $windowStart = now()->subMinutes(30);
+        $matureBefore = now()->subMinutes(2);
+
+        $stats = WhatsAppMessage::whereIn('session_id', $sessionIds)
+            ->where('direction', 'outgoing')
+            ->where(function ($q) {
+                $q->whereIn('origin', [
+                    WhatsAppMessage::ORIGIN_CRM_HUMAN,
+                    WhatsAppMessage::ORIGIN_CRM_BOT,
+                    WhatsAppMessage::ORIGIN_CRM_API,
+                    WhatsAppMessage::ORIGIN_CRM_CAMPAIGN,
+                    WhatsAppMessage::ORIGIN_CRM_SCHEDULED,
+                    WhatsAppMessage::ORIGIN_CRM_FORWARD,
+                ])->orWhereNotNull('sent_by_user_id');
+            })
+            ->whereBetween('created_at', [$windowStart, $matureBefore])
+            ->selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as still_sent")
+            ->first();
+
+        $total = (int) ($stats->total ?? 0);
+        $stillSent = (int) ($stats->still_sent ?? 0);
+        if ($total >= 8 && ($stillSent / $total) >= 0.25 && !$this->recentlyAlerted($pref, 'delivery_degraded', 60)) {
+            $pct = (int) round(($stillSent / $total) * 100);
+            $this->fire(
+                $pref,
+                'delivery_degraded',
+                "انخفاض في نسبة توصيل الرسايل ({$pct}% معلّقة)",
+                "آخر 30 دقيقة: {$stillSent} من {$total} رسالة لسه على صح واحدة فقط بدون تأكيد وصول",
+                ['total' => $total, 'still_sent' => $stillSent, 'pct' => $pct]
+            );
+        }
+
+        $stuckProcessing = WhatsAppMessage::whereIn('session_id', $sessionIds)
+            ->where('direction', 'outgoing')
+            ->where(function ($q) {
+                $q->where(function ($q1) {
+                    $q1->where('status', WhatsAppMessage::STATUS_PROCESSING)
+                        ->where('processed_at', '<', now()->subMinutes(5));
+                })->orWhere(function ($q2) {
+                    $q2->where('status', WhatsAppMessage::STATUS_AMBIGUOUS)
+                        ->where('updated_at', '<', now()->subMinutes(3));
+                });
+            })
+            ->count();
+
+        if ($stuckProcessing > 0 && !$this->recentlyAlerted($pref, 'queue_stuck', 60)) {
+            $this->fire(
+                $pref,
+                'queue_stuck',
+                "تنبيه: {$stuckProcessing} رسالة معلقة في الطابور",
+                "يوجد {$stuckProcessing} رسالة في حالة processing/ambiguous تحتاج متابعة",
+                ['count' => $stuckProcessing]
+            );
+        }
     }
 
     private function fire(CrmAlertPref $pref, string $type, string $title, string $body, array $meta = [], ?int $convId = null, ?int $sessionId = null): void

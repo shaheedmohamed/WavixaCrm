@@ -84,7 +84,19 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   const renderTicks = () => {
     if (conversation.last_message_direction !== 'outgoing') return null;
     const status = conversation.last_message_status;
-    if (status === 'pending') {
+    if (status === 'failed') {
+      return <Ionicons name="alert-circle" size={14} color="#EF4444" style={styles.ticks} />;
+    }
+    if (status === 'ambiguous') {
+      return <Ionicons name="time-outline" size={13} color="#D97706" style={styles.ticks} />;
+    }
+    if (
+      !status ||
+      status === 'pending' ||
+      status === 'queued' ||
+      status === 'processing' ||
+      status === 'retrying'
+    ) {
       return <Ionicons name="time-outline" size={13} color="#8696A0" style={styles.ticks} />;
     }
     if (status === 'read') {
@@ -93,7 +105,10 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
     if (status === 'delivered') {
       return <Ionicons name="checkmark-done" size={14} color="#8696A0" style={styles.ticks} />;
     }
-    return <Ionicons name="checkmark" size={14} color="#8696A0" style={styles.ticks} />;
+    if (status === 'sent') {
+      return <Ionicons name="checkmark" size={14} color="#8696A0" style={styles.ticks} />;
+    }
+    return <Ionicons name="time-outline" size={13} color="#8696A0" style={styles.ticks} />;
   };
 
   const isTyping = Boolean(conversation.typing);

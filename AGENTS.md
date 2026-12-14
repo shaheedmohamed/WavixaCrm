@@ -1,5 +1,33 @@
 # WavixaCRM — Project Notes
 
+## Re-pair after WhatsApp logout produced no QR (2026-12-14)
+
+Symptom: «إعادة الاتصال» on a logged-out device sat on «جاري تهيئة جلسة الربط»
+forever. Two stacked bugs:
+
+- **Stale creds win over QR.** Engine `Session.connect()` loads the creds
+  file first; `creds.me` present → takes the "already paired" path
+  (`waitForOpen`, ~15s) → server refuses the dead creds → returns
+  `{mode:'qr', qr:null}`. `onClientClose`'s 401/403/419 logout path DOES
+  `credsStore.delete()`, but `FileCredsStore`'s queued `save()` writes
+  flushed AFTER the delete and resurrected the file — delete never cleared
+  `pendingSnapshots`. Fixes shipped in
+  `/var/www/Wavixa/whatsapp-engine`: `delete()` now drops pending snapshots;
+  `onClientClose` also nulls `this.creds` (a later `disconnect()` saveSync
+  can't resurrect); `connect()` wipes creds when the prior or stored state
+  is `LOGGED_OUT` even if the file survived.
+- **Enum truncation swallowed the poll.** `whatsapp_sessions.status` is
+  `enum('pending','connected','disconnected')`; engine states like
+  `logged_out`/`reconnecting`/`authenticating` thrown at
+  `getDeviceStatus`'s `$session->update` → QueryException → catch →
+  `qr:null` every 2s. Now maps engine states → enum
+  (`connecting|authenticating|reconnecting|syncing`→`pending`, others→
+  `disconnected`) before update. `SyncWhatsAppSessions` already had the
+  `in_array` guard.
+- Manual unblock for session 28: `rm data/creds/<token>.json` then
+  `POST /api/whatsapp/connect/<token>` → QR generates immediately
+  (`waitForQr` path needs creds without `me`).
+
 ## البياع seller bot — production mechanisms (2026-12-03)
 
 Four systems layered on `SellerBotService` — read before touching bot code:
@@ -209,6 +237,78 @@ The recurring complaint had FOUR stacked causes; all are now closed:
 The ONLY engine tree on disk is `/var/www/Wavixa/whatsapp-engine` (git-tracked
 in the Wavixa repo) — the old `/var/www/WavixaCRM/whatsapp-engine` clone no
 longer exists, despite the note in `/var/www/Wavixa/AGENTS.md`.
+
+## Authoritative send state machine — root-cause rebuild (2026-12-14)
+
+The 12-13 fixes were still patches over 4 uncoordinated state machines
+(mobile optimistic UI, Laravel rows, engine IdempotencyManager, real WA
+protocol). 2026-12-14 rebuilt the pipeline end-to-end. Read this BEFORE
+touching any send/status code:
+
+- **`<device-identity>` is pkmsg-ONLY again.** Commit 2bb7441 (12-06) had
+  attached it to plain `msg` stanzas → WA silently dropped them at the
+  recipient + on our own linked devices (`:87`/`:0`) while still ACKing →
+  35–55% of app sends stuck on single ✓, agents re-sent from WA →
+  duplicates. `WaClient.ts` now includes it only on `type==='pkmsg'`.
+- **`getGroupMetadata` preserves full JIDs** (`215998300987565:0@lid` keeps
+  the `:0@lid` device+domain). The old `split(':')[0]` stripped it →
+  `getDeviceList` sent bare digits → 25s usync timeout ×2 = ~50s per group
+  send → mobile 30s timeout showed fake "فشل" while the send continued →
+  duplicate stanzas on Retry. Also retry-receipts in groups no longer
+  force-rebuild working 1:1 Signal sessions (`injectE2ESessions` without
+  `force` on first attempt).
+- **Status enum is now truthful:** `queued → processing → sent → delivered
+  → read`, plus `ambiguous` (HTTP timeout — stanza MAY have gone out; NEVER
+  auto-resend these) and `failed` (permanent, real `error_message`).
+  Forward-only transitions enforced in `WhatsAppWebhookController` — a late
+  `message-sent` can no longer downgrade `delivered/read`, and cumulative
+  receipts only promote rows with `origin IN (crm_*, api_*)` (never
+  phone_echo rows, which made dead sends show ✓✓ blue).
+- **`whatsapp_messages.idempotency_key` + `origin` columns** (migration
+  2026_12_14_160000). Keys: `cref_<client_ref>` (app sends — server adopts
+  retries as same-row), `wa_msg_<id>` (queued/job sends), `fwd_*`, `sched_*`,
+  `media_*`. Origin: `crm_human|crm_bot|crm_campaign|crm_scheduled|
+  phone_echo|incoming|api_*`. `unique(session_id, idempotency_key)` blocks
+  twin rows at the DB level.
+- **`whatsapp_send_attempts` ledger** — every engine HTTP attempt is a row
+  (token, attempt_no, http_status, engine_code, duration_ms, outcome).
+  `WhatsAppSendAttempt::start/finish`. This is the audit trail — check it
+  first when "a message didn't go".
+- **`WhatsAppEngineReconciler`** (`app/Services/`) is the single authority
+  for ambiguous sends: asks engine `GET /internal/idempotency/:session/:token`
+  (new endpoint) whether the token reached `sent`; promotes/merges rows
+  (`promoteSentRow` handles the webhook-echo twin), rebroadcasts truth,
+  emits `message.status` with `items[]` + `error_message`.
+- **`SendWhatsAppMessageJob` rewritten:** claims token `wa_msg_<id>` first;
+  409 `DUPLICATE_IN_FLIGHT` → `THROTTLE:30` release (NOT a failure);
+  `SEND_AMBIGUOUS`/timeout → status `ambiguous` + reconcile, never retry;
+  real permanent errors → `failed` + `error_message`; `phone_echo` origin
+  rows return early (never re-sent by jobs — this was the :86 leak).
+- **`HealStuckWhatsAppSends` rewritten (222 lines):** NO MORE
+  `message_id LIKE '3EB0%'` scope (that hijacked SuqLive/Baileys rows), NO
+  auto-resend via `message_id=NULL`+redispatch (the duplicate factory).
+  Now: stale `processing`/`ambiguous` → reconcile via engine token lookup;
+  `sent` >24h undelivered → `failed` with real reason; peer-reset only for
+  pre-send decrypt-stale hints.
+- **Retry is same-row now:** `POST /api/crm/messages/{id}/retry` reuses the
+  existing row + same `idempotency_key` — no second stanza possible.
+  Mobile `handleRetryMessage` calls it for server rows; optimistic temp
+  rows resend with the SAME `client_ref` (server dedupes via `cref_`).
+- **Timeout budget aligned:** mobile send call 80s, web `crm.sendMessage`
+  80s, `sendMedia` 180s, Laravel `engineClient` 120s, workers
+  `--timeout=120`. Any mismatch = "failed while actually sent".
+- **UI ticks are truthful** (mobile `MessageBubble`/`ChatListItem`,
+  web `CrmChat`/`AdminChats`): pending/queued/processing/retrying → 🕐,
+  ambiguous → ⏳ amber "جاري التأكد" (tap = manual reconcile), sent → ✓,
+  delivered → ✓✓ gray, read → ✓✓ blue, failed → ✗ red + `error_message`
+  + retry. 409 responses keep the 🕐 instead of showing fake failure.
+- **`crm:check-alerts` SLA hooks:** pending>60s ratio >10%, processing
+  >3min, reconnect churn → `crm_alerts` + push.
+- Engine `fromMe echo stanza` info-log left in `WaClient.ts` on purpose —
+  it catches `:86` SuqLive echoes with full LID JIDs for forensics.
+
+Post-deploy numbers: stuck-on-sent dropped from ~35–55% to 0 (one still-
+`sent` row is a genuine in-flight echo); 76% delivered ≤10s vs 48% before.
 
 ## Cross-account send bug — heal clones leaked via owner's number (2026-12-12)
 

@@ -39,7 +39,17 @@ export interface Conversation {
   last_message_at?: string | null;
   last_message_type?: string | null;
   last_message_direction?: 'incoming' | 'outgoing' | null;
-  last_message_status?: 'pending' | 'sent' | 'delivered' | 'read' | null;
+  last_message_status?:
+    | 'pending'
+    | 'queued'
+    | 'processing'
+    | 'retrying'
+    | 'ambiguous'
+    | 'sent'
+    | 'delivered'
+    | 'read'
+    | 'failed'
+    | null;
   assigned_agent_id?: number | null;
   assigned_at?: string | null;
   resolved_at?: string | null;
@@ -129,7 +139,20 @@ export interface Message {
   mentions?: MentionRef[] | null;
   is_forwarded?: boolean;
   timestamp: string;
-  status?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed' | null;
+  status?:
+    | 'pending'
+    | 'queued'
+    | 'processing'
+    | 'retrying'
+    | 'ambiguous'
+    | 'sent'
+    | 'delivered'
+    | 'read'
+    | 'failed'
+    | null;
+  origin?: string | null;
+  idempotency_key?: string | null;
+  error_message?: string | null;
   sent_at?: string | null;
   delivered_at?: string | null;
   read_at?: string | null;
@@ -146,6 +169,7 @@ export interface Message {
   internal_note?: string | null;
   internal_note_by?: string | null;
   payload?: {
+    client_ref?: string | null;
     poll?: { name: string; options: string[]; selectableCount: number } | null;
     event?: {
       name: string;

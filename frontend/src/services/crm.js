@@ -267,7 +267,12 @@ class CrmService {
   }
 
   async sendMessage(data) {
-    const resp = await this.client().post('/messages/send', data);
+    const resp = await this.client().post('/messages/send', data, { timeout: 80000 });
+    return resp.data;
+  }
+
+  async retryMessage(messageId) {
+    const resp = await this.client().post(`/messages/${messageId}/retry`, {}, { timeout: 80000 });
     return resp.data;
   }
 
@@ -349,6 +354,7 @@ class CrmService {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      timeout: 180000,
     });
     return resp.data;
   }

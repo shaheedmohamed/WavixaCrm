@@ -186,6 +186,7 @@ const msgSame = (a: Message, b: Message): boolean =>
   (a.id === b.id &&
     a.message_id === b.message_id &&
     a.status === b.status &&
+    a.error_message === b.error_message &&
     a.message === b.message &&
     a.media_url === b.media_url &&
     a.edited_at === b.edited_at &&
@@ -205,6 +206,14 @@ const mergeChronologicalMessages = (
   const localOptimistic = existing.filter((m) => Boolean(m.client_temp_id));
   const serverIds = new Set(incomingServer.map((m) => m.id));
   const serverWamids = new Set(incomingServer.map((m) => m.message_id).filter(Boolean));
+  const serverClientRefs = new Set<string>();
+  for (const m of incomingServer) {
+    const cr = m.payload?.client_ref;
+    if (typeof cr === 'string' && cr) serverClientRefs.add(cr);
+    if (typeof m.idempotency_key === 'string' && m.idempotency_key.startsWith('cref_')) {
+      serverClientRefs.add(m.idempotency_key.slice(5));
+    }
+  }
 
   let base: Message[];
   if (mode === 'replace_window') {
@@ -252,7 +261,10 @@ const mergeChronologicalMessages = (
   });
 
   const survivingOptimistic = localOptimistic.filter(
-    (opt) => !serverIds.has(opt.id) && !(opt.message_id && serverWamids.has(opt.message_id))
+    (opt) =>
+      !serverIds.has(opt.id) &&
+      !(opt.message_id && serverWamids.has(opt.message_id)) &&
+      !(opt.client_temp_id && serverClientRefs.has(opt.client_temp_id))
   );
 
   return [...base, ...survivingOptimistic];
@@ -757,7 +769,15 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       for (const m of messagesRef.current) {
         if (!m.client_temp_id) {
           if (m.id > newestKnown) newestKnown = m.id;
-          if (m.status === 'pending') hasServerPending = true;
+          if (
+            m.status === 'pending' ||
+            m.status === 'queued' ||
+            m.status === 'processing' ||
+            m.status === 'retrying' ||
+            m.status === 'ambiguous'
+          ) {
+            hasServerPending = true;
+          }
         }
       }
       const deltaPoll =
@@ -1069,14 +1089,21 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         // instead of being duplicated beside it. Note voice sends use
         // '[voice]' optimistically vs '[تسجيل صوتي]' on the server.
         if (m.direction === 'outgoing') {
-          const pending = messagesRef.current.find(
-            (x) =>
-              x.client_temp_id &&
-              x.direction === 'outgoing' &&
-              x.message_type === m.message_type &&
-              ((x.message || '') === (m.message || '') ||
-                (isPlaceholderText(x) && isPlaceholderText(m)))
-          );
+          const mRef =
+            m.payload?.client_ref ||
+            (typeof m.idempotency_key === 'string' && m.idempotency_key.startsWith('cref_')
+              ? m.idempotency_key.slice(5)
+              : null);
+          const pending =
+            messagesRef.current.find(
+              (x) =>
+                x.client_temp_id &&
+                ((mRef && x.client_temp_id === mRef) ||
+                  (x.direction === 'outgoing' &&
+                    x.message_type === m.message_type &&
+                    ((x.message || '') === (m.message || '') ||
+                      (isPlaceholderText(x) && isPlaceholderText(m)))))
+            );
           if (pending) {
             setMessages((prev) =>
               prev.map((x) =>
@@ -1121,8 +1148,22 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           external_message_id?: string;
           conversation_id?: number;
           status?: Message['status'];
+          error_message?: string | null;
           conversation_last_status?: Conversation['last_message_status'];
-        }[] = Array.isArray(d.items) ? d.items : [];
+        }[] = Array.isArray(d.items)
+          ? d.items
+          : d.message_id != null || d.external_message_id
+            ? [
+                {
+                  message_id: d.message_id,
+                  external_message_id: d.external_message_id,
+                  conversation_id: d.conversation_id,
+                  status: d.status,
+                  error_message: d.error_message,
+                  conversation_last_status: d.conversation_last_status,
+                },
+              ]
+            : [];
         const relevant = items.filter((i) => i.conversation_id === initialConv.id);
         if (!relevant.length) return;
         setMessages((prev) =>
@@ -1132,7 +1173,17 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 (i.message_id != null && i.message_id === msg.id) ||
                 (i.external_message_id && i.external_message_id === msg.message_id)
             );
-            return hit && hit.status ? { ...msg, status: hit.status } : msg;
+            if (!hit || !hit.status) return msg;
+            return {
+              ...msg,
+              status: hit.status,
+              error_message:
+                hit.error_message !== undefined
+                  ? hit.error_message
+                  : ['sent', 'delivered', 'read'].includes(hit.status)
+                    ? null
+                    : msg.error_message,
+            };
           })
         );
         const lastStatus = relevant.find((i) => i.conversation_last_status)
@@ -1396,24 +1447,77 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           });
           fetchLatestWindow('poll');
         } else {
+          const code = res?.code;
+          const serverRow: Message | undefined = res?.message_row;
+          if (code === 'DUPLICATE_IN_FLIGHT') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.client_temp_id === tempId
+                  ? { ...(serverRow || m), client_temp_id: tempId, status: 'pending' as const }
+                  : m
+              )
+            );
+            fetchLatestWindow('poll');
+            return;
+          }
+          const isAmb = code === 'SEND_AMBIGUOUS';
           setMessages((prev) =>
             prev.map((m) =>
-              m.client_temp_id === tempId ? { ...m, status: 'failed' } : m
+              m.client_temp_id === tempId
+                ? {
+                    ...(serverRow || m),
+                    client_temp_id: serverRow ? null : tempId,
+                    status: isAmb ? ('ambiguous' as const) : ('failed' as const),
+                    error_message: serverRow?.error_message ?? res?.message ?? m.error_message,
+                  }
+                : m
             )
           );
-          // Apisauce resolves 4xx/5xx into res.data — surface the server's
-          // reason ("الجهاز غير متصل", "محادثة مع موظف آخر", quota…) instead
-          // of leaving agents staring at a bare red retry bar.
-          if (typeof res?.message === 'string') {
+          if (!isAmb && typeof res?.message === 'string') {
             Alert.alert('فشل الإرسال', res.message);
           }
+          if (isAmb) fetchLatestWindow('poll');
         }
-      } catch {
+      } catch (err: any) {
+        const httpStatus = err?.response?.status;
+        const data = err?.response?.data;
+        const code = data?.code;
+        const serverRow: Message | undefined = data?.message_row;
+        const isTimeout =
+          httpStatus === 504 ||
+          code === 'SEND_AMBIGUOUS' ||
+          err?.code === 'ECONNABORTED' ||
+          /timeout/i.test(String(err?.message || ''));
+
+        if (httpStatus === 409 && code === 'DUPLICATE_IN_FLIGHT') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.client_temp_id === tempId
+                ? { ...(serverRow || m), client_temp_id: tempId, status: 'pending' as const }
+                : m
+            )
+          );
+          fetchLatestWindow('poll');
+          return;
+        }
         setMessages((prev) =>
           prev.map((m) =>
-            m.client_temp_id === tempId ? { ...m, status: 'failed' } : m
+            m.client_temp_id === tempId
+              ? {
+                  ...(serverRow || m),
+                  client_temp_id: serverRow ? null : tempId,
+                  status: isTimeout ? ('ambiguous' as const) : ('failed' as const),
+                  error_message:
+                    serverRow?.error_message ??
+                    data?.message ??
+                    (isTimeout ? 'انتهت مهلة الاتصال — جاري التحقق من الإرسال' : m.error_message),
+                }
+              : m
           )
         );
+        if (isTimeout) {
+          fetchLatestWindow('poll');
+        }
       }
     },
     [conversation.id, conversation.session_id, fetchLatestWindow, syncToCache]
@@ -1569,25 +1673,79 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           });
           fetchLatestWindow('poll');
         } else {
+          const code = res?.code;
+          const serverRow: Message | undefined = res?.message_row;
+          if (code === 'DUPLICATE_IN_FLIGHT') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.client_temp_id === tempId
+                  ? { ...(serverRow || m), client_temp_id: tempId, status: 'pending' as const, upload_progress: null }
+                  : m
+              )
+            );
+            fetchLatestWindow('poll');
+            return;
+          }
+          const isAmb = code === 'SEND_AMBIGUOUS';
           setMessages((prev) =>
             prev.map((m) =>
               m.client_temp_id === tempId
-                ? { ...m, status: 'failed', upload_progress: null }
+                ? {
+                    ...(serverRow || m),
+                    client_temp_id: serverRow ? null : tempId,
+                    status: isAmb ? ('ambiguous' as const) : ('failed' as const),
+                    upload_progress: null,
+                    error_message: serverRow?.error_message ?? res?.message ?? m.error_message,
+                  }
                 : m
             )
           );
-          if (typeof res?.message === 'string') {
+          if (!isAmb && typeof res?.message === 'string') {
             Alert.alert('فشل الإرسال', res.message);
           }
+          if (isAmb) fetchLatestWindow('poll');
         }
-      } catch {
+      } catch (err: any) {
+        const httpStatus = err?.response?.status;
+        const data = err?.response?.data;
+        const code = data?.code;
+        const serverRow: Message | undefined = data?.message_row;
+        const isTimeout =
+          httpStatus === 504 ||
+          code === 'SEND_AMBIGUOUS' ||
+          err?.code === 'ECONNABORTED' ||
+          /timeout/i.test(String(err?.message || ''));
+
+        if (httpStatus === 409 && code === 'DUPLICATE_IN_FLIGHT') {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.client_temp_id === tempId
+                ? { ...(serverRow || m), client_temp_id: tempId, status: 'pending' as const, upload_progress: null }
+                : m
+            )
+          );
+          fetchLatestWindow('poll');
+          return;
+        }
         setMessages((prev) =>
           prev.map((m) =>
             m.client_temp_id === tempId
-              ? { ...m, status: 'failed', upload_progress: null }
+              ? {
+                  ...(serverRow || m),
+                  client_temp_id: serverRow ? null : tempId,
+                  status: isTimeout ? ('ambiguous' as const) : ('failed' as const),
+                  upload_progress: null,
+                  error_message:
+                    serverRow?.error_message ??
+                    data?.message ??
+                    (isTimeout ? 'انتهت مهلة الاتصال — جاري التحقق من الإرسال' : m.error_message),
+                }
               : m
           )
         );
+        if (isTimeout) {
+          fetchLatestWindow('poll');
+        }
       }
     },
     [conversation.id, conversation.session_id, fetchLatestWindow, syncToCache]
@@ -1663,35 +1821,96 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   );
 
   const handleRetryMessage = useCallback(
-    (msg: Message) => {
+    async (msg: Message) => {
       const tempId = msg.client_temp_id;
       const retry = msg.retry_payload;
-      if (!tempId || !retry) return;
+      if (tempId && retry) {
+        if (retry.kind === 'text' && retry.text) {
+          setMessages((prev) =>
+            prev.map((m) => (m.client_temp_id === tempId ? { ...m, status: 'pending', error_message: null } : m))
+          );
+          executeTextSend(tempId, retry.text, retry.replyToId || null, retry.mentions);
+        } else if (retry.kind === 'media' && retry.file && retry.mediaType) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.client_temp_id === tempId
+                ? { ...m, status: 'pending', upload_progress: 1, error_message: null }
+                : m
+            )
+          );
+          executeMediaUpload(
+            tempId,
+            retry.file,
+            retry.mediaType,
+            retry.caption || '',
+            retry.replyToId || null,
+            retry.editSpec || null
+          );
+        }
+        return;
+      }
 
-      if (retry.kind === 'text' && retry.text) {
+      if (msg.id > 0) {
         setMessages((prev) =>
-          prev.map((m) => (m.client_temp_id === tempId ? { ...m, status: 'pending' } : m))
+          prev.map((m) => (m.id === msg.id ? { ...m, status: 'pending', error_message: null } : m))
         );
-        executeTextSend(tempId, retry.text, retry.replyToId || null, retry.mentions);
-      } else if (retry.kind === 'media' && retry.file && retry.mediaType) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.client_temp_id === tempId
-              ? { ...m, status: 'pending', upload_progress: 1 }
-              : m
-          )
-        );
-        executeMediaUpload(
-          tempId,
-          retry.file,
-          retry.mediaType,
-          retry.caption || '',
-          retry.replyToId || null,
-          retry.editSpec || null
-        );
+        try {
+          const res = await chatService.retryMessage(msg.id);
+          if (res?.success && res.message) {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === msg.id ? { ...m, ...res.message } : m))
+            );
+            fetchLatestWindow('poll');
+          } else {
+            const code = res?.code;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === msg.id
+                  ? {
+                      ...m,
+                      ...(res?.message_row || {}),
+                      status:
+                        code === 'DUPLICATE_IN_FLIGHT'
+                          ? 'pending'
+                          : code === 'SEND_AMBIGUOUS'
+                            ? 'ambiguous'
+                            : 'failed',
+                      error_message: res?.message || m.error_message,
+                    }
+                  : m
+              )
+            );
+          }
+        } catch (err: any) {
+          const httpStatus = err?.response?.status;
+          const data = err?.response?.data;
+          const code = data?.code;
+          const isTimeout =
+            httpStatus === 504 ||
+            code === 'SEND_AMBIGUOUS' ||
+            err?.code === 'ECONNABORTED' ||
+            /timeout/i.test(String(err?.message || ''));
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === msg.id
+                ? {
+                    ...m,
+                    ...(data?.message_row || {}),
+                    status:
+                      httpStatus === 409 && code === 'DUPLICATE_IN_FLIGHT'
+                        ? 'pending'
+                        : isTimeout
+                          ? 'ambiguous'
+                          : 'failed',
+                    error_message: data?.message || m.error_message,
+                  }
+                : m
+            )
+          );
+        }
       }
     },
-    [executeTextSend, executeMediaUpload]
+    [executeTextSend, executeMediaUpload, fetchLatestWindow]
   );
 
   useEffect(() => {

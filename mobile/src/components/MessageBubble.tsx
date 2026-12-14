@@ -286,6 +286,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     message.status === 'pending' && typeof message.upload_progress === 'number';
   const progressPct = Math.max(0, Math.min(100, Math.round(message.upload_progress ?? 0)));
   const isFailed = message.status === 'failed';
+  const isAmbiguous = message.status === 'ambiguous';
 
   const renderTicks = () => {
     if (!isOutgoing) return null;
@@ -293,7 +294,15 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     if (status === 'failed') {
       return <Ionicons name="alert-circle" size={14} color="#EF4444" style={styles.tick} />;
     }
-    if (status === 'pending') {
+    if (status === 'ambiguous') {
+      return <Ionicons name="time-outline" size={13} color="#D97706" style={styles.tick} />;
+    }
+    if (
+      status === 'pending' ||
+      status === 'queued' ||
+      status === 'processing' ||
+      status === 'retrying'
+    ) {
       return <Ionicons name="time-outline" size={13} color="#8696A0" style={styles.tick} />;
     }
     if (status === 'read') {
@@ -302,7 +311,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     if (status === 'delivered') {
       return <Ionicons name="checkmark-done" size={14} color="#8696A0" style={styles.tick} />;
     }
-    return <Ionicons name="checkmark" size={14} color="#8696A0" style={styles.tick} />;
+    if (status === 'sent') {
+      return <Ionicons name="checkmark" size={14} color="#8696A0" style={styles.tick} />;
+    }
+    return <Ionicons name="time-outline" size={13} color="#8696A0" style={styles.tick} />;
   };
 
   const type = message.message_type;
@@ -860,18 +872,24 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
         </Animated.View>
       </View>
 
-      {isFailed && (
+      {(isFailed || isAmbiguous) && (
         <View style={styles.failedActionRow}>
           <TouchableOpacity
-            style={styles.retryChip}
+            style={[styles.retryChip, isAmbiguous && { backgroundColor: '#D97706' }]}
             onPress={() => onRetry?.(message)}
             activeOpacity={0.75}
           >
             <Ionicons name="refresh" size={13} color="#FFFFFF" />
-            <Text style={styles.retryChipText}>فشل الإرسال • إعادة المحاولة</Text>
+            <Text style={styles.retryChipText} numberOfLines={1}>
+              {isAmbiguous
+                ? 'جاري التأكد من الإرسال • تحقق / إعادة'
+                : message.error_message
+                  ? `${message.error_message.slice(0, 42)} • إعادة`
+                  : 'فشل الإرسال • إعادة المحاولة'}
+            </Text>
           </TouchableOpacity>
 
-          {onDismissFailed && (
+          {onDismissFailed && message.client_temp_id && (
             <TouchableOpacity
               style={styles.dismissFailedBtn}
               onPress={() => onDismissFailed(message)}

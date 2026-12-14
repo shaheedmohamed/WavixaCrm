@@ -2938,10 +2938,12 @@ class SellerBotService
             'message_type' => 'text',
             'payload' => ['bot' => true],
             'direction' => 'outgoing',
+            'origin' => WhatsAppMessage::ORIGIN_CRM_BOT,
             'status' => WhatsAppMessage::STATUS_QUEUED,
             'queued_at' => now(),
             'timestamp' => now(),
         ]);
+        $msg->update(['idempotency_key' => 'wa_msg_' . $msg->id]);
 
         SendWhatsAppMessageJob::dispatch($msg->id, false, true);
 
@@ -2972,59 +2974,54 @@ class SellerBotService
             $spec['body'] = self::AI_TAG . self::stripAiTag($spec['body']);
         }
 
+        $bodyText = ($spec['title'] ? $spec['title'] . "\n" : '') . ($spec['body'] ?? '');
+        $row = WhatsAppMessage::create([
+            'user_id' => $userId,
+            'session_id' => $session->id,
+            'conversation_id' => $conversation->id,
+            'from' => $session->phone_number,
+            'to' => $dest,
+            'message' => $bodyText,
+            'message_type' => 'interactive',
+            'payload' => $spec,
+            'direction' => 'outgoing',
+            'origin' => WhatsAppMessage::ORIGIN_CRM_BOT,
+            'status' => WhatsAppMessage::STATUS_PENDING,
+            'sent_at' => now(),
+            'timestamp' => now(),
+        ]);
+        $idemKey = 'wa_msg_' . $row->id;
+        $row->update(['idempotency_key' => $idemKey]);
+
         try {
             $res = Http::withHeaders(['Authorization' => 'Bearer ' . config('services.whatsapp.api_key')])
-                ->timeout(45)
+                ->timeout(60)
                 ->post("{$engineUrl}/api/whatsapp/send-message", [
                     'sessionId' => $session->nodeUserId(),
                     'to' => $dest,
                     'type' => 'interactive',
                     'content' => $spec,
                     'autoReply' => true,
+                    'clientMessageId' => $idemKey,
                 ]);
 
             $data = $res->json();
             if (!$res->successful() || !($data['success'] ?? false)) {
-                Log::warning('SellerBot interactive send rejected: ' . ($data['message'] ?? 'HTTP ' . $res->status()));
+                $err = (string) ($data['message'] ?? ('HTTP ' . $res->status()));
+                Log::warning('SellerBot interactive send rejected: ' . $err);
+                $row->update(['status' => WhatsAppMessage::STATUS_FAILED, 'error_message' => mb_substr($err, 0, 500)]);
                 return null;
             }
 
             $engineId = $data['messageId'] ?? ('out_' . uniqid());
-            $bodyText = ($spec['title'] ? $spec['title'] . "\n" : '') . ($spec['body'] ?? '');
-
-            $isMysql = DB::getDriverName() === 'mysql';
-            $lockName = 'wa_msg_sent_' . sha1($session->id . '|' . $engineId);
-            $locked = $isMysql ? (int) (DB::select('SELECT GET_LOCK(?, 10) AS l', [$lockName])[0]->l ?? 0) : 0;
-            try {
-                $row = WhatsAppMessage::where('message_id', $engineId)->first();
-                if (!$row) {
-                    $row = WhatsAppMessage::create([
-                        'user_id' => $userId,
-                        'session_id' => $session->id,
-                        'conversation_id' => $conversation->id,
-                        'from' => $session->phone_number,
-                        'to' => $dest,
-                        'message' => $bodyText,
-                        'message_type' => 'interactive',
-                        'payload' => $spec,
-                        'message_id' => $engineId,
-                        'direction' => 'outgoing',
-                        'status' => WhatsAppMessage::STATUS_SENT,
-                        'sent_at' => now(),
-                        'timestamp' => now(),
-                    ]);
-                } else {
-                    $row->update([
-                        'conversation_id' => $row->conversation_id ?: $conversation->id,
-                        'payload' => $spec,
-                        'message_type' => 'interactive',
-                    ]);
-                }
-            } finally {
-                if ($locked) {
-                    DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
-                }
-            }
+            $reconciler = app(\App\Services\WhatsAppEngineReconciler::class);
+            $row = $reconciler->promoteSentRow($row, $engineId, [
+                'conversation_id' => $conversation->id,
+                'origin' => WhatsAppMessage::ORIGIN_CRM_BOT,
+                'idempotency_key' => $idemKey,
+                'payload' => $spec,
+                'message_type' => 'interactive',
+            ]);
 
             $conversation->update([
                 'last_message' => $bodyText,
@@ -3037,6 +3034,11 @@ class SellerBotService
             return $row;
         } catch (\Throwable $e) {
             Log::warning('SellerBot interactive send failed: ' . $e->getMessage());
+            $kind = \App\Services\WhatsAppEngineReconciler::classifyThrowable($e);
+            $row->update([
+                'status' => $kind === 'ambiguous' ? WhatsAppMessage::STATUS_AMBIGUOUS : WhatsAppMessage::STATUS_FAILED,
+                'error_message' => mb_substr($e->getMessage(), 0, 500),
+            ]);
             return null;
         }
     }

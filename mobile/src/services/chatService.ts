@@ -125,7 +125,16 @@ export const chatService = {
     if (mentions?.length) payload.mentions = mentions;
     if (clientRef) payload.client_ref = clientRef;
 
-    const response = await apiClient.post('/crm/messages/send', payload);
+    const response = await apiClient.post('/crm/messages/send', payload, {
+      timeout: 80000,
+    });
+    return response.data;
+  },
+
+  async retryMessage(messageId: number) {
+    const response = await apiClient.post(`/crm/messages/${messageId}/retry`, {}, {
+      timeout: 80000,
+    });
     return response.data;
   },
 
