@@ -240,6 +240,21 @@ longer exists, despite the note in `/var/www/Wavixa/AGENTS.md`.
 
 ## Authoritative send state machine — root-cause rebuild (2026-12-14)
 
+> **🚫 FROZEN — owner order (2026-12-15): this pipeline is VERIFIED in
+> production. Do not "improve" it.** Specifically NEVER: (a) attach
+> `<device-identity>` to non-`pkmsg` stanzas — guarded by
+> `whatsapp-engine/tests/unit/api.test.ts`; (b) auto-resend a row by
+> NULLing `message_id` or minting a new stanza — retries MUST reuse the
+> same row + same `idempotency_key` (`POST /messages/{id}/retry`,
+> `cref_*`/`wa_msg_*` keys); (c) mark timeout/ambiguous sends `failed` or
+> resend them — reconcile via the engine token lookup first; (d) let a
+> `message-sent` webhook downgrade `delivered`/`read` or promote
+> `phone_echo` rows via cumulative receipts; (e) scope stuck-send healing
+> by `message_id` prefix (`3EB0%` matched SuqLive/Baileys — cross-account
+> leak). If a change is truly needed, run the engine vitest suite first
+> and keep the tick semantics (🕐 queued · ⏳ ambiguous · ✓ sent · ✓✓
+> delivered/read · ✗ failed+reason) truthful.
+
 The 12-13 fixes were still patches over 4 uncoordinated state machines
 (mobile optimistic UI, Laravel rows, engine IdempotencyManager, real WA
 protocol). 2026-12-14 rebuilt the pipeline end-to-end. Read this BEFORE
