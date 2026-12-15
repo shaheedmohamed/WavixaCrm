@@ -286,6 +286,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [snoozedSheetConvId, setSnoozedSheetConvId] = useState<number | null>(null);
 
   const reqSeq = useRef(0);
+  const suspendedRef = useRef(!!suspended);
+  const dirtyWhileSuspendedRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
+  const lastOpenAtRef = useRef(0);
 
   // Onboarding hint over the shortcuts tab — floats on every app entry until
   // the guide has been opened once, then never shows again.
@@ -407,6 +411,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   const fetchConversations = useCallback(
     async (mode: 'initial' | 'pull' | 'silent' = 'silent') => {
+      if (mode === 'silent' && suspendedRef.current) {
+        dirtyWhileSuspendedRef.current = true;
+        return;
+      }
+      dirtyWhileSuspendedRef.current = false;
+      lastFetchedAtRef.current = Date.now();
       const curSeq = ++reqSeq.current;
       const isCustomList = String(selectedScope).startsWith('list:');
       const isFavoritesScope = selectedScope === 'favorites';
@@ -478,8 +488,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           // device (or before a reinstall) show the icon via is_muted but
           // otherwise keep playing the in-app ding.
           chatPrefs.setServerMuted(res.conversations);
-          if (!suspended) {
-            chatCache.prefetchConversations(res.conversations.slice(0, 8).map((c) => c.id));
+          if (!suspendedRef.current) {
+            chatCache.prefetchConversations(res.conversations.slice(0, 4).map((c) => c.id));
           }
           for (const c of res.conversations) {
             noteIncoming(c.id, c.last_message_direction, c.last_message_at, c.assigned_agent_id, c.contact_jid);
@@ -519,7 +529,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
       }
     },
-    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter, noteIncoming, suspended]
+    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter, noteIncoming]
   );
 
   useEffect(() => {
@@ -531,11 +541,16 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   // While an overlay screen covers the list, the 6.5s poll + prefetch churn
   // keeps the JS thread busy underneath it — pause it. Realtime patches
   // still land, so the list stays warm for the moment it is uncovered.
-  const suspendedRef = useRef(!!suspended);
   useEffect(() => {
     const was = suspendedRef.current;
     suspendedRef.current = !!suspended;
-    if (was && !suspended) fetchConversations('silent');
+    if (
+      was &&
+      !suspended &&
+      (dirtyWhileSuspendedRef.current || Date.now() - lastFetchedAtRef.current > 4000)
+    ) {
+      fetchConversations('silent');
+    }
   }, [suspended, fetchConversations]);
 
   // While realtime is connected the 6.5s silent poll is redundant — events
@@ -567,6 +582,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   useEffect(
     () =>
       appEvents.onForeground(() => {
+        if (suspendedRef.current) {
+          dirtyWhileSuspendedRef.current = true;
+          return;
+        }
         fetchConversations('silent');
         refreshUser();
       }),
@@ -599,6 +618,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   useEffect(() => {
     let refetchTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefetch = () => {
+      if (suspendedRef.current) {
+        dirtyWhileSuspendedRef.current = true;
+        return;
+      }
       if (refetchTimer) clearTimeout(refetchTimer);
       refetchTimer = setTimeout(() => fetchConversations('silent'), 900);
     };
@@ -996,6 +1019,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         });
         return;
       }
+      if (suspendedRef.current) return;
+      const now = Date.now();
+      if (now - lastOpenAtRef.current < 350) return;
+      lastOpenAtRef.current = now;
       if (chatPrefs.isMarkedUnread(conv.id)) {
         chatPrefs.setMarkedUnread(conv.id, false);
       }
@@ -1234,9 +1261,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     [displayedConversations, handlePressItem, onOpenStarred, onOpenGestures, markGuideSeen]
   );
 
-  const handlePrefetch = useCallback((conv: Conversation) => {
-    chatCache.prefetchThread(conv.id);
-  }, []);
+  const noopPrefetch = useCallback(() => {}, []);
 
   const renderItem = useCallback(
     ({ item }: { item: Conversation }) => (
@@ -1252,7 +1277,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         swipeLock={rowSwipeLock}
         buildSwipeActions={buildSwipeActions}
         onPress={handlePressItem}
-        onPressIn={handlePrefetch}
+        onPressIn={noopPrefetch}
         onLongPress={handleLongPressItem}
         onAvatarPress={setPeekConv}
       />
@@ -1263,7 +1288,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       selectionMode,
       selectedIds,
       handlePressItem,
-      handlePrefetch,
+      noopPrefetch,
       handleLongPressItem,
       buildSwipeActions,
       rowSwipeLock,
@@ -1642,7 +1667,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           onNewChatPress={() => setNewChatVisible(true)}
           totalUnread={totalUnreadMessages}
           showStatuses={isStatusViewerAccount}
-          guideHintVisible={guideHintVisible}
+          guideHintVisible={guideHintVisible && !suspended}
         />
       )}
 

@@ -421,6 +421,13 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       return `${m}:${s < 10 ? '0' : ''}${s}`;
     };
 
+    const handleSelectionChange = useCallback(
+      (e: { nativeEvent: { selection: { start: number; end: number } } }) => {
+        selRef.current = e.nativeEvent.selection;
+      },
+      []
+    );
+
     const handlePressSend = () => {
       const trimmed = textRef.current.trim();
       if (!trimmed) return;
@@ -860,9 +867,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                 placeholderTextColor="#8696A0"
                 defaultValue=""
                 onChangeText={handleChangeText}
-                onSelectionChange={(e) => {
-                  selRef.current = e.nativeEvent.selection;
-                }}
+                onSelectionChange={handleSelectionChange}
                 onFocus={onFocusInput}
                 multiline
                 textAlign="right"

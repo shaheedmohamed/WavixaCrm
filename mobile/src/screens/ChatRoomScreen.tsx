@@ -198,6 +198,26 @@ const msgSame = (a: Message, b: Message): boolean =>
     (a.mentions?.length || 0) === (b.mentions?.length || 0) &&
     a.media_meta?.seconds === b.media_meta?.seconds);
 
+const convHeaderSame = (a: Conversation, b: Conversation): boolean =>
+  a === b ||
+  (a.id === b.id &&
+    a.session_id === b.session_id &&
+    a.contact_name === b.contact_name &&
+    a.contact_avatar === b.contact_avatar &&
+    a.contact_phone === b.contact_phone &&
+    a.contact_jid === b.contact_jid &&
+    a.presence === b.presence &&
+    a.last_seen_at === b.last_seen_at &&
+    a.is_muted === b.is_muted &&
+    a.is_pinned === b.is_pinned &&
+    a.resolved_at === b.resolved_at &&
+    a.archived_at === b.archived_at &&
+    a.snoozed_until === b.snoozed_until &&
+    a.assigned_agent_id === b.assigned_agent_id &&
+    a.assigned_agent?.name === b.assigned_agent?.name &&
+    a.session?.device_name === b.session?.device_name &&
+    a.last_message_status === b.last_message_status);
+
 const mergeChronologicalMessages = (
   existing: Message[],
   incomingServer: Message[],
@@ -282,6 +302,14 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const cachedThread = useMemo(() => chatCache.getThread(initialConv.id), [initialConv.id]);
 
   const [conversation, setConversation] = useState<Conversation>(initialConv);
+  const sessionIdRef = useRef(conversation.session_id);
+  const userRef = useRef(user);
+  useEffect(() => {
+    sessionIdRef.current = conversation.session_id;
+  }, [conversation.session_id]);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
   const convMuteId = conversation?.id;
   const convMuted = conversation?.is_muted;
   const convJid = conversation?.contact_jid;
@@ -876,17 +904,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           if (merged.length === prev.length) {
             let identical = true;
             for (let i = 0; i < merged.length; i++) {
-              const a = prev[i];
-              const b = merged[i];
-              if (
-                a?.id !== b?.id ||
-                a?.client_temp_id !== b?.client_temp_id ||
-                a?.status !== b?.status ||
-                a?.starred_at !== b?.starred_at ||
-                a?.revoked_at !== b?.revoked_at ||
-                a?.media_url !== b?.media_url ||
-                (a?.reactions?.length || 0) !== (b?.reactions?.length || 0)
-              ) {
+              if (!msgSame(prev[i], merged[i])) {
                 identical = false;
                 break;
               }
@@ -902,14 +920,25 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           return merged;
         });
 
-        setPinnedMsg(res.pinned || null);
-        setTyping(res.typing || null);
+        setPinnedMsg((prev) => {
+          const next = res.pinned || null;
+          if (prev === next) return prev;
+          if (prev && next && prev.id === next.id && prev.message === next.message) return prev;
+          return next;
+        });
+        setTyping((prev) => {
+          const next = res.typing || null;
+          if (prev === next) return prev;
+          if (prev && next && prev.by === next.by) return prev;
+          return next;
+        });
         if (res.conversation) {
-          setConversation(res.conversation);
+          const nextConv = res.conversation;
+          setConversation((prev) => (convHeaderSame(prev, nextConv) ? prev : nextConv));
           // Keep the local sound gate honest: a mute set on another device
           // arrives as is_muted on the conv payload — mirror it into
           // chatPrefs so the incoming ding and push card stay silent.
-          chatPrefs.setServerMuted([res.conversation]);
+          chatPrefs.setServerMuted([nextConv]);
         }
       } catch (err: any) {
         const status = err?.response?.status;
@@ -1397,10 +1426,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     async (tempId: string, text: string, replyId: string | null, mentionJids?: string[]) => {
       try {
         const res = await chatService.sendMessage(
-          conversation.id,
+          initialConv.id,
           text,
           replyId,
-          conversation.session_id,
+          sessionIdRef.current,
           mentionJids,
           tempId
         );
@@ -1449,14 +1478,16 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             syncToCache(next);
             return next;
           });
-          chatCache.patchConversationEverywhere(conversation.id, {
+          chatCache.patchConversationEverywhere(initialConv.id, {
             last_message: text,
             last_message_type: 'text',
             last_message_direction: 'outgoing',
             last_message_status: 'sent',
             last_message_at: new Date().toISOString(),
           });
-          fetchLatestWindow('poll');
+          if (!serverMsg || rtStatusRef.current !== 'connected') {
+            fetchLatestWindow('poll');
+          }
         } else {
           const code = res?.code;
           const serverRow: Message | undefined = res?.message_row;
@@ -1531,7 +1562,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         }
       }
     },
-    [conversation.id, conversation.session_id, fetchLatestWindow, syncToCache]
+    [initialConv.id, fetchLatestWindow, syncToCache]
   );
 
   const handleSendText = useCallback(
@@ -1566,7 +1597,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           Alert.alert('فشل التعديل', e?.response?.data?.message || 'حاول تاني');
         };
         const sendEdit = () =>
-          chatService.editMessage(conversation.id, target.message_id || target.id, text);
+          chatService.editMessage(initialConv.id, target.message_id || target.id, text);
         sendEdit().catch((e) => {
           // No HTTP response = the request never left the device (flaky
           // network / storage hiccup) — one silent retry before failing.
@@ -1581,12 +1612,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       const replyId = replyTarget?.message_id || null;
       const tempId = `temp_txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const nowIso = new Date().toISOString();
+      const curUser = userRef.current;
 
       const optimisticMsg: Message = {
         id: -Date.now(),
         client_temp_id: tempId,
         message_id: tempId,
-        conversation_id: conversation.id,
+        conversation_id: initialConv.id,
         direction: 'outgoing',
         message_type: 'text',
         message: text,
@@ -1595,7 +1627,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         reply_to_id: replyId,
         mentioned_jids: mentionJids || null,
         mentions: mentionRefs || null,
-        sent_by: user ? { id: user.id, name: user.name } : null,
+        sent_by: curUser ? { id: curUser.id, name: curUser.name } : null,
         retry_payload: {
           kind: 'text',
           text,
@@ -1610,7 +1642,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       scrollToLatest(true);
       executeTextSend(tempId, text, replyId, mentionJids);
     },
-    [editingMsg, replyTarget, conversation.id, scrollToLatest, executeTextSend, user, fetchLatestWindow]
+    [editingMsg, replyTarget, initialConv.id, scrollToLatest, executeTextSend, fetchLatestWindow]
   );
 
   const executeMediaUpload = useCallback(
@@ -1624,12 +1656,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     ) => {
       try {
         const res = await chatService.sendMedia(
-          conversation.id,
+          initialConv.id,
           file,
           mediaType,
           {
             caption: caption || undefined,
-            sessionId: conversation.session_id,
+            sessionId: sessionIdRef.current,
             replyToId: replyId,
             editSpec,
             clientRef: tempId,
@@ -1688,7 +1720,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             syncToCache(next);
             return next;
           });
-          chatCache.patchConversationEverywhere(conversation.id, {
+          chatCache.patchConversationEverywhere(initialConv.id, {
             last_message:
               caption ||
               (mediaType === 'image'
@@ -1703,7 +1735,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             last_message_status: 'sent',
             last_message_at: new Date().toISOString(),
           });
-          fetchLatestWindow('poll');
+          if (!serverMsg || rtStatusRef.current !== 'connected') {
+            fetchLatestWindow('poll');
+          }
         } else {
           const code = res?.code;
           const serverRow: Message | undefined = res?.message_row;
@@ -1780,7 +1814,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         }
       }
     },
-    [conversation.id, conversation.session_id, fetchLatestWindow, syncToCache]
+    [initialConv.id, fetchLatestWindow, syncToCache]
   );
 
   const enqueueOptimisticMedia = useCallback(
@@ -1796,12 +1830,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         editSpec?.trimEnd && editSpec.trimEnd > (editSpec.trimStart || 0)
           ? Math.round(editSpec.trimEnd - (editSpec.trimStart || 0))
           : explicitDurationSec || media.durationSec;
+      const curUser = userRef.current;
 
       const optimisticMsg: Message = {
         id: -Date.now(),
         client_temp_id: tempId,
         message_id: tempId,
-        conversation_id: conversation.id,
+        conversation_id: initialConv.id,
         direction: 'outgoing',
         message_type: media.type,
         message: caption || `[${media.type}]`,
@@ -1815,7 +1850,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         local_uri: media.uri,
         upload_progress: 1,
         edit_spec: editSpec,
-        sent_by: user ? { id: user.id, name: user.name } : null,
+        sent_by: curUser ? { id: curUser.id, name: curUser.name } : null,
         timestamp: new Date().toISOString(),
         status: 'pending',
         reply_to_id: replyId,
@@ -1849,7 +1884,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         editSpec
       );
     },
-    [replyTarget, conversation.id, scrollToLatest, executeMediaUpload, user]
+    [replyTarget, initialConv.id, scrollToLatest, executeMediaUpload]
   );
 
   const handleRetryMessage = useCallback(
@@ -2265,10 +2300,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const openSchedule = useCallback(async () => {
     setScheduleVisible(true);
     try {
-      const res = await chatService.listScheduledMessages(conversation.id);
+      const res = await chatService.listScheduledMessages(initialConv.id);
       setScheduledList(res?.scheduled || []);
     } catch {}
-  }, [conversation.id]);
+  }, [initialConv.id]);
 
   const pickSchedulePreset = useCallback(
     async (sendAt: Date) => {
@@ -3231,9 +3266,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                       // lists on media-heavy chats blew RAM until Android
                       // killed the app outright (the "يفتح يقفل لوحده" OOM).
                       removeClippedSubviews
-                      maxToRenderPerBatch={8}
+                      maxToRenderPerBatch={6}
                       updateCellsBatchingPeriod={40}
-                      windowSize={7}
+                      windowSize={5}
                       initialNumToRender={
                         needsUnreadJump
                           ? Math.min(Math.max(14, (initialConv.unread_count || 0) + 6), 30)
@@ -3285,7 +3320,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                           if (!up) setNewBelowCount(0);
                         }
                       }}
-                      scrollEventThrottle={64}
+                      scrollEventThrottle={120}
                       renderItem={renderMessageItem}
                     />
                   </Animated.View>
@@ -3402,7 +3437,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 isKeyboardVisible={HAS_KEYBOARD_SYNC ? false : isKeyboardVisible}
                 emojiOpen={emojiOpen}
                 onToggleEmoji={handleToggleEmoji}
-                onFocusInput={handleInputFocus}
+                onFocusInput={HAS_KEYBOARD_SYNC ? undefined : handleInputFocus}
                 onSendText={handleSendText}
                 onSendVoice={handleSendVoice}
                 onOpenAttach={handleOpenAttach}
@@ -3410,7 +3445,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 onOpenCameraQuick={handleOpenCameraQuick}
                 onOpenQuickReplies={handleOpenQuickReplies}
                 onSchedule={openSchedule}
-                conversationId={conversation?.id}
+                conversationId={initialConv.id}
                 mentionMembers={isGroup ? groupMembers : undefined}
               />
             </>

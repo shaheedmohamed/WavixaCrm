@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Text, StyleSheet, Linking } from 'react-native';
 import { MentionRef } from '../types/crm';
 
@@ -22,7 +22,8 @@ const isPhoneLike = (seg: string) => {
   const ascii = toAsciiDigits(seg);
   if (DATEISH_RE.test(ascii)) return false;
   const digits = ascii.replace(/\D/g, '');
-  return digits.length >= 8 && digits.length <= 15;
+  if (ascii.trim().startsWith('+')) return digits.length >= 8 && digits.length <= 15;
+  return digits.length >= 10 && digits.length <= 15;
 };
 
 interface Props {
@@ -43,133 +44,134 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
     Linking.openURL(href).catch(() => {});
   }, []);
 
-  if (!text) return null;
+  const nodes = useMemo(() => {
+    if (!text) return null;
 
-  // WhatsApp writes mentions as bare "@digits" (PN or LID); the backend ships
-  // the resolved list so a token only becomes a chip when it matches a real
-  // mention, never a random "@12345" in ordinary text.
-  const mentionByDigits = new Map<string, MentionRef>();
-  for (const m of mentions || []) {
-    const d = (m.jid || '').split('@')[0].replace(/\D/g, '');
-    if (d) mentionByDigits.set(d, m);
-  }
-
-  const linkColor = '#027EB5';
-
-  // Split a plain-text piece into phone links + plain spans. A "@digits" run
-  // is left alone — it's mention-shaped (handled above when mentions resolve,
-  // or stays plain text when they don't), never a phone number.
-  const renderPhones = (piece: string, keyPrefix: string) => {
-    if (!onPressPhone) return piece;
-    const nodes: React.ReactNode[] = [];
-    let last = 0;
-    for (const m of piece.matchAll(PHONE_RE)) {
-      const start = m.index!;
-      const seg = m[0];
-      if (piece[start - 1] === '@' || !isPhoneLike(seg)) continue;
-      if (start > last) {
-        nodes.push(<Text key={`${keyPrefix}-t${last}`}>{piece.slice(last, start)}</Text>);
-      }
-      const digits = toAsciiDigits(seg).replace(/\D/g, '');
-      nodes.push(
-        <Text
-          key={`${keyPrefix}-p${start}`}
-          style={[styles.link, { color: linkColor }]}
-          onPress={() => onPressPhone(digits)}
-          suppressHighlighting={false}
-        >
-          {seg}
-        </Text>
-      );
-      last = start + seg.length;
+    // WhatsApp writes mentions as bare "@digits" (PN or LID); the backend ships
+    // the resolved list so a token only becomes a chip when it matches a real
+    // mention, never a random "@12345" in ordinary text.
+    const mentionByDigits = new Map<string, MentionRef>();
+    for (const m of mentions || []) {
+      const d = (m.jid || '').split('@')[0].replace(/\D/g, '');
+      if (d) mentionByDigits.set(d, m);
     }
-    if (last < piece.length) {
-      nodes.push(<Text key={`${keyPrefix}-t${last}`}>{piece.slice(last)}</Text>);
-    }
-    return nodes.length ? nodes : piece;
-  };
 
-  // First pass: split on URLs so links never get mangled by markdown parsing.
-  const parts = text.split(URL_RE);
-  const nodes: React.ReactNode[] = [];
+    const linkColor = '#027EB5';
 
-  const renderFormatted = (segment: string, keyPrefix: string) => {
-    const chunks = segment.split(TOKEN_RE);
-    return chunks.map((chunk, i) => {
-      const key = `${keyPrefix}-${i}`;
-      if (!chunk) return null;
+    const renderPhones = (piece: string, keyPrefix: string) => {
+      if (!onPressPhone) return piece;
+      const out: React.ReactNode[] = [];
+      let last = 0;
+      for (const m of piece.matchAll(PHONE_RE)) {
+        const start = m.index!;
+        const seg = m[0];
+        if (piece[start - 1] === '@' || !isPhoneLike(seg)) continue;
+        if (start > last) {
+          out.push(<Text key={`${keyPrefix}-t${last}`}>{piece.slice(last, start)}</Text>);
+        }
+        const digits = toAsciiDigits(seg).replace(/\D/g, '');
+        out.push(
+          <Text
+            key={`${keyPrefix}-p${start}`}
+            style={[styles.link, { color: linkColor }]}
+            onPress={() => onPressPhone(digits)}
+            suppressHighlighting={false}
+          >
+            {seg}
+          </Text>
+        );
+        last = start + seg.length;
+      }
+      if (last < piece.length) {
+        out.push(<Text key={`${keyPrefix}-t${last}`}>{piece.slice(last)}</Text>);
+      }
+      return out.length ? out : piece;
+    };
 
-      if (chunk.length > 2 && chunk.startsWith('*') && chunk.endsWith('*')) {
-        return (
-          <Text key={key} style={styles.bold}>
-            {chunk.slice(1, -1)}
-          </Text>
-        );
-      }
-      if (chunk.length > 2 && chunk.startsWith('_') && chunk.endsWith('_')) {
-        return (
-          <Text key={key} style={styles.italic}>
-            {chunk.slice(1, -1)}
-          </Text>
-        );
-      }
-      if (chunk.length > 2 && chunk.startsWith('~') && chunk.endsWith('~')) {
-        return (
-          <Text key={key} style={styles.strike}>
-            {chunk.slice(1, -1)}
-          </Text>
-        );
-      }
-      if (chunk.length > 5 && chunk.startsWith('```') && chunk.endsWith('```')) {
-        return (
-          <Text key={key} style={styles.mono}>
-            {chunk.slice(3, -3)}
-          </Text>
-        );
-      }
-      if (mentionByDigits.size === 0) {
-        return <Text key={key}>{renderPhones(chunk, key)}</Text>;
-      }
-      return chunk.split(MENTION_RE).map((piece, j) => {
-        const mkey = `${key}-${j}`;
-        if (!piece) return null;
-        const mt = piece.match(/^@(\d{5,20})$/);
-        const mention = mt ? mentionByDigits.get(mt[1]) : undefined;
-        if (!mention) return <Text key={mkey}>{renderPhones(piece, mkey)}</Text>;
-        const label = mention.name
-          ? `@${mention.name}`
-          : mention.phone
-            ? `@⁦+${mention.phone}⁩`
-            : `⁦${piece}⁩`;
-        return (
-          <Text key={mkey} style={styles.mention} onPress={() => onPressMention?.(mention)}>
-            {label}
-          </Text>
-        );
+    const parts = text.split(URL_RE);
+    const result: React.ReactNode[] = [];
+
+    const renderFormatted = (segment: string, keyPrefix: string) => {
+      const chunks = segment.split(TOKEN_RE);
+      return chunks.map((chunk, i) => {
+        const key = `${keyPrefix}-${i}`;
+        if (!chunk) return null;
+
+        if (chunk.length > 2 && chunk.startsWith('*') && chunk.endsWith('*')) {
+          return (
+            <Text key={key} style={styles.bold}>
+              {chunk.slice(1, -1)}
+            </Text>
+          );
+        }
+        if (chunk.length > 2 && chunk.startsWith('_') && chunk.endsWith('_')) {
+          return (
+            <Text key={key} style={styles.italic}>
+              {chunk.slice(1, -1)}
+            </Text>
+          );
+        }
+        if (chunk.length > 2 && chunk.startsWith('~') && chunk.endsWith('~')) {
+          return (
+            <Text key={key} style={styles.strike}>
+              {chunk.slice(1, -1)}
+            </Text>
+          );
+        }
+        if (chunk.length > 5 && chunk.startsWith('```') && chunk.endsWith('```')) {
+          return (
+            <Text key={key} style={styles.mono}>
+              {chunk.slice(3, -3)}
+            </Text>
+          );
+        }
+        if (mentionByDigits.size === 0) {
+          return <Text key={key}>{renderPhones(chunk, key)}</Text>;
+        }
+        return chunk.split(MENTION_RE).map((piece, j) => {
+          const mkey = `${key}-${j}`;
+          if (!piece) return null;
+          const mt = piece.match(/^@(\d{5,20})$/);
+          const mention = mt ? mentionByDigits.get(mt[1]) : undefined;
+          if (!mention) return <Text key={mkey}>{renderPhones(piece, mkey)}</Text>;
+          const label = mention.name
+            ? `@${mention.name}`
+            : mention.phone
+              ? `@⁦+${mention.phone}⁩`
+              : `⁦${piece}⁩`;
+          return (
+            <Text key={mkey} style={styles.mention} onPress={() => onPressMention?.(mention)}>
+              {label}
+            </Text>
+          );
+        });
       });
-    });
-  };
+    };
 
-  parts.forEach((part, idx) => {
-    if (!part) return;
-    if (IS_URL_RE.test(part)) {
-      nodes.push(
-        <Text
-          key={`url-${idx}`}
-          style={[styles.link, { color: linkColor }]}
-          onPress={() => openUrl(part)}
-          suppressHighlighting={false}
-        >
-          {part}
-        </Text>
-      );
-    } else {
-      nodes.push(...renderFormatted(part, `seg-${idx}`));
-    }
-  });
+    parts.forEach((part, idx) => {
+      if (!part) return;
+      if (IS_URL_RE.test(part)) {
+        result.push(
+          <Text
+            key={`url-${idx}`}
+            style={[styles.link, { color: linkColor }]}
+            onPress={() => openUrl(part)}
+            suppressHighlighting={false}
+          >
+            {part}
+          </Text>
+        );
+      } else {
+        result.push(...renderFormatted(part, `seg-${idx}`));
+      }
+    });
+    return result;
+  }, [text, mentions, onPressMention, onPressPhone, openUrl]);
+
+  if (!text || !nodes) return null;
 
   return (
-    <Text style={[styles.text, style]} selectable>
+    <Text style={[styles.text, style]}>
       {nodes}
     </Text>
   );

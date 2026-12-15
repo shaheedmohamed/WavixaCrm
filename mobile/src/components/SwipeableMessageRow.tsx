@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/immutability --
    Reanimated shared values (translateX, triggered) are mutated inside gesture worklets. */
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Vibration, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -41,6 +41,17 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
 }) => {
   const translateX = useSharedValue(0);
   const triggered = useSharedValue(false);
+  const messageRef = useRef(message);
+  const onSwipeReplyRef = useRef(onSwipeReply);
+  useEffect(() => {
+    messageRef.current = message;
+    onSwipeReplyRef.current = onSwipeReply;
+  }, [message, onSwipeReply]);
+
+  /* eslint-disable react-hooks/refs -- commitSwipeReply reads refs only at swipe-commit time, never during render. */
+  const commitSwipeReply = useCallback(() => {
+    onSwipeReplyRef.current(messageRef.current);
+  }, []);
 
   const pan = useMemo(
     () =>
@@ -66,7 +77,7 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
             runOnJS(vibrateTick)();
             // Commit the reply the moment the threshold is crossed — the
             // preview is already up before the finger lifts.
-            runOnJS(onSwipeReply)(message);
+            runOnJS(commitSwipeReply)();
           } else if (abs < SWIPE_THRESHOLD * 0.68 && triggered.value) {
             triggered.value = false;
           }
@@ -93,8 +104,9 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
           }
           triggered.value = false;
         }),
-    [disabled, message, onSwipeReply, translateX, triggered]
+    [disabled, commitSwipeReply, translateX, triggered]
   );
+  /* eslint-enable react-hooks/refs */
 
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],

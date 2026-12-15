@@ -40,6 +40,82 @@ const SAFE_MOTIFS: MotifSpec[] = MOTIFS.map((m) =>
   m.name === 'Creation' ? { ...m, name: 'shape-outline' } : m
 );
 
+type WallpaperNode =
+  | {
+      kind: 'icon';
+      key: string;
+      left: number;
+      top: number;
+      rot: string;
+      lib: 'mci' | 'ion';
+      name: string;
+      size: number;
+      color: string;
+    }
+  | {
+      kind: 'dot';
+      key: string;
+      left: number;
+      top: number;
+      size: number;
+      ring: boolean;
+    };
+
+const layoutCache = new Map<string, WallpaperNode[]>();
+
+const getWallpaperNodes = (width: number, height: number): WallpaperNode[] => {
+  const key = `${Math.round(width)}x${Math.round(height)}`;
+  const cached = layoutCache.get(key);
+  if (cached) return cached;
+
+  const cols = Math.max(3, Math.ceil(width / 128));
+  const rows = Math.max(5, Math.ceil(height / 132));
+  const cellW = width / cols;
+  const cellH = height / rows;
+
+  const nodes: WallpaperNode[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = (r * 7 + c * 3) % SAFE_MOTIFS.length;
+      const spec = SAFE_MOTIFS[idx];
+      const staggerX = r % 2 === 1 ? cellW * 0.42 : 0;
+      const jitterX = (((r * 13 + c * 29) % 11) - 5) * 2.2;
+      const jitterY = (((r * 19 + c * 17) % 11) - 5) * 2.2;
+      const left = c * cellW + staggerX + jitterX + 10;
+      const top = r * cellH + jitterY + 10;
+      if (left > width - 16) continue;
+
+      nodes.push({
+        kind: 'icon',
+        key: `m-${r}-${c}`,
+        left,
+        top,
+        rot: spec.rot,
+        lib: spec.lib,
+        name: spec.name,
+        size: spec.size,
+        color:
+          spec.tone === 'brand'
+            ? 'rgba(11, 77, 60, 0.085)'
+            : 'rgba(110, 96, 80, 0.095)',
+      });
+
+      if ((r + c) % 2 === 0) {
+        nodes.push({
+          kind: 'dot',
+          key: `d-${r}-${c}`,
+          left: left + cellW * 0.44,
+          top: top + cellH * 0.46,
+          size: (r + c) % 4 === 0 ? 5 : 3.5,
+          ring: (r + c) % 4 === 0,
+        });
+      }
+    }
+  }
+  layoutCache.set(key, nodes);
+  return nodes;
+};
+
 const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri }) => {
   if (customUri) {
     return (
@@ -52,71 +128,44 @@ const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri }) => 
   }
 
   const { width, height } = Dimensions.get('window');
-  const cols = Math.max(4, Math.ceil(width / 108));
-  const rows = Math.max(6, Math.ceil(height / 112));
-  const cellW = width / cols;
-  const cellH = height / rows;
-
-  const elements: React.ReactNode[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const idx = (r * 7 + c * 3) % SAFE_MOTIFS.length;
-      const spec = SAFE_MOTIFS[idx];
-      const staggerX = r % 2 === 1 ? cellW * 0.42 : 0;
-      const jitterX = (((r * 13 + c * 29) % 11) - 5) * 2.2;
-      const jitterY = (((r * 19 + c * 17) % 11) - 5) * 2.2;
-      const left = c * cellW + staggerX + jitterX + 10;
-      const top = r * cellH + jitterY + 10;
-      if (left > width - 16) continue;
-
-      const color =
-        spec.tone === 'brand'
-          ? 'rgba(11, 77, 60, 0.085)'
-          : 'rgba(110, 96, 80, 0.095)';
-
-      elements.push(
-        <View
-          key={`m-${r}-${c}`}
-          style={{
-            position: 'absolute',
-            left,
-            top,
-            transform: [{ rotate: spec.rot }],
-          }}
-        >
-          {spec.lib === 'mci' ? (
-            <MaterialCommunityIcons name={spec.name as any} size={spec.size} color={color} />
-          ) : (
-            <Ionicons name={spec.name as any} size={spec.size} color={color} />
-          )}
-        </View>
-      );
-
-      if ((r + c) % 2 === 0) {
-        elements.push(
-          <View
-            key={`d-${r}-${c}`}
-            style={{
-              position: 'absolute',
-              left: left + cellW * 0.44,
-              top: top + cellH * 0.46,
-              width: (r + c) % 4 === 0 ? 5 : 3.5,
-              height: (r + c) % 4 === 0 ? 5 : 3.5,
-              borderRadius: 3,
-              borderWidth: (r + c) % 4 === 0 ? 1 : 0,
-              borderColor: 'rgba(11, 77, 60, 0.08)',
-              backgroundColor:
-                (r + c) % 4 === 0 ? 'transparent' : 'rgba(110, 96, 80, 0.08)',
-            }}
-          />
-        );
-      }
-    }
-  }
+  const nodes = getWallpaperNodes(width, height);
 
   return (
     <View style={styles.patternCanvas} pointerEvents="none">
-      {elements}
+      {nodes.map((n) =>
+        n.kind === 'icon' ? (
+          <View
+            key={n.key}
+            style={{
+              position: 'absolute',
+              left: n.left,
+              top: n.top,
+              transform: [{ rotate: n.rot }],
+            }}
+          >
+            {n.lib === 'mci' ? (
+              <MaterialCommunityIcons name={n.name as any} size={n.size} color={n.color} />
+            ) : (
+              <Ionicons name={n.name as any} size={n.size} color={n.color} />
+            )}
+          </View>
+        ) : (
+          <View
+            key={n.key}
+            style={{
+              position: 'absolute',
+              left: n.left,
+              top: n.top,
+              width: n.size,
+              height: n.size,
+              borderRadius: 3,
+              borderWidth: n.ring ? 1 : 0,
+              borderColor: 'rgba(11, 77, 60, 0.08)',
+              backgroundColor: n.ring ? 'transparent' : 'rgba(110, 96, 80, 0.08)',
+            }}
+          />
+        )
+      )}
     </View>
   );
 };

@@ -70,6 +70,10 @@ export default function IndexPage() {
   const slideProgress = useSharedValue(0);
   const { width: screenWidth } = useWindowDimensions();
   const overlaySeqRef = useRef(0);
+  const openByIdSeqRef = useRef(0);
+  const overlayViewRef = useRef<OverlayView>(overlayView);
+  const appStateRef = useRef(AppState.currentState);
+  const lastForegroundAtRef = useRef(0);
 
   const openOverlay = useCallback(
     (next: OverlayView, conv: Conversation | null = null) => {
@@ -95,6 +99,8 @@ export default function IndexPage() {
   }, []);
 
   const closeOverlay = useCallback(() => {
+    if (overlayViewRef.current === 'none') return;
+    openByIdSeqRef.current += 1;
     const seq = ++overlaySeqRef.current;
     slideProgress.value = withTiming(
       1,
@@ -111,7 +117,6 @@ export default function IndexPage() {
     );
   }, [slideProgress, finishClose]);
 
-  const overlayViewRef = useRef<OverlayView>(overlayView);
   useEffect(() => {
     overlayViewRef.current = overlayView;
   }, [overlayView]);
@@ -152,6 +157,7 @@ export default function IndexPage() {
 
   const handleOpenConversation = useCallback(
     (conv: Conversation, focusId: number | string | null = null) => {
+      openByIdSeqRef.current += 1;
       setFocusMessageId(focusId);
       openOverlay('chat-room', conv);
     },
@@ -162,9 +168,11 @@ export default function IndexPage() {
   // same path serves warm taps, cold-start taps and the in-app banner.
   const openConversationById = useCallback(
     (conversationId: number | string) => {
+      const seq = ++openByIdSeqRef.current;
       void fetchConversationById(Number(conversationId))
         .then((conv) => {
-          if (conv) handleOpenConversation(conv);
+          if (openByIdSeqRef.current !== seq || !conv) return;
+          handleOpenConversation(conv);
         })
         .catch(() => {});
     },
@@ -179,13 +187,20 @@ export default function IndexPage() {
     return () => setOpenConversationHandler(null);
   }, [token, authUserId, openConversationById]);
 
-  // Foreground return → wake the socket instantly + fan a refetch out to
-  // every subscribed screen (chat list, room, update gate).
+  // Foreground return → wake the socket + fan a refetch out only on real
+  // background→active transitions (throttled so system/IME focus blips
+  // don't storm /me + /conversations + /messages).
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      const prev = appStateRef.current;
+      appStateRef.current = state;
       if (state === 'active') {
-        realtime.kick();
-        appEvents.emitForeground();
+        const now = Date.now();
+        if (prev === 'background' || now - lastForegroundAtRef.current > 5000) {
+          lastForegroundAtRef.current = now;
+          realtime.kick();
+          appEvents.emitForeground();
+        }
       }
     });
     return () => sub.remove();

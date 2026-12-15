@@ -2,6 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ChatList, Conversation, Message, PinnedPreview } from '../types/crm';
 import { chatService } from './chatService';
 
+const deferPersist = (fn: () => void) => {
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => setTimeout(fn, 0));
+  } else {
+    setTimeout(fn, 0);
+  }
+};
+
 const CONVS_STORAGE_KEY = 'wavixa_cache_convs_v1';
 const MSGS_STORAGE_KEY = 'wavixa_cache_msgs_v1';
 const LISTS_STORAGE_KEY = 'wavixa_cache_lists_v1';
@@ -74,12 +82,17 @@ export const chatCache = {
     convsMemory.set(scopeKey, list);
     if (saveConvsTimer) clearTimeout(saveConvsTimer);
     saveConvsTimer = setTimeout(() => {
-      const obj: Record<string, Conversation[]> = {};
-      for (const [k, v] of convsMemory.entries()) {
-        obj[k] = v.slice(0, 60);
-      }
-      AsyncStorage.setItem(CONVS_STORAGE_KEY, JSON.stringify(obj)).catch(() => {});
-    }, 600);
+      deferPersist(() => {
+        const obj: Record<string, Conversation[]> = {};
+        let kept = 0;
+        for (const [k, v] of convsMemory.entries()) {
+          if (kept >= 4 && k !== scopeKey) continue;
+          obj[k] = v.slice(0, 40);
+          kept++;
+        }
+        AsyncStorage.setItem(CONVS_STORAGE_KEY, JSON.stringify(obj)).catch(() => {});
+      });
+    }, 1500);
   },
 
   patchConversationEverywhere(convId: number, patch: Partial<Conversation>) {
@@ -99,7 +112,7 @@ export const chatCache = {
 
   setThread(conversationId: number, data: { messages: Message[]; pinned?: PinnedPreview | null; hasMore?: boolean }) {
     const existing = msgsMemory.get(conversationId);
-    const persistedMessages = data.messages.filter((m) => !m.client_temp_id).slice(-80);
+    const persistedMessages = data.messages.filter((m) => !m.client_temp_id).slice(-60);
     msgsMemory.set(conversationId, {
       messages: data.messages,
       pinned: data.pinned !== undefined ? data.pinned : existing?.pinned ?? null,
@@ -109,20 +122,25 @@ export const chatCache = {
 
     if (saveMsgsTimer) clearTimeout(saveMsgsTimer);
     saveMsgsTimer = setTimeout(() => {
-      // Prefetch cycles touch a dozen threads at once — a long debounce keeps
-      // this multi-MB stringify off the JS thread while the queue drains.
-      const entries = Array.from(msgsMemory.entries())
-        .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-        .slice(0, 15);
-      const serializable: Record<string, CachedThread> = {};
-      for (const [id, thread] of entries) {
-        serializable[String(id)] = {
-          ...thread,
-          messages: thread.messages.filter((m) => !m.client_temp_id).slice(-40),
-        };
-      }
-      AsyncStorage.setItem(MSGS_STORAGE_KEY, JSON.stringify(serializable)).catch(() => {});
-    }, 3000);
+      // Defer multi-thread JSON stringify past active gestures, keyboard
+      // animations, and screen transitions so typing never hitches.
+      deferPersist(() => {
+        const entries = Array.from(msgsMemory.entries())
+          .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+          .slice(0, 10);
+        const serializable: Record<string, CachedThread> = {};
+        for (const [id, thread] of entries) {
+          serializable[String(id)] = {
+            ...thread,
+            messages: thread.messages
+              .filter((m) => !m.client_temp_id)
+              .slice(-25)
+              .map(({ retry_payload: _rp, local_uri: _lu, ...rest }) => rest),
+          };
+        }
+        AsyncStorage.setItem(MSGS_STORAGE_KEY, JSON.stringify(serializable)).catch(() => {});
+      });
+    }, 3500);
     return persistedMessages;
   },
 
@@ -182,7 +200,7 @@ export const chatCache = {
         if (!cached || cached.messages.length === 0) return true;
         return now - cached.updatedAt > 120000;
       })
-      .slice(0, 20);
+      .slice(0, 6);
 
     if (needed.length === 0) return;
 
@@ -202,10 +220,10 @@ export const chatCache = {
     isQueueRunning = true;
     try {
       while (prefetchQueue.length > 0) {
-        const batch = prefetchQueue.splice(0, 2);
-        await Promise.all(batch.map((id) => this.prefetchThread(id)));
-        // Brief yield to avoid holding the JS thread
-        await new Promise((r) => setTimeout(r, 80));
+        const id = prefetchQueue.shift();
+        if (id) await this.prefetchThread(id);
+        // Yield generously between background fetches so UI interactions stay crisp.
+        await new Promise((r) => setTimeout(r, 160));
       }
     } finally {
       isQueueRunning = false;

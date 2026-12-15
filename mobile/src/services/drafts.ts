@@ -12,18 +12,20 @@ type Listener = () => void;
 const cache = new Map<number, string>();
 const listeners = new Set<Listener>();
 let loaded = false;
+let loadPromise: Promise<void> | null = null;
 const writeTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
-const persist = (id: number) => {
-  const text = cache.get(id);
-  AsyncStorage.getItem(KEY)
-    .then((raw) => {
-      const map: Record<string, string> = raw ? JSON.parse(raw) : {};
-      if (text && text.trim().length) map[String(id)] = text;
-      else delete map[String(id)];
-      return AsyncStorage.setItem(KEY, JSON.stringify(map));
-    })
-    .catch(() => undefined);
+const persistAll = async () => {
+  if (loadPromise) {
+    try {
+      await loadPromise;
+    } catch {}
+  }
+  const map: Record<string, string> = {};
+  for (const [k, v] of cache.entries()) {
+    if (v && v.trim().length) map[String(k)] = v;
+  }
+  AsyncStorage.setItem(KEY, JSON.stringify(map)).catch(() => undefined);
 };
 
 const notify = () => listeners.forEach((cb) => cb());
@@ -32,12 +34,15 @@ export const drafts = {
   ensureLoaded(): void {
     if (loaded) return;
     loaded = true;
-    AsyncStorage.getItem(KEY)
+    loadPromise = AsyncStorage.getItem(KEY)
       .then((raw) => {
         if (!raw) return;
         const map = JSON.parse(raw) as Record<string, string>;
         for (const [id, text] of Object.entries(map)) {
-          if (text && text.trim().length) cache.set(Number(id), text);
+          const numId = Number(id);
+          if (text && text.trim().length && !cache.has(numId)) {
+            cache.set(numId, text);
+          }
         }
         notify();
       })
@@ -62,8 +67,8 @@ export const drafts = {
       conversationId,
       setTimeout(() => {
         writeTimers.delete(conversationId);
-        persist(conversationId);
-      }, 400),
+        void persistAll();
+      }, 1000),
     );
   },
 
@@ -74,7 +79,7 @@ export const drafts = {
     const t = writeTimers.get(conversationId);
     if (t) clearTimeout(t);
     writeTimers.delete(conversationId);
-    persist(conversationId);
+    void persistAll();
   },
 
   subscribe(cb: Listener): () => void {

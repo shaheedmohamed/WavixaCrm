@@ -410,8 +410,10 @@ if (notifee) {
  * After the app cold-launches from the call notification (tap or رد):
  * hydrate call state from the bridge and answer if the user pressed رد.
  */
+let initialCallHandled = false;
 export const handleInitialCallNotification = async () => {
-  if (!notifee) return;
+  if (!notifee || initialCallHandled) return;
+  initialCallHandled = true;
   try {
     const initial = await notifee.getInitialNotification();
     const data = initial?.notification?.data;

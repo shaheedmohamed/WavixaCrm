@@ -63,14 +63,10 @@ export const ChatKeyboardSyncContainer: React.FC<{
         if (e.height > 120) {
           lastKbHeightSV.value = e.height;
         }
-        // Only release settled spacer on a genuine keyboard close when emoji isn't open.
-        // Never trigger React setState during onStart — synchronous Fabric layout
-        // changes inside onStart can cancel Android's pending IME animation.
-        if (e.height === 0 && emojiOpenSV.value === 0) {
-          settledKbHeightSV.value = 0;
-        } else if (e.height === 0 && emojiOpenSV.value === 1) {
-          settledKbHeightSV.value = lastKbHeightSV.value;
-        }
+        // NEVER mutate settledKbHeightSV in onStart — changing dock height
+        // during onStart triggers a synchronous Fabric/Yoga relayout of the
+        // entire FlatList right as Android starts the IME transition, which
+        // stutters/cancels the keyboard animation. Dock settles once at onEnd.
       },
       onMove: (e) => {
         'worklet';
@@ -87,12 +83,17 @@ export const ChatKeyboardSyncContainer: React.FC<{
         if (e.height > 0) {
           if (e.height > 120) {
             lastKbHeightSV.value = e.height;
-            if (Math.abs(e.height - lastSyncedDockHeightSV.value) > 4) {
+            if (Math.abs(e.height - lastSyncedDockHeightSV.value) > 12) {
               lastSyncedDockHeightSV.value = e.height;
               runOnJS(setEmojiDockHeight)(e.height);
             }
           }
-          settledKbHeightSV.value = e.height;
+          // Ignore minor IME toolbar fluctuations (<= 32dp) while open so
+          // predictive/suggestion bar toggles don't re-layout the whole list
+          // mid-typing; GPU translateY covers the small offset smoothly.
+          if (settledKbHeightSV.value === 0 || Math.abs(e.height - settledKbHeightSV.value) > 32) {
+            settledKbHeightSV.value = e.height;
+          }
           if (emojiOpenSV.value === 1) {
             emojiOpenSV.value = 0;
             runOnJS(notifyTakeOver)();
@@ -106,13 +107,16 @@ export const ChatKeyboardSyncContainer: React.FC<{
   );
 
   const chatBodyAnimStyle = useAnimatedStyle(() => {
+    if (emojiOpenSV.value === 1) {
+      return { transform: [{ translateY: 0 }] };
+    }
     const curDock = Math.max(restDockSV.value, settledKbHeightSV.value);
-    const activeSlide =
-      kbAnimatingSV.value && emojiOpenSV.value === 0
-        ? Math.max(0, kbHeightSV.value - curDock)
-        : 0;
+    const targetHeight =
+      kbAnimatingSV.value || kbHeightSV.value > 0
+        ? Math.max(restDockSV.value, kbHeightSV.value)
+        : curDock;
     return {
-      transform: [{ translateY: -activeSlide }],
+      transform: [{ translateY: -(targetHeight - curDock) }],
     };
   });
 
@@ -128,10 +132,16 @@ export const ChatKeyboardSyncContainer: React.FC<{
 
   return (
     <View style={styles.flex}>
-      <ReAnimated.View style={[styles.flex, chatBodyAnimStyle]}>
+      <ReAnimated.View style={[styles.flex, styles.chatBodyLayer, chatBodyAnimStyle]}>
         {children}
       </ReAnimated.View>
-      <ReAnimated.View style={[styles.emojiDockOuter, bottomDockAnimStyle]}>
+      <ReAnimated.View
+        style={[
+          styles.emojiDockOuter,
+          !emojiOpen && styles.emojiDockTransparent,
+          bottomDockAnimStyle,
+        ]}
+      >
         <LazyEmojiPanel
           open={emojiOpen}
           height={panelHeight}
@@ -145,9 +155,14 @@ export const ChatKeyboardSyncContainer: React.FC<{
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  chatBodyLayer: { zIndex: 2 },
   emojiDockOuter: {
+    zIndex: 1,
     overflow: 'hidden',
     backgroundColor: '#F0F2F5',
+  },
+  emojiDockTransparent: {
+    backgroundColor: 'transparent',
   },
   emojiDockInner: {
     flex: 1,
