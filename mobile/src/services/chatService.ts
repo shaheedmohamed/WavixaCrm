@@ -395,6 +395,21 @@ export const chatService = {
     return response.data;
   },
 
+  /** Per-user "mark as unread" — persisted server-side (the unread filter
+   *  is a server query; a local-only flag never showed up in it). */
+  async markConversationUnread(conversationId: number, unread: boolean) {
+    const response = await apiClient.post(`/crm/conversations/${conversationId}/mark-unread`, { unread });
+    return response.data;
+  },
+
+  /** Bulk upload of local unread marks — same union semantics as syncMutes. */
+  async syncUnreadMarks(conversationIds: number[]) {
+    const response = await apiClient.post('/crm/conversations/unread-marks/sync', {
+      conversation_ids: conversationIds,
+    });
+    return response.data;
+  },
+
   async forwardMessage(messageId: string | number, targetConversationIds: number[], clientRef?: string) {
     const response = await apiClient.post('/crm/messages/forward', {
       message_id: messageId,

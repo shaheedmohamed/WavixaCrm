@@ -193,6 +193,10 @@ export const chatPrefs = {
     return state.markedUnread.includes(conversationId);
   },
 
+  markedUnreadIds(): number[] {
+    return [...state.markedUnread];
+  },
+
   setMarkedUnread(conversationId: number, unread: boolean) {
     const exists = state.markedUnread.includes(conversationId);
     if (unread && !exists) {

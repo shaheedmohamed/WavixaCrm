@@ -75,6 +75,9 @@ export interface Conversation {
   // Server-side mute mirror (1/0 from a subquery) — syncs the mute across
   // devices; local chatPrefs still covers the same-device fast path.
   is_muted?: number | null;
+  // Server-side "mark as unread" flag (1/0 subquery like is_muted) — makes
+  // the manual mark show up in the unread filter and on other devices.
+  marked_unread?: number | null;
 }
 
 export interface ConversationNote {

@@ -120,6 +120,25 @@ class CrmController extends Controller
      * keeps it. Groups stay collaborative and the unassigned pool stays
      * shared; owners/admins keep full visibility.
      */
+    /**
+     * "غير مقروءة" filter — a chat qualifies on real unread traffic OR a
+     * per-user manual mark (the flag used to live only in the app's
+     * AsyncStorage, so the server filter never saw marked chats). The
+     * EXISTS covers session/LID twin rows via contact_jid, same as the
+     * is_muted subselect: a mark on any sibling surfaces the listed row.
+     */
+    private function applyUnreadFilter($query, $user): void
+    {
+        $marks = \DB::table('crm_conversation_unread_marks as um')
+            ->join('whatsapp_conversations as umc', 'umc.id', '=', 'um.conversation_id')
+            ->selectRaw('1')
+            ->whereColumn('umc.contact_jid', 'whatsapp_conversations.contact_jid')
+            ->where('um.user_id', $user->id)
+            ->limit(1);
+
+        $query->where(fn ($q) => $q->where('unread_count', '>', 0)->orWhereExists($marks));
+    }
+
     private function applyAgentVisibility($query, User $user): void
     {
         if ($user->crm_role !== 'agent') {
@@ -1635,6 +1654,14 @@ class CrmController extends Controller
                     ->where('m.user_id', $user->id)
                     ->where(fn ($q) => $q->whereNull('m.muted_until')->orWhere('m.muted_until', '>', now()))
                     ->limit(1),
+                // Per-user "mark as unread" — same contact_jid twin coverage
+                // as is_muted so a mark lands on whichever row is listed.
+                'marked_unread' => \DB::table('crm_conversation_unread_marks as um')
+                    ->join('whatsapp_conversations as umc', 'umc.id', '=', 'um.conversation_id')
+                    ->selectRaw('1')
+                    ->whereColumn('umc.contact_jid', 'whatsapp_conversations.contact_jid')
+                    ->where('um.user_id', $user->id)
+                    ->limit(1),
             ])
             ->whereIn('session_id', $allowedSessionIds);
 
@@ -1697,7 +1724,7 @@ class CrmController extends Controller
                     match ($scope) {
                         'mine' => $query->where('assigned_agent_id', $user->id),
                         'unassigned' => $query->whereNull('assigned_agent_id'),
-                        'unread' => $query->where('unread_count', '>', 0),
+                        'unread' => $this->applyUnreadFilter($query, $user),
                         'waiting' => $query->where('last_message_direction', 'incoming')
                             ->where('last_message_at', '>=', now()->subHours(24)),
                         'snoozed' => $query->where('snoozed_until', '>', now()),
@@ -1710,7 +1737,7 @@ class CrmController extends Controller
                 $query->where('session_id', $request->session_id);
             }
             if ($request->boolean('unread_only')) {
-                $query->where('unread_count', '>', 0);
+                $this->applyUnreadFilter($query, $user);
             }
         } else {
             // Owners and admins keep full visibility across all conversations and tabs.
@@ -1722,7 +1749,7 @@ class CrmController extends Controller
                     $query->where('session_id', $request->session_id);
                 }
                 if ($request->boolean('unread_only')) {
-                    $query->where('unread_count', '>', 0);
+                    $this->applyUnreadFilter($query, $user);
                 }
                 $query->when($request->boolean('archived'), fn ($q) => $q->whereNotNull('archived_at'),
                      fn ($q) => $q->whereNull('archived_at'));
@@ -1744,7 +1771,7 @@ class CrmController extends Controller
                     'groups' => $query->where('contact_jid', 'like', '%@g.us'),
                     'unassigned', 'available' => $query->whereNull('assigned_agent_id')->whereNull('resolved_at'),
                     'mine' => $query->where('assigned_agent_id', $user->id)->whereNull('resolved_at'),
-                    'unread' => $query->where('unread_count', '>', 0),
+                    'unread' => $this->applyUnreadFilter($query, $user),
                     'resolved' => $query->whereNotNull('resolved_at'),
                     // SLA view: chats whose last word is the customer's, oldest
                     // wait first — the ones burning the longest answer first.
@@ -1762,7 +1789,7 @@ class CrmController extends Controller
                 }
 
                 if ($request->boolean('unread_only')) {
-                    $query->where('unread_count', '>', 0);
+                    $this->applyUnreadFilter($query, $user);
                 }
 
                 if ($request->boolean('groups_only')) {
@@ -1869,6 +1896,19 @@ class CrmController extends Controller
                     return $this->claimErrorResponse($err);
                 }
             }
+        }
+
+        // Opening a chat clears the caller's manual unread mark too — same
+        // rule the app applies to its local flag. Marks are per-user, so a
+        // teammate opening the chat keeps their own mark untouched.
+        if (!$peek && $caller) {
+            \DB::table('crm_conversation_unread_marks')
+                ->where('user_id', $caller->id)
+                ->whereIn('conversation_id', function ($q) use ($conversation) {
+                    $q->select('id')->from('whatsapp_conversations')
+                        ->where('contact_jid', $conversation->contact_jid);
+                })
+                ->delete();
         }
 
         // Mark unread count to 0 when opened — and tell WhatsApp the messages
@@ -5256,6 +5296,79 @@ class CrmController extends Controller
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]
+                );
+                $synced++;
+            }
+        }
+
+        return response()->json(['success' => true, 'synced' => $synced]);
+    }
+
+    /**
+     * Per-user "mark as unread" — the flag used to live only in the app's
+     * AsyncStorage, so the server-side unread filter never saw it. Written
+     * on every sibling row (session/LID twins) like mutes; cleared for the
+     * caller when they open the chat (messages fetch).
+     */
+    public function markConversationUnread(Request $request, int $id)
+    {
+        $request->validate(['unread' => 'required|boolean']);
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $conversation = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('id', $id)
+            ->firstOrFail();
+
+        $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('contact_jid', $conversation->contact_jid)
+            ->pluck('id');
+
+        $now = now();
+        if ($request->boolean('unread')) {
+            foreach ($sibIds as $cid) {
+                \DB::table('crm_conversation_unread_marks')->updateOrInsert(
+                    ['conversation_id' => $cid, 'user_id' => $user->id],
+                    ['created_at' => $now, 'updated_at' => $now]
+                );
+            }
+        } else {
+            \DB::table('crm_conversation_unread_marks')
+                ->whereIn('conversation_id', $sibIds)
+                ->where('user_id', $user->id)
+                ->delete();
+        }
+
+        return response()->json(['success' => true, 'marked_unread' => $request->boolean('unread')]);
+    }
+
+    /**
+     * Bulk unread-mark upload — additive only, same semantics as
+     * syncConversationMutes: pre-server local marks and marks made offline
+     * reach the unread filter. Each mark lands on every twin row sharing
+     * the contact_jid.
+     */
+    public function syncUnreadMarks(Request $request)
+    {
+        $request->validate([
+            'conversation_ids' => 'present|array|max:1000',
+            'conversation_ids.*' => 'integer',
+        ]);
+
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $now = now();
+        $synced = 0;
+
+        foreach ((array) $request->input('conversation_ids', []) as $cid) {
+            $conv = WhatsAppConversation::whereIn('session_id', $allowed)->find((int) $cid);
+            if (!$conv) continue;
+            $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+                ->where('contact_jid', $conv->contact_jid)
+                ->pluck('id');
+            foreach ($sibIds as $sid) {
+                \DB::table('crm_conversation_unread_marks')->updateOrInsert(
+                    ['conversation_id' => $sid, 'user_id' => $user->id],
+                    ['created_at' => $now, 'updated_at' => $now]
                 );
                 $synced++;
             }

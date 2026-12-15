@@ -152,6 +152,10 @@ export default function IndexPage() {
     void chatPrefs.init().then(() => {
       const mutes = chatPrefs.activeMutes();
       if (mutes.length) chatService.syncMutes(mutes).catch(() => {});
+      // Same rescue for local "mark as unread" flags — without the server
+      // copy they never appear in the unread filter or on other devices.
+      const marks = chatPrefs.markedUnreadIds();
+      if (marks.length) chatService.syncUnreadMarks(marks).catch(() => {});
     });
   }, [token, user]);
 

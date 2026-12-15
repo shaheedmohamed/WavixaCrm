@@ -187,6 +187,8 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/conversations/{id}/archive', [\App\Http\Controllers\Api\CrmController::class, 'archiveConversation']);
         Route::post('/conversations/{id}/mute', [\App\Http\Controllers\Api\CrmController::class, 'muteConversation']);
         Route::post('/conversations/mutes/sync', [\App\Http\Controllers\Api\CrmController::class, 'syncConversationMutes']);
+        Route::post('/conversations/{id}/mark-unread', [\App\Http\Controllers\Api\CrmController::class, 'markConversationUnread']);
+        Route::post('/conversations/unread-marks/sync', [\App\Http\Controllers\Api\CrmController::class, 'syncUnreadMarks']);
         Route::post('/conversations/{id}/pin-chat', [\App\Http\Controllers\Api\CrmController::class, 'pinConversation']);
         Route::get('/me', [\App\Http\Controllers\Api\CrmController::class, 'me']);
         Route::post('/push-token', [\App\Http\Controllers\Api\CrmController::class, 'savePushToken']);

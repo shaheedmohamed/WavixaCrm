@@ -761,7 +761,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const unreadCount = useMemo(() => {
     void prefsTick;
     return conversations.reduce(
-      (acc, c) => acc + ((c.unread_count || 0) > 0 || chatPrefs.isMarkedUnread(c.id) ? 1 : 0),
+      (acc, c) =>
+        acc + ((c.unread_count || 0) > 0 || !!c.marked_unread || chatPrefs.isMarkedUnread(c.id) ? 1 : 0),
       0
     );
   }, [conversations, prefsTick]);
@@ -769,7 +770,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const totalUnreadMessages = useMemo(() => {
     void prefsTick;
     return conversations.reduce(
-      (acc, c) => acc + (c.unread_count || (chatPrefs.isMarkedUnread(c.id) ? 1 : 0)),
+      (acc, c) =>
+        acc + (c.unread_count || (chatPrefs.isMarkedUnread(c.id) || !!c.marked_unread ? 1 : 0)),
       0
     );
   }, [conversations, prefsTick]);
@@ -863,8 +865,18 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   }, [chatLists, loadChatLists]);
 
   const handleToggleUnread = useCallback((conv: Conversation) => {
-    const cur = chatPrefs.isMarkedUnread(conv.id);
-    chatPrefs.setMarkedUnread(conv.id, !cur);
+    const cur = chatPrefs.isMarkedUnread(conv.id) || !!conv.marked_unread;
+    const next = !cur;
+    chatPrefs.setMarkedUnread(conv.id, next);
+    // Persist server-side too — the unread filter is a server query, so a
+    // local-only flag never appeared in "غير مقروءة" (and didn't sync
+    // across devices). Fire-and-forget like mutes; local flag stays the
+    // instant/offline path.
+    chatService.markConversationUnread(conv.id, next).catch(() => {});
+    setConversations((prev) =>
+      prev.map((c) => (c.id === conv.id ? { ...c, marked_unread: next ? 1 : 0 } : c))
+    );
+    chatCache.patchConversationEverywhere(conv.id, { marked_unread: next ? 1 : 0 });
   }, []);
 
   // Snooze — the server hides the chat from every normal scope until the
@@ -1023,8 +1035,14 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       const now = Date.now();
       if (now - lastOpenAtRef.current < 350) return;
       lastOpenAtRef.current = now;
-      if (chatPrefs.isMarkedUnread(conv.id)) {
+      if (chatPrefs.isMarkedUnread(conv.id) || conv.marked_unread) {
         chatPrefs.setMarkedUnread(conv.id, false);
+        // Server clears the mark itself on the messages fetch (per-user);
+        // patch locally so the row + cache stop showing the flag now.
+        setConversations((prev) =>
+          prev.map((c) => (c.id === conv.id ? { ...c, marked_unread: 0 } : c))
+        );
+        chatCache.patchConversationEverywhere(conv.id, { marked_unread: 0 });
       }
       if (conv.unread_count > 0) {
         setConversations((prev) =>
@@ -1184,7 +1202,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       });
 
       const muted = isConvMuted(item);
-      const markedUnread = chatPrefs.isMarkedUnread(item.id);
+      const markedUnread = chatPrefs.isMarkedUnread(item.id) || !!item.marked_unread;
       const leftActions: ConvSwipeAction[] = [
         {
           key: 'pin',
@@ -1248,7 +1266,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         // Shortcut: jump straight into the first unread conversation in the
         // current scope — the most common "get me back to work" action.
         const firstUnread = displayedConversations.find(
-          (c) => (c.unread_count || 0) > 0 || chatPrefs.isMarkedUnread(c.id)
+          (c) => (c.unread_count || 0) > 0 || !!c.marked_unread || chatPrefs.isMarkedUnread(c.id)
         );
         if (firstUnread) handlePressItem(firstUnread);
       } else if (tab === 'starred') {
@@ -1270,7 +1288,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         currentUserId={user?.id}
         isMuted={isConvMuted(item)}
         isFavorite={chatPrefs.isFavorite(item.id)}
-        isMarkedUnread={chatPrefs.isMarkedUnread(item.id)}
+        isMarkedUnread={chatPrefs.isMarkedUnread(item.id) || !!item.marked_unread}
         listTags={listTagsByConvId.get(item.id) || EMPTY_TAGS}
         selectionMode={selectionMode}
         isSelected={selectedIds.has(item.id)}
@@ -1719,7 +1737,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           conversation={contextConv}
           isMuted={isConvMuted(contextConv)}
           isFavorite={chatPrefs.isFavorite(contextConv.id)}
-          isMarkedUnread={chatPrefs.isMarkedUnread(contextConv.id)}
+          isMarkedUnread={chatPrefs.isMarkedUnread(contextConv.id) || !!contextConv.marked_unread}
           canArchive={!isAgent}
           currentUserId={user?.id}
           isAgent={isAgent}
