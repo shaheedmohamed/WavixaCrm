@@ -4425,10 +4425,14 @@ class CrmController extends Controller
         $allowed = $this->getAllowedSessionIds();
 
         $ids = $request->message_ids ?: [$request->message_id];
+        // Permission follows the CONVERSATION's session, not the message's —
+        // rows whose session row was deleted carry session_id=NULL (re-pairs)
+        // and messages sent from the paired phone may stamp a session the
+        // agent can't list; both stay forwardable while their chat is visible.
         $sources = WhatsAppMessage::where(function ($q) use ($ids) {
                 $q->whereIn('id', $ids)->orWhereIn('message_id', $ids);
             })
-            ->whereIn('session_id', $allowed)
+            ->whereHas('conversation', fn ($q) => $q->whereIn('session_id', $allowed))
             ->orderBy('id')
             ->get();
 

@@ -474,6 +474,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
               .catch(() => {});
           }
           chatCache.setConversations(cacheKey, res.conversations);
+          // Mirror server-side mutes into chatPrefs — mutes made on another
+          // device (or before a reinstall) show the icon via is_muted but
+          // otherwise keep playing the in-app ding.
+          chatPrefs.setServerMuted(res.conversations);
           if (!suspended) {
             chatCache.prefetchConversations(res.conversations.slice(0, 8).map((c) => c.id));
           }

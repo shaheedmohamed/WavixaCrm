@@ -282,6 +282,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const cachedThread = useMemo(() => chatCache.getThread(initialConv.id), [initialConv.id]);
 
   const [conversation, setConversation] = useState<Conversation>(initialConv);
+  const convMuteId = conversation?.id;
+  const convMuted = conversation?.is_muted;
+  const convJid = conversation?.contact_jid;
+  useEffect(() => {
+    if (convMuteId == null) return;
+    chatPrefs.setServerMuted([{ id: convMuteId, contact_jid: convJid, is_muted: convMuted }]);
+  }, [convMuteId, convMuted, convJid]);
   const [messages, setMessages] = useState<Message[]>(() => {
     if (cachedThread?.messages && cachedThread.messages.length > 0) {
       return cachedThread.messages;
@@ -899,6 +906,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         setTyping(res.typing || null);
         if (res.conversation) {
           setConversation(res.conversation);
+          // Keep the local sound gate honest: a mute set on another device
+          // arrives as is_muted on the conv payload — mirror it into
+          // chatPrefs so the incoming ding and push card stay silent.
+          chatPrefs.setServerMuted([res.conversation]);
         }
       } catch (err: any) {
         const status = err?.response?.status;
@@ -1531,6 +1542,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         const target = editingMsg;
         setEditingMsg(null);
         const key = target.id || target.message_id;
+        const prevMessage = target.message;
+        const prevEditedAt = target.edited_at;
         setMessages((prev) =>
           prev.map((m) =>
             (m.id || m.message_id) === key
@@ -1538,12 +1551,31 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               : m,
           ),
         );
-        chatService
-          .editMessage(conversation.id, target.message_id || target.id, text)
-          .catch((e) => {
-            fetchLatestWindow('poll');
-            Alert.alert('فشل التعديل', e?.response?.data?.message || 'حاول تاني');
-          });
+        const failEdit = (e: any) => {
+          // Revert the optimistic swap — without this a dead request leaves
+          // the bubble showing an edit WhatsApp never saw ("بيعدّل في
+          // الأب بس").
+          setMessages((prev) =>
+            prev.map((m) =>
+              (m.id || m.message_id) === key
+                ? { ...m, message: prevMessage, edited_at: prevEditedAt }
+                : m,
+            ),
+          );
+          fetchLatestWindow('poll');
+          Alert.alert('فشل التعديل', e?.response?.data?.message || 'حاول تاني');
+        };
+        const sendEdit = () =>
+          chatService.editMessage(conversation.id, target.message_id || target.id, text);
+        sendEdit().catch((e) => {
+          // No HTTP response = the request never left the device (flaky
+          // network / storage hiccup) — one silent retry before failing.
+          if (!e?.response) {
+            setTimeout(() => sendEdit().catch(failEdit), 1500);
+            return;
+          }
+          failEdit(e);
+        });
         return;
       }
       const replyId = replyTarget?.message_id || null;

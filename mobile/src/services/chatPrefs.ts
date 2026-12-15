@@ -27,6 +27,14 @@ let state: StoredPrefs = {
   waitingBanner: true,
 };
 
+// Server-side mutes (crm_conversation_mutes) mirrored from the conversation
+// list's is_muted flag on every fetch — in-memory only, the server is the
+// source of truth. Keys: both the conv id and the contact_jid (twin rows
+// of the same chat mute together). Needed because local AsyncStorage mutes
+// are lost on reinstall/other devices while the badge icon still renders
+// from is_muted — without this, a "muted" chat still plays the ding.
+let serverMuted: Record<string, true> = {};
+
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -88,7 +96,31 @@ export const chatPrefs = {
       }
     }
     if (dirty) persist();
+    if (serverMuted[String(conversationId)]) muted = true;
+    if (contactJid && serverMuted[contactJid]) muted = true;
     return muted;
+  },
+
+  /** Refresh the server-mute mirror from a freshly fetched conversation list.
+   *  Scoped updates: only convs carrying an explicit `is_muted` flag are
+   *  touched, so a partial-scope fetch can't drop other chats' entries. */
+  setServerMuted(convs: { id: number; contact_jid?: string | null; is_muted?: boolean | number | null }[]) {
+    let changed = false;
+    for (const c of convs) {
+      if (c.is_muted == null) continue;
+      const muted = Boolean(c.is_muted);
+      for (const key of [String(c.id), c.contact_jid || null]) {
+        if (!key) continue;
+        if (muted && !serverMuted[key]) {
+          serverMuted[key] = true;
+          changed = true;
+        } else if (!muted && serverMuted[key]) {
+          delete serverMuted[key];
+          changed = true;
+        }
+      }
+    }
+    if (changed) emit();
   },
 
   /** Every active local mute — uploaded to the backend once per launch so
