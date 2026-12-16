@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/immutability --
    Reanimated `leaving` shared value is driven inside the finish callback. */
 import React, { useCallback, useEffect } from 'react';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
@@ -25,7 +26,7 @@ import ReAnimated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useAuth } from '../context/AuthContext';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface WelcomeScreenProps {
   onContinue: () => void;
@@ -53,6 +54,7 @@ const Reveal: React.FC<{
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
   const { user, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
 
   const intro = useSharedValue(0);
   const countdown = useSharedValue(0);
@@ -165,7 +167,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
         {/* Continue */}
         <Reveal progress={intro} at={0.58} style={styles.footer}>
           <TouchableOpacity
-            style={styles.continueButton}
+            style={[styles.continueButton, dark && dl.continueButton]}
             onPress={() => finish()}
             activeOpacity={0.85}
           >
@@ -175,7 +177,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
 
           {/* Auto-advance progress */}
           <View style={styles.progressTrack}>
-            <ReAnimated.View style={[styles.progressFill, progressFill]} />
+            <ReAnimated.View style={[styles.progressFill, dark && dl.progressFill, progressFill]} />
           </View>
         </Reveal>
       </ReAnimated.View>
@@ -330,4 +332,10 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: '#FFFFFF',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  continueButton: { backgroundColor: ChatDark.surface },
+  progressFill: { backgroundColor: ChatDark.surface },
 });

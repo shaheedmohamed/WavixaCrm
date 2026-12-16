@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -19,7 +20,7 @@ import {
   adminOverview,
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, StatChip, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface AdminConsoleScreenProps {
   onBack: () => void;
@@ -27,6 +28,7 @@ interface AdminConsoleScreenProps {
 
 export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }) => {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const dark = useDarkMode();
   const [customers, setCustomers] = useState<AdminCustomer[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -72,23 +74,23 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
   }, [form, load]);
 
   const renderCustomer = useCallback(({ item }: { item: AdminCustomer }) => (
-    <View style={styles.card}>
-      <View style={styles.avatar}>
+    <View style={[styles.card, dark && dl.card]}>
+      <View style={[styles.avatar, dark && dl.avatar]}>
         <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
       </View>
       <View style={styles.cardBody}>
-        <Text style={styles.customerName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.customerMeta} numberOfLines={1}>{item.email}</Text>
-        <Text style={styles.customerMeta} numberOfLines={1}>
+        <Text style={[styles.customerName, dark && dl.customerName]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[styles.customerMeta, dark && dl.customerMeta]} numberOfLines={1}>{item.email}</Text>
+        <Text style={[styles.customerMeta, dark && dl.customerMeta]} numberOfLines={1}>
           {item.conversations_count ?? 0} محادثة • {item.devices_count ?? 0} جهاز • {item.agents_count ?? 0} موظف
         </Text>
       </View>
-      <Text style={styles.customerDate}>{item.created_at ? formatDayTime(item.created_at) : ''}</Text>
+      <Text style={[styles.customerDate, dark && dl.customerDate]}>{item.created_at ? formatDayTime(item.created_at) : ''}</Text>
     </View>
-  ), []);
+  ), [dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="كونسول المنصة"
         sub="نظرة كاملة على كل العملاء"
@@ -114,7 +116,7 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
 
       <View style={styles.searchWrap}>
         <TextInput
-          style={styles.searchInput}
+          style={[styles.searchInput, dark && dl.searchInput]}
           value={search}
           onChangeText={setSearch}
           onSubmitEditing={() => load('initial')}
@@ -144,17 +146,17 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
 
       <Modal visible={adding} transparent animationType="slide" onRequestClose={() => setAdding(false)}>
         <View style={styles.modalWrap}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>عميل جديد</Text>
-            <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم العميل / الشركة" textAlign="right" />
-            <TextInput style={styles.input} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="الإيميل" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
-            <TextInput style={styles.input} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="الباسورد" secureTextEntry textAlign="right" />
+          <View style={[styles.modalCard, dark && dl.modalCard]}>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>عميل جديد</Text>
+            <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم العميل / الشركة" textAlign="right" />
+            <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="الإيميل" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
+            <TextInput style={[styles.input, dark && dl.input]} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="الباسورد" secureTextEntry textAlign="right" />
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={doCreate}>
                 <Text style={styles.saveBtnText}>{saving ? 'جاري الإنشاء...' : 'إنشاء'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setAdding(false)}>
-                <Text style={styles.cancelBtnText}>إلغاء</Text>
+              <TouchableOpacity style={[styles.cancelBtn, dark && dl.cancelBtn]} onPress={() => setAdding(false)}>
+                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>إلغاء</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -250,4 +252,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelBtnText: { color: '#54656F', fontSize: 14.5, fontWeight: '700' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  searchInput: { backgroundColor: ChatDark.surface, color: ChatDark.text, borderColor: ChatDark.hairline },
+  card: { backgroundColor: ChatDark.surface },
+  avatar: { backgroundColor: 'rgba(245,158,11,0.16)' },
+  customerName: { color: ChatDark.text },
+  customerMeta: { color: ChatDark.meta },
+  customerDate: { color: ChatDark.meta },
+  modalCard: { backgroundColor: ChatDark.surface },
+  modalTitle: { color: ChatDark.text },
+  input: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text },
+  cancelBtn: { backgroundColor: ChatDark.surfaceAlt },
+  cancelBtnText: { color: ChatDark.textSub },
 });

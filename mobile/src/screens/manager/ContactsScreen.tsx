@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -19,7 +20,7 @@ import {
   updateContact,
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface ContactsScreenProps {
   onBack: () => void;
@@ -27,6 +28,7 @@ interface ContactsScreenProps {
 
 export const ContactsScreen: React.FC<ContactsScreenProps> = ({ onBack }) => {
   const [contacts, setContacts] = useState<CrmContact[]>([]);
+  const dark = useDarkMode();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
@@ -100,16 +102,16 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({ onBack }) => {
   }, [load]);
 
   const renderContact = useCallback(({ item }: { item: CrmContact }) => (
-    <View style={styles.card}>
-      <View style={styles.avatar}>
+    <View style={[styles.card, dark && dl.card]}>
+      <View style={[styles.avatar, dark && dl.avatar]}>
         <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
       </View>
       <View style={styles.cardBody}>
-        <Text style={styles.contactName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.contactMeta} numberOfLines={1}>
+        <Text style={[styles.contactName, dark && dl.contactName]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[styles.contactMeta, dark && dl.contactMeta]} numberOfLines={1}>
           +{item.phone}{item.email ? ` • ${item.email}` : ''}
         </Text>
-        {item.notes ? <Text style={styles.contactMeta} numberOfLines={1}>{item.notes}</Text> : null}
+        {item.notes ? <Text style={[styles.contactMeta, dark && dl.contactMeta]} numberOfLines={1}>{item.notes}</Text> : null}
       </View>
       <TouchableOpacity style={styles.iconBtn} onPress={() => openEdit(item)} hitSlop={8}>
         <Ionicons name="create-outline" size={19} color={Colors.primary} />
@@ -118,10 +120,10 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({ onBack }) => {
         <Ionicons name="trash-outline" size={19} color="#DC2626" />
       </TouchableOpacity>
     </View>
-  ), [openEdit, doDelete]);
+  ), [openEdit, doDelete, dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="جهات الاتصال"
         sub="دليل العملاء — الأسماء بتظهر على المحادثات"
@@ -137,7 +139,7 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({ onBack }) => {
 
       <View style={styles.searchWrap}>
         <TextInput
-          style={styles.searchInput}
+          style={[styles.searchInput, dark && dl.searchInput]}
           value={search}
           onChangeText={setSearch}
           onSubmitEditing={() => load('initial')}
@@ -169,18 +171,18 @@ export const ContactsScreen: React.FC<ContactsScreenProps> = ({ onBack }) => {
 
       <Modal visible={!!editing} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
         <View style={styles.modalWrap}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{editing === 'new' ? 'جهة اتصال جديدة' : 'تعديل جهة الاتصال'}</Text>
-            <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="الاسم" textAlign="right" />
-            <TextInput style={styles.input} value={form.phone} onChangeText={(t) => setForm((f) => ({ ...f, phone: t }))} placeholder="رقم التليفون (بكود الدولة)" keyboardType="phone-pad" textAlign="right" />
-            <TextInput style={styles.input} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="الإيميل (اختياري)" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
-            <TextInput style={[styles.input, styles.multiline]} value={form.notes} onChangeText={(t) => setForm((f) => ({ ...f, notes: t }))} placeholder="ملاحظات (اختياري)" multiline textAlign="right" />
+          <View style={[styles.modalCard, dark && dl.modalCard]}>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{editing === 'new' ? 'جهة اتصال جديدة' : 'تعديل جهة الاتصال'}</Text>
+            <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="الاسم" textAlign="right" />
+            <TextInput style={[styles.input, dark && dl.input]} value={form.phone} onChangeText={(t) => setForm((f) => ({ ...f, phone: t }))} placeholder="رقم التليفون (بكود الدولة)" keyboardType="phone-pad" textAlign="right" />
+            <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="الإيميل (اختياري)" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
+            <TextInput style={[styles.input, dark && dl.input, styles.multiline]} value={form.notes} onChangeText={(t) => setForm((f) => ({ ...f, notes: t }))} placeholder="ملاحظات (اختياري)" multiline textAlign="right" />
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={save}>
                 <Text style={styles.saveBtnText}>{saving ? 'جاري الحفظ...' : 'حفظ'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setEditing(null)}>
-                <Text style={styles.cancelBtnText}>إلغاء</Text>
+              <TouchableOpacity style={[styles.cancelBtn, dark && dl.cancelBtn]} onPress={() => setEditing(null)}>
+                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>إلغاء</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -276,4 +278,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelBtnText: { color: '#54656F', fontSize: 14.5, fontWeight: '700' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  searchInput: { backgroundColor: ChatDark.surface, color: ChatDark.text, borderColor: ChatDark.hairline },
+  card: { backgroundColor: ChatDark.surface },
+  avatar: { backgroundColor: 'rgba(239,68,68,0.16)' },
+  contactName: { color: ChatDark.text },
+  contactMeta: { color: ChatDark.meta },
+  modalCard: { backgroundColor: ChatDark.surface },
+  modalTitle: { color: ChatDark.text },
+  input: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text },
+  cancelBtn: { backgroundColor: ChatDark.surfaceAlt },
+  cancelBtnText: { color: ChatDark.textSub },
 });

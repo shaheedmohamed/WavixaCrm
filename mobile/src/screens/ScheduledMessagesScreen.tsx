@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   ActivityIndicator,
   Alert,
@@ -17,10 +19,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { chatService } from '../services/chatService';
 import { Conversation, ScheduledMessageItem } from '../types/crm';
 import { ChatAvatar } from '../components/ChatAvatar';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface ScheduledMessagesScreenProps {
   onBack: () => void;
+  onNavTab?: (target: NavTarget) => void;
   onOpenConversation: (conversation: Conversation) => void;
 }
 
@@ -96,9 +99,11 @@ const RESCHEDULE_PRESETS: { label: string; at: () => Date }[] = [
 
 export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = ({
   onBack,
+  onNavTab,
   onOpenConversation,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [items, setItems] = useState<ScheduledMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -173,7 +178,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
       const title = chatTitleOf(conv);
       return (
         <TouchableOpacity
-          style={styles.row}
+          style={[styles.row, dark && dl.row]}
           activeOpacity={0.65}
           onPress={() => conv && onOpenConversation(conv)}
         >
@@ -190,23 +195,23 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
 
             <View style={styles.rowBody}>
               <View style={styles.rowTop}>
-                <Text style={styles.chatTitle} numberOfLines={1}>
+                <Text style={[styles.chatTitle, dark && dl.chatTitle]} numberOfLines={1}>
                   {title}
                   {conv?.is_group ? '  (مجموعة)' : ''}
                 </Text>
-                <View style={styles.timeChip}>
+                <View style={[styles.timeChip, dark && dl.timeChip]}>
                   <Ionicons name="time-outline" size={12} color={Colors.primary} />
                   <Text style={styles.timeText}>{formatDayTime(item.send_at)}</Text>
                 </View>
               </View>
 
-              <Text style={styles.previewText} numberOfLines={2}>
+              <Text style={[styles.previewText, dark && dl.previewText]} numberOfLines={2}>
                 {item.body}
               </Text>
 
               <View style={styles.metaRow}>
                 {item.by ? (
-                  <Text style={styles.byText} numberOfLines={1}>
+                  <Text style={[styles.byText, dark && dl.byText]} numberOfLines={1}>
                     جدولها {item.by}
                   </Text>
                 ) : null}
@@ -238,11 +243,11 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
         </TouchableOpacity>
       );
     },
-    [busyId, cancelItem, onOpenConversation]
+    [busyId, cancelItem, onOpenConversation, dark]
   );
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <StatusBar barStyle="light-content" />
 
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
@@ -261,15 +266,15 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={styles.centerText}>جاري تحميل الرسائل المجدولة...</Text>
+          <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الرسائل المجدولة...</Text>
         </View>
       ) : items.length === 0 ? (
         <View style={styles.centerBox}>
-          <View style={styles.emptyWrap}>
-            <Ionicons name="alarm-outline" size={44} color="#C2C9CE" />
+          <View style={[styles.emptyWrap, dark && dl.emptyWrap]}>
+            <Ionicons name="alarm-outline" size={44} color={dark ? ChatDark.meta : '#C2C9CE'} />
           </View>
-          <Text style={styles.emptyTitle}>لا توجد رسائل مجدولة</Text>
-          <Text style={styles.emptySub}>
+          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد رسائل مجدولة</Text>
+          <Text style={[styles.emptySub, dark && dl.emptySub]}>
             اضغط مطولًا على زر الإرسال داخل أي محادثة لجدولة رسالة — هتلاقيها هنا
           </Text>
         </View>
@@ -279,7 +284,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
           keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
           contentContainerStyle={styles.listContent}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          ItemSeparatorComponent={() => <View style={[styles.separator, dark && dl.separator]} />}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -300,8 +305,8 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
         onRequestClose={() => setRescheduling(null)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setRescheduling(null)}>
-          <Pressable style={styles.sheet}>
-            <Text style={styles.sheetTitle}>إعادة جدولة الإرسال</Text>
+          <Pressable style={[styles.sheet, dark && dl.sheet]}>
+            <Text style={[styles.sheetTitle, dark && dl.sheetTitle]}>إعادة جدولة الإرسال</Text>
             {RESCHEDULE_PRESETS.map((p) => (
               <TouchableOpacity
                 key={p.label}
@@ -309,12 +314,13 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
                 onPress={() => applyReschedule(p.at())}
               >
                 <Ionicons name="time-outline" size={18} color="#00A884" />
-                <Text style={styles.sheetPresetText}>{p.label}</Text>
+                <Text style={[styles.sheetPresetText, dark && dl.sheetPresetText]}>{p.label}</Text>
               </TouchableOpacity>
             ))}
           </Pressable>
         </Pressable>
       </Modal>
+      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -498,4 +504,22 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#111B21',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  separator: { backgroundColor: ChatDark.hairline },
+  safeArea: { backgroundColor: ChatDark.bg },
+  centerText: { color: ChatDark.textSub },
+  emptyWrap: { backgroundColor: ChatDark.surface },
+  emptyTitle: { color: ChatDark.text },
+  emptySub: { color: ChatDark.textSub },
+  row: { backgroundColor: ChatDark.surface },
+  chatTitle: { color: ChatDark.text },
+  timeChip: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  previewText: { color: ChatDark.text },
+  byText: { color: ChatDark.meta },
+  sheet: { backgroundColor: ChatDark.surface },
+  sheetTitle: { color: ChatDark.text },
+  sheetPresetText: { color: ChatDark.text },
 });

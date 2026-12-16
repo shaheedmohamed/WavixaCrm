@@ -1,4 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import * as Application from 'expo-application';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authService } from '../services/authService';
 import { unregisterPushToken } from '../services/notifications';
 import { setCallPushUserId } from '../services/callPush';
@@ -26,6 +28,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const initAuth = async () => {
       try {
+        // One-shot forced re-login — baked into THIS build (vc 43) only.
+        // Anyone installing v43 gets their stored session dropped once and
+        // signs in fresh; the stamp makes it single-shot, and the
+        // versionCode check means later APKs never re-trigger the wipe.
+        const RELOGIN_BUILD = '43';
+        if (Application.nativeBuildVersion === RELOGIN_BUILD) {
+          const stamp = `relogin_done_v${RELOGIN_BUILD}`;
+          const done = await AsyncStorage.getItem(stamp).catch(() => null);
+          if (!done) {
+            await unregisterPushToken().catch(() => {});
+            await authService.logout().catch(() => {});
+            await AsyncStorage.setItem(stamp, '1').catch(() => {});
+          }
+        }
+
         const storedToken = await authService.getStoredToken();
         const storedUser = await authService.getStoredUser();
 

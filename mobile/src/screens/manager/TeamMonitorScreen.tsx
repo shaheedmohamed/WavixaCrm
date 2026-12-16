@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -22,7 +23,7 @@ import {
 } from '../../services/managerService';
 import { Conversation } from '../../types/crm';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, StatChip, formatDayTime, formatSeconds } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 type Period = 'today' | '7d' | '30d' | 'all';
 const PERIODS: { key: Period; label: string }[] = [
@@ -39,6 +40,7 @@ interface TeamMonitorScreenProps {
 
 export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, onOpenConversation }) => {
   const [period, setPeriod] = useState<Period>('today');
+  const dark = useDarkMode();
   const [members, setMembers] = useState<AgentPerfMember[]>([]);
   const [totals, setTotals] = useState<{ messages_sent: number; conversations_open: number; awaiting_reply: number; resolved: number; avg_response_seconds: number | null } | null>(null);
   const [agents, setAgents] = useState<ManagerAgent[]>([]);
@@ -119,7 +121,7 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
     const expanded = expandedId === item.id;
     const held = convos[item.id] ?? [];
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, dark && dl.card]}>
         <TouchableOpacity style={styles.cardHead} activeOpacity={0.7} onPress={() => toggleExpand(item.id)}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
@@ -128,17 +130,17 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
             ) : null}
           </View>
           <View style={styles.cardHeadBody}>
-            <Text style={styles.memberName} numberOfLines={1}>{item.name}</Text>
-            <Text style={styles.memberMeta} numberOfLines={1}>
+            <Text style={[styles.memberName, dark && dl.memberName]} numberOfLines={1}>{item.name}</Text>
+            <Text style={[styles.memberMeta, dark && dl.memberMeta]} numberOfLines={1}>
               {item.last_activity_at ? `آخر نشاط ${formatDayTime(item.last_activity_at)}` : 'مفيش نشاط'}
             </Text>
           </View>
-          <View style={[styles.openBadge, item.awaiting_reply > 0 && styles.openBadgeHot]}>
-            <Text style={[styles.openBadgeText, item.awaiting_reply > 0 && styles.openBadgeTextHot]}>
+          <View style={[styles.openBadge, dark && dl.openBadge, item.awaiting_reply > 0 && (dark ? dl.openBadgeHot : styles.openBadgeHot)]}>
+            <Text style={[styles.openBadgeText, dark && dl.openBadgeText, item.awaiting_reply > 0 && styles.openBadgeTextHot]}>
               {item.awaiting_reply > 0 ? `${item.awaiting_reply} مستني` : `${item.conversations_open} مفتوحة`}
             </Text>
           </View>
-          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color="#8696A0" />
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={dark ? ChatDark.meta : '#8696A0'} />
         </TouchableOpacity>
 
         <View style={styles.statsRow}>
@@ -149,13 +151,13 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
         </View>
 
         {expanded ? (
-          <View style={styles.expandBox}>
+          <View style={[styles.expandBox, dark && dl.expandBox]}>
             <TouchableOpacity style={styles.releaseBtn} onPress={() => doRelease(item)}>
               <Ionicons name="exit-outline" size={15} color="#FFFFFF" />
               <Text style={styles.releaseBtnText}>فك المحادثات</Text>
             </TouchableOpacity>
             {held.length === 0 ? (
-              <Text style={styles.noConvText}>مفيش محادثات مفتوحة عنده</Text>
+              <Text style={[styles.noConvText, dark && dl.noConvText]}>مفيش محادثات مفتوحة عنده</Text>
             ) : (
               held.map((c) => (
                 <View key={c.id} style={styles.convRow}>
@@ -163,10 +165,10 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
                     style={styles.convBody}
                     onPress={() => onOpenConversation?.(c as unknown as Conversation)}
                   >
-                    <Text style={styles.convTitle} numberOfLines={1}>
+                    <Text style={[styles.convTitle, dark && dl.convTitle]} numberOfLines={1}>
                       {c.contact_name || (c.contact_phone ? `+${c.contact_phone}` : 'محادثة')}
                     </Text>
-                    <Text style={styles.convSub} numberOfLines={1}>{c.last_message || ''}</Text>
+                    <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>{c.last_message || ''}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.transferBtn} onPress={() => setTransferConv(c)}>
                     <Ionicons name="swap-horizontal" size={16} color={Colors.primary} />
@@ -179,10 +181,10 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
         ) : null}
       </View>
     );
-  }, [expandedId, convos, onOpenConversation, doRelease, toggleExpand]);
+  }, [expandedId, convos, onOpenConversation, doRelease, toggleExpand, dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="مراقبة الفريق"
         sub={totals ? `${totals.conversations_open} محادثة مفتوحة دلوقتي` : 'أداء الفريق المباشر'}
@@ -223,8 +225,8 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
 
       <Modal visible={!!transferConv} transparent animationType="fade" onRequestClose={() => setTransferConv(null)}>
         <View style={styles.modalWrap}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>نقل المحادثة لـ</Text>
+          <View style={[styles.modalCard, dark && dl.modalCard]}>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>نقل المحادثة لـ</Text>
             <FlatList
               data={agents}
               keyExtractor={(a) => String(a.id)}
@@ -235,8 +237,8 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
                     <Text style={styles.agentAvatarText}>{(a.name || '؟').slice(0, 2)}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.agentName}>{a.name}</Text>
-                    <Text style={styles.agentMeta}>
+                    <Text style={[styles.agentName, dark && dl.agentName]}>{a.name}</Text>
+                    <Text style={[styles.agentMeta, dark && dl.agentMeta]}>
                       {a.active_chats ?? 0}/{a.max_active_chats ?? '∞'} محادثة{a.is_full ? ' — ممتلئ' : ''}
                     </Text>
                   </View>
@@ -244,8 +246,8 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
                 </TouchableOpacity>
               )}
             />
-            <TouchableOpacity style={styles.modalCancel} onPress={() => setTransferConv(null)}>
-              <Text style={styles.modalCancelText}>إلغاء</Text>
+            <TouchableOpacity style={[styles.modalCancel, dark && dl.modalCancel]} onPress={() => setTransferConv(null)}>
+              <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>إلغاء</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -387,4 +389,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#F4F6F7',
   },
   modalCancelText: { fontSize: 14, fontWeight: '700', color: '#54656F' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { backgroundColor: ChatDark.surface },
+  memberName: { color: ChatDark.text },
+  memberMeta: { color: ChatDark.meta },
+  openBadge: { backgroundColor: ChatDark.surfaceAlt },
+  openBadgeHot: { backgroundColor: 'rgba(239,68,68,0.16)' },
+  openBadgeText: { color: ChatDark.textSub },
+  expandBox: { borderTopColor: ChatDark.hairline },
+  noConvText: { color: ChatDark.meta },
+  convTitle: { color: ChatDark.text },
+  convSub: { color: ChatDark.meta },
+  modalCard: { backgroundColor: ChatDark.surface },
+  modalTitle: { color: ChatDark.text },
+  agentName: { color: ChatDark.text },
+  agentMeta: { color: ChatDark.meta },
+  modalCancel: { backgroundColor: ChatDark.surfaceAlt },
+  modalCancelText: { color: ChatDark.textSub },
 });

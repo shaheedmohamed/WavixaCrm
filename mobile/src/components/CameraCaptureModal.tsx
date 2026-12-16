@@ -22,6 +22,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PendingMedia } from './MediaComposerModal';
+import { ChatDark } from '../constants/theme';
 
 interface RecentItem {
   id: string;
@@ -539,7 +540,7 @@ const styles = StyleSheet.create({
     height: THUMB,
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: '#1F2C34',
+    backgroundColor: ChatDark.surfaceAlt,
   },
   thumbImg: { width: '100%', height: '100%' },
   thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },

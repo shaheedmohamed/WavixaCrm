@@ -600,7 +600,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 </View>
               ))}
               {pollData && pollData.selectableCount > 1 ? (
-                <Text style={styles.pollHint}>اختيار {pollData.selectableCount} إجابات</Text>
+                <Text style={[styles.pollHint, dark && d.pollHint, dark && d.pollHint]}>اختيار {pollData.selectableCount} إجابات</Text>
               ) : null}
             </View>
           ) : null}
@@ -654,7 +654,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {isUnsupported ? (
             <View style={styles.unsupportedRow}>
               <Ionicons name="alert-circle-outline" size={14} color="#8696A0" />
-              <Text style={styles.unsupportedText}>
+              <Text style={[styles.unsupportedText, dark && d.unsupportedText, dark && d.unsupportedText]}>
                 نوع رسالة غير مدعوم — شوفها في واتساب
               </Text>
             </View>
@@ -707,7 +707,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   }}
                 >
                   <Ionicons name="refresh" size={22} color="#8696A0" />
-                  <Text style={styles.mediaMissingText}>اضغط لإعادة التحميل</Text>
+                  <Text style={[styles.mediaMissingText, dark && d.mediaMissingText, dark && d.mediaMissingText]}>اضغط لإعادة التحميل</Text>
                 </TouchableOpacity>
               ) : null}
               {renderMediaUploadOverlay()}
@@ -717,7 +717,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {isImage && !displayImageUri ? (
             <View style={[type === 'sticker' ? styles.stickerWrap : styles.imageWrap, dark && type !== 'sticker' && d.imageWrap, styles.mediaMissingWrap]}>
               <Ionicons name="image-outline" size={26} color="#8696A0" />
-              <Text style={styles.mediaMissingText}>الصورة غير متاحة</Text>
+              <Text style={[styles.mediaMissingText, dark && d.mediaMissingText, dark && d.mediaMissingText]}>الصورة غير متاحة</Text>
             </View>
           ) : null}
 
@@ -761,7 +761,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                       <Ionicons name="star" size={11} color="#F59E0B" style={{ marginLeft: 3 }} />
                     ) : null}
                     {sentByLabel ? (
-                      <Text style={styles.sentByText} numberOfLines={1}>
+                      <Text style={[styles.sentByText, dark && d.sentByText, dark && d.sentByText]} numberOfLines={1}>
                         · {sentByLabel}
                       </Text>
                     ) : null}
@@ -878,13 +878,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 {formatTime(message.timestamp)}
               </Text>
               {message.edited_at ? (
-                <Text style={styles.editedText}>معدّلة</Text>
+                <Text style={[styles.editedText, dark && d.editedText, dark && d.editedText]}>معدّلة</Text>
               ) : null}
               {message.starred_at ? (
                 <Ionicons name="star" size={11} color="#F59E0B" style={{ marginLeft: 3 }} />
               ) : null}
               {sentByLabel ? (
-                <Text style={styles.sentByText} numberOfLines={1}>
+                <Text style={[styles.sentByText, dark && d.sentByText, dark && d.sentByText]} numberOfLines={1}>
                   · {sentByLabel}
                 </Text>
               ) : null}
@@ -1452,6 +1452,11 @@ const styles = StyleSheet.create({
 // waDark wallpaper is on. Colors come from the shared ChatDark palette so
 // the bubbles stay inside the header's green hue family.
 const d = StyleSheet.create({
+  pollHint: { color: ChatDark.meta },
+  unsupportedText: { color: ChatDark.meta },
+  mediaMissingText: { color: ChatDark.meta },
+  sentByText: { color: ChatDark.meta },
+  editedText: { color: ChatDark.meta },
   bubbleOutgoing: { backgroundColor: ChatDark.bubbleOut },
   bubbleIncoming: { backgroundColor: ChatDark.bubbleIn },
   quoteBox: { backgroundColor: ChatDark.inset },

@@ -826,7 +826,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
                   <View style={styles.recordingInfo}>
                     <Text
-                      style={[styles.cancelHint, willCancel && styles.cancelHintActive]}
+                      style={[styles.cancelHint, dark && d.cancelHint, willCancel && styles.cancelHintActive]}
                       numberOfLines={1}
                     >
                       {willCancel ? 'اتركه للإلغاء' : 'اسحب للإلغاء'}
@@ -1150,6 +1150,7 @@ const styles = StyleSheet.create({
 
 // WhatsApp dark-theme overrides — waDark wallpaper on.
 const d = StyleSheet.create({
+  cancelHint: { color: ChatDark.meta },
   composerPill: { backgroundColor: ChatDark.surface },
   recordingPill: { backgroundColor: ChatDark.surface },
   textInput: { color: ChatDark.text },

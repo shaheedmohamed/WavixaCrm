@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChatDark } from '../constants/theme';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -78,7 +79,7 @@ const styles = StyleSheet.create({
     height: 162,
     borderRadius: 10,
     overflow: 'hidden',
-    backgroundColor: '#131F26',
+    backgroundColor: ChatDark.insetBg,
     marginBottom: 4,
     justifyContent: 'space-between',
   },
@@ -86,7 +87,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#182730',
+    backgroundColor: ChatDark.bubbleIn,
   },
   overlay: {
     ...StyleSheet.absoluteFill,

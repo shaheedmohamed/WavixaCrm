@@ -9,6 +9,8 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Message } from '../types/crm';
+import { ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 const toDate = (v: string | number | null | undefined): Date | null => {
   if (v == null) return null;
@@ -46,6 +48,7 @@ export const MessageInfoModal: React.FC<{
   onClose: () => void;
 }> = ({ message, onClose }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   if (!message) return null;
 
   const sentAt =
@@ -57,19 +60,19 @@ export const MessageInfoModal: React.FC<{
 
   const rows = [
     {
-      icon: <Ionicons name="checkmark" size={22} color={reachedServer ? '#8696A0' : '#C6CDD2'} />,
+      icon: <Ionicons name="checkmark" size={22} color={reachedServer ? (dark ? ChatDark.meta : '#8696A0') : (dark ? ChatDark.hairline : '#C6CDD2')} />,
       label: 'وصل لخادم واتساب',
       time: reachedServer ? fmtStamp(sentAt) : '—',
       active: reachedServer,
     },
     {
-      icon: <Ionicons name="checkmark-done" size={22} color={readAt || deliveredAt ? '#8696A0' : '#C6CDD2'} />,
+      icon: <Ionicons name="checkmark-done" size={22} color={readAt || deliveredAt ? (dark ? ChatDark.meta : '#8696A0') : (dark ? ChatDark.hairline : '#C6CDD2')} />,
       label: 'تم التوصيل',
       time: fmtStamp(deliveredAt),
       active: !!deliveredAt,
     },
     {
-      icon: <Ionicons name="checkmark-done" size={22} color={readAt ? '#53BDEB' : '#C6CDD2'} />,
+      icon: <Ionicons name="checkmark-done" size={22} color={readAt ? '#53BDEB' : (dark ? ChatDark.hairline : '#C6CDD2')} />,
       label: 'تمت القراءة',
       time: fmtStamp(readAt),
       active: !!readAt,
@@ -87,26 +90,26 @@ export const MessageInfoModal: React.FC<{
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 8 }]}
+          style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 8 }]}
           onPress={() => {}}
         >
-          <View style={styles.grabber} />
-          <Text style={styles.title}>معلومات الرسالة</Text>
+          <View style={[styles.grabber, dark && dl.grabber]} />
+          <Text style={[styles.title, dark && dl.title]}>معلومات الرسالة</Text>
 
           {/* Mini bubble preview */}
           <View style={styles.bubbleWrap}>
-            <View style={styles.bubble}>
-              <Text style={styles.bubbleText} numberOfLines={4}>
+            <View style={[styles.bubble, dark && dl.bubble]}>
+              <Text style={[styles.bubbleText, dark && dl.bubbleText]} numberOfLines={4}>
                 {previewText}
               </Text>
             </View>
           </View>
 
           {rows.map((r) => (
-            <View key={r.label} style={styles.row}>
+            <View key={r.label} style={[styles.row, dark && dl.row]}>
               <View style={styles.rowTexts}>
-                <Text style={styles.rowLabel}>{r.label}</Text>
-                <Text style={[styles.rowTime, !r.active && styles.rowTimeDim]}>
+                <Text style={[styles.rowLabel, dark && dl.rowLabel]}>{r.label}</Text>
+                <Text style={[styles.rowTime, dark && dl.rowTime, !r.active && (dark ? dl.rowTimeDim : styles.rowTimeDim)]}>
                   {r.time}
                 </Text>
               </View>
@@ -132,15 +135,15 @@ export const MessageInfoModal: React.FC<{
 
           {message.revoked_at ? (
             <View style={styles.failedRow}>
-              <MaterialCommunityIcons name="delete-outline" size={18} color="#8696A0" />
-              <Text style={[styles.failedText, { color: '#8696A0' }]}>
+              <MaterialCommunityIcons name="delete-outline" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
+              <Text style={[styles.failedText, { color: dark ? ChatDark.meta : '#8696A0' }]}>
                 حُذفت للجميع {fmtStamp(toDate(message.revoked_at as any))}
               </Text>
             </View>
           ) : null}
 
-          <View style={styles.statusLine}>
-            <Text style={styles.statusText}>
+          <View style={[styles.statusLine, dark && dl.statusLine]}>
+            <Text style={[styles.statusText, dark && dl.statusText]}>
               الحالة الحالية: {STATUS_LABEL[status] || status}
             </Text>
           </View>
@@ -247,4 +250,20 @@ const styles = StyleSheet.create({
     color: '#8696A0',
     textAlign: 'center',
   },
+});
+
+
+// «الوضع الداكن» — الميني بابل بياخد لون الفقاعة الصادرة الداكنة زي الشات.
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  grabber: { backgroundColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  bubble: { backgroundColor: ChatDark.bubbleOut },
+  bubbleText: { color: ChatDark.text },
+  row: { borderTopColor: ChatDark.hairline },
+  rowLabel: { color: ChatDark.text },
+  rowTime: { color: ChatDark.textSub },
+  rowTimeDim: { color: ChatDark.hairline },
+  statusLine: { borderTopColor: ChatDark.hairline },
+  statusText: { color: ChatDark.meta },
 });

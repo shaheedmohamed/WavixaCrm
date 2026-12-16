@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 import { EmptyState, formatSeconds, LoadingCenter, ManagerHeader, Pill, StatChip } from './managerUi';
 import { AgentPerformance, AgentPerfMember, getAgentPerformance } from '../../services/managerService';
 
@@ -24,14 +25,16 @@ const Stars: React.FC<{ value: number | null }> = ({ value }) => {
   );
 };
 
-const MemberCard: React.FC<{ m: AgentPerfMember; rank: number }> = ({ m, rank }) => (
-  <View style={st.card}>
+const MemberCard: React.FC<{ m: AgentPerfMember; rank: number }> = ({ m, rank }) => {
+  const dark = useDarkMode();
+  return (
+  <View style={[st.card, dark && dl.card]}>
     <View style={st.cardHead}>
-      <View style={st.rankBadge}>
+      <View style={[st.rankBadge, dark && dl.rankBadge]}>
         <Text style={st.rankText}>{rank}</Text>
       </View>
       <View style={{ flex: 1, alignItems: 'flex-end' }}>
-        <Text style={st.name} numberOfLines={1}>{m.name}</Text>
+        <Text style={[st.name, dark && dl.name]} numberOfLines={1}>{m.name}</Text>
         <Stars value={m.avg_rating} />
       </View>
       <Text style={st.score}>{m.avg_rating != null ? m.avg_rating.toFixed(1) : '—'}</Text>
@@ -43,10 +46,12 @@ const MemberCard: React.FC<{ m: AgentPerfMember; rank: number }> = ({ m, rank })
       <StatChip label="متوسط الرد" value={formatSeconds(m.avg_response_seconds)} />
     </View>
   </View>
-);
+  );
+};
 
 export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [period, setPeriod] = useState<Period>('7d');
+  const dark = useDarkMode();
   const [perf, setPerf] = useState<AgentPerformance | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -65,7 +70,7 @@ export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const members = [...(perf?.members ?? [])].sort((a, b) => (b.avg_rating ?? -1) - (a.avg_rating ?? -1));
 
   return (
-    <View style={st.safeArea}>
+    <View style={[st.safeArea, dark && dl.safeArea]}>
       <ManagerHeader title="تقييمات الموظفين" sub="ترتيب حسب متوسط التقييم" icon="star" onBack={onBack} />
       <View style={st.periodRow}>
         {PERIODS.map((p) => (
@@ -97,4 +102,12 @@ const st = StyleSheet.create({
   name: { fontSize: 14.5, fontWeight: '800', color: '#111B21', marginBottom: 3 },
   score: { fontSize: 18, fontWeight: '800', color: '#F59E0B', minWidth: 34, textAlign: 'center' },
   chipsRow: { flexDirection: 'row', gap: 6 },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { borderColor: ChatDark.hairline },
+  rankBadge: { backgroundColor: 'rgba(245,158,11,0.16)' },
+  name: { color: ChatDark.text },
 });

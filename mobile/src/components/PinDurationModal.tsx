@@ -1,7 +1,8 @@
 import React from 'react';
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface PinDurationModalProps {
   visible: boolean;
@@ -14,6 +15,7 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
   onClose,
   onSelectDuration,
 }) => {
+  const dark = useDarkMode();
   const options = [
     { label: '٢٤ ساعة', seconds: 86400 },
     { label: '٧ أيام (مستحسن)', seconds: 604800, recommended: true },
@@ -23,18 +25,18 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.card}>
-          <View style={styles.iconWrap}>
+        <View style={[styles.card, dark && dl.card]}>
+          <View style={[styles.iconWrap, dark && dl.iconWrap]}>
             <MaterialCommunityIcons name="pin" size={26} color={Colors.primary} />
           </View>
-          <Text style={styles.title}>مدة تثبيت الرسالة</Text>
-          <Text style={styles.subtitle}>يمكنك إلغاء تثبيت الرسالة في أي وقت</Text>
+          <Text style={[styles.title, dark && dl.title]}>مدة تثبيت الرسالة</Text>
+          <Text style={[styles.subtitle, dark && dl.subtitle]}>يمكنك إلغاء تثبيت الرسالة في أي وقت</Text>
 
           <View style={styles.optionsWrap}>
             {options.map((opt) => (
               <TouchableOpacity
                 key={opt.seconds}
-                style={[styles.optionBtn, opt.recommended && styles.optionBtnRecommended]}
+                style={[styles.optionBtn, dark && dl.optionBtn, opt.recommended && (dark ? dl.optionBtnRecommended : styles.optionBtnRecommended)]}
                 onPress={() => {
                   onSelectDuration(opt.seconds);
                   onClose();
@@ -44,7 +46,8 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
                 <Text
                   style={[
                     styles.optionText,
-                    opt.recommended && styles.optionTextRecommended,
+                    dark && dl.optionText,
+                    opt.recommended && (dark ? dl.optionTextRecommended : styles.optionTextRecommended),
                   ]}
                 >
                   {opt.label}
@@ -54,7 +57,7 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
           </View>
 
           <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-            <Text style={styles.cancelText}>إلغاء</Text>
+            <Text style={[styles.cancelText, dark && dl.cancelText]}>إلغاء</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -139,4 +142,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  iconWrap: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  title: { color: ChatDark.text },
+  subtitle: { color: ChatDark.textSub },
+  optionBtn: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  optionBtnRecommended: { borderColor: Colors.primary, backgroundColor: 'rgba(0,168,132,0.14)' },
+  optionText: { color: ChatDark.text },
+  optionTextRecommended: { color: '#00A884' },
+  cancelText: { color: ChatDark.meta },
 });

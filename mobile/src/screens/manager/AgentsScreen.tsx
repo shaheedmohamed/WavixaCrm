@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -26,7 +27,7 @@ import {
   updateAgent,
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface AgentsScreenProps {
   onBack: () => void;
@@ -36,6 +37,7 @@ const emptyForm: AgentPayload = { name: '', email: '', password: '', assigned_se
 
 export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
   const [agents, setAgents] = useState<ManagerAgent[]>([]);
+  const dark = useDarkMode();
   const [groups, setGroups] = useState<CrmGroup[]>([]);
   const [devices, setDevices] = useState<ManagerDevice[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,14 +135,14 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
   }, []);
 
   const renderAgent = useCallback(({ item }: { item: ManagerAgent }) => (
-    <View style={styles.card}>
-      <View style={styles.avatar}>
+    <View style={[styles.card, dark && dl.card]}>
+      <View style={[styles.avatar, dark && dl.avatar]}>
         <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
       </View>
       <View style={styles.cardBody}>
-        <Text style={styles.agentName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.agentMeta} numberOfLines={1}>{item.email}</Text>
-        <Text style={styles.agentMeta} numberOfLines={1}>
+        <Text style={[styles.agentName, dark && dl.agentName]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[styles.agentMeta, dark && dl.agentMeta]} numberOfLines={1}>{item.email}</Text>
+        <Text style={[styles.agentMeta, dark && dl.agentMeta]} numberOfLines={1}>
           {item.group_name || 'من غير جروب'} • {item.active_chats ?? 0}/{item.max_active_chats ?? '∞'} محادثة
           {item.status === 'inactive' ? ' • موقوف' : ''}
         </Text>
@@ -152,10 +154,10 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
         <Ionicons name="trash-outline" size={19} color="#DC2626" />
       </TouchableOpacity>
     </View>
-  ), [openEdit, doDelete]);
+  ), [openEdit, doDelete, dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="الموظفون"
         sub={`${agents.length} عضو في الفريق`}
@@ -186,62 +188,62 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
 
       <Modal visible={!!editing} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
         <KeyboardSafeView style={styles.modalWrap}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{editing === 'new' ? 'عضو جديد' : 'تعديل العضو'}</Text>
+          <View style={[styles.modalCard, dark && dl.modalCard]}>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{editing === 'new' ? 'عضو جديد' : 'تعديل العضو'}</Text>
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 460 }}>
-              <Text style={styles.fieldLabel}>الاسم</Text>
-              <TextInput style={styles.input} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم الموظف" textAlign="right" />
-              <Text style={styles.fieldLabel}>الإيميل</Text>
-              <TextInput style={styles.input} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="email@example.com" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
-              <Text style={styles.fieldLabel}>{editing === 'new' ? 'الباسورد' : 'باسورد جديد (اتركه فاضي لو مش هتغيره)'}</Text>
-              <TextInput style={styles.input} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="••••••" secureTextEntry textAlign="right" />
-              <Text style={styles.fieldLabel}>حد المحادثات المفتوحة</Text>
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الاسم</Text>
+              <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم الموظف" textAlign="right" />
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الإيميل</Text>
+              <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="email@example.com" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{editing === 'new' ? 'الباسورد' : 'باسورد جديد (اتركه فاضي لو مش هتغيره)'}</Text>
+              <TextInput style={[styles.input, dark && dl.input]} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="••••••" secureTextEntry textAlign="right" />
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>حد المحادثات المفتوحة</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, dark && dl.input]}
                 value={form.max_active_chats != null ? String(form.max_active_chats) : ''}
                 onChangeText={(t) => setForm((f) => ({ ...f, max_active_chats: t ? parseInt(t, 10) || null : null }))}
                 placeholder="5 (الافتراضي)"
                 keyboardType="number-pad"
                 textAlign="right"
               />
-              <Text style={styles.fieldLabel}>الجروب</Text>
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الجروب</Text>
               <View style={styles.chipsWrap}>
                 <TouchableOpacity
-                  style={[styles.chip, form.group_id == null && styles.chipActive]}
+                  style={[styles.chip, dark && dl.chip, form.group_id == null && styles.chipActive]}
                   onPress={() => setForm((f) => ({ ...f, group_id: null }))}
                 >
-                  <Text style={[styles.chipText, form.group_id == null && styles.chipTextActive]}>من غير جروب</Text>
+                  <Text style={[styles.chipText, dark && dl.chipText, form.group_id == null && styles.chipTextActive]}>من غير جروب</Text>
                 </TouchableOpacity>
                 {groups.map((g) => (
                   <TouchableOpacity
                     key={g.id}
-                    style={[styles.chip, form.group_id === g.id && styles.chipActive]}
+                    style={[styles.chip, dark && dl.chip, form.group_id === g.id && styles.chipActive]}
                     onPress={() => setForm((f) => ({ ...f, group_id: g.id }))}
                   >
-                    <Text style={[styles.chipText, form.group_id === g.id && styles.chipTextActive]}>{g.name}</Text>
+                    <Text style={[styles.chipText, dark && dl.chipText, form.group_id === g.id && styles.chipTextActive]}>{g.name}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
-              <Text style={styles.fieldLabel}>الأجهزة المسموح بيها</Text>
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الأجهزة المسموح بيها</Text>
               <View style={styles.chipsWrap}>
                 {devices.map((d) => {
                   const on = (form.assigned_sessions ?? []).includes(d.id);
                   return (
-                    <TouchableOpacity key={d.id} style={[styles.chip, on && styles.chipActive]} onPress={() => toggleSession(d.id)}>
-                      <Text style={[styles.chipText, on && styles.chipTextActive]}>
+                    <TouchableOpacity key={d.id} style={[styles.chip, dark && dl.chip, on && styles.chipActive]} onPress={() => toggleSession(d.id)}>
+                      <Text style={[styles.chipText, dark && dl.chipText, on && styles.chipTextActive]}>
                         {d.device_name || d.phone_number || `جهاز ${d.id}`}
                       </Text>
                     </TouchableOpacity>
                   );
                 })}
-                {devices.length === 0 ? <Text style={styles.agentMeta}>مفيش أجهزة</Text> : null}
+                {devices.length === 0 ? <Text style={[styles.agentMeta, dark && dl.agentMeta]}>مفيش أجهزة</Text> : null}
               </View>
               {editing !== 'new' && editing ? (
                 <TouchableOpacity
-                  style={[styles.chip, form.status === 'inactive' && styles.chipDanger, { alignSelf: 'flex-end', marginTop: 10 }]}
+                  style={[styles.chip, dark && dl.chip, form.status === 'inactive' && styles.chipDanger, { alignSelf: 'flex-end', marginTop: 10 }]}
                   onPress={() => setForm((f) => ({ ...f, status: f.status === 'inactive' ? 'active' : 'inactive' }))}
                 >
-                  <Text style={[styles.chipText, form.status === 'inactive' && { color: '#FFFFFF' }]}>
+                  <Text style={[styles.chipText, dark && dl.chipText, form.status === 'inactive' && { color: '#FFFFFF' }]}>
                     {form.status === 'inactive' ? 'موقوف — اضغط للتفعيل' : 'شغال — اضغط للإيقاف'}
                   </Text>
                 </TouchableOpacity>
@@ -251,8 +253,8 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
               <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={save}>
                 <Text style={styles.saveBtnText}>{saving ? 'جاري الحفظ...' : 'حفظ'}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.cancelBtn} onPress={() => setEditing(null)}>
-                <Text style={styles.cancelBtnText}>إلغاء</Text>
+              <TouchableOpacity style={[styles.cancelBtn, dark && dl.cancelBtn]} onPress={() => setEditing(null)}>
+                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>إلغاء</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -342,4 +344,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cancelBtnText: { color: '#54656F', fontSize: 14.5, fontWeight: '700' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { backgroundColor: ChatDark.surface },
+  avatar: { backgroundColor: 'rgba(59,130,246,0.18)' },
+  agentName: { color: ChatDark.text },
+  agentMeta: { color: ChatDark.meta },
+  modalCard: { backgroundColor: ChatDark.surface },
+  modalTitle: { color: ChatDark.text },
+  fieldLabel: { color: ChatDark.textSub },
+  input: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text },
+  chip: { backgroundColor: ChatDark.surfaceAlt, borderColor: ChatDark.hairline },
+  chipText: { color: ChatDark.textSub },
+  cancelBtn: { backgroundColor: ChatDark.surfaceAlt },
+  cancelBtnText: { color: ChatDark.textSub },
 });

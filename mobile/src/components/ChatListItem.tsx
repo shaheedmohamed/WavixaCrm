@@ -330,13 +330,13 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
           )}
 
           {unreadTotal > 0 ? (
-            <View style={[styles.unreadBadge, isMuted && styles.unreadBadgeMuted]}>
+            <View style={[styles.unreadBadge, isMuted && (dark ? dl.unreadBadgeMuted : styles.unreadBadgeMuted)]}>
               <Text style={styles.unreadCount}>
                 {unreadTotal > 99 ? '99+' : unreadTotal}
               </Text>
             </View>
           ) : isMarkedUnread ? (
-            <View style={[styles.unreadDot, isMuted && styles.unreadBadgeMuted]} />
+            <View style={[styles.unreadDot, isMuted && (dark ? dl.unreadBadgeMuted : styles.unreadBadgeMuted)]} />
           ) : null}
         </View>
       </View>
@@ -586,6 +586,7 @@ const styles = StyleSheet.create({
 // (unread green, typing green, favorite heart, warning red) keep their
 // colors, surfaces and text move to the shared palette.
 const dl = StyleSheet.create({
+  unreadBadgeMuted: { backgroundColor: ChatDark.surfaceAlt },
   card: { backgroundColor: ChatDark.bg, borderBottomColor: ChatDark.hairline },
   cardSelected: { backgroundColor: 'rgba(0,168,132,0.16)' },
   selectCircle: { borderColor: ChatDark.meta, backgroundColor: 'transparent' },

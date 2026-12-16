@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   FlatList,
   RefreshControl,
@@ -11,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { AuditLogRow, adminAuditLogs, getAuditLogs } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface AuditLogScreenProps {
   onBack: () => void;
@@ -33,6 +34,7 @@ const ACTION_LABELS: Record<string, string> = {
 
 export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin }) => {
   const [logs, setLogs] = useState<AuditLogRow[]>([]);
+  const dark = useDarkMode();
   const [actions, setActions] = useState<string[]>([]);
   const [action, setAction] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -64,25 +66,25 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
   }, [action]);
 
   const renderLog = useCallback(({ item }: { item: AuditLogRow }) => (
-    <View style={styles.card}>
+    <View style={[styles.card, dark && dl.card]}>
       <View style={styles.cardHead}>
-        <Text style={styles.actor} numberOfLines={1}>{item.actor_name || `مستخدم ${item.actor_id ?? ''}`}</Text>
-        <Text style={styles.time}>{formatDayTime(item.created_at)}</Text>
+        <Text style={[styles.actor, dark && dl.actor]} numberOfLines={1}>{item.actor_name || `مستخدم ${item.actor_id ?? ''}`}</Text>
+        <Text style={[styles.time, dark && dl.time]}>{formatDayTime(item.created_at)}</Text>
       </View>
       <Text style={styles.action}>
         {ACTION_LABELS[item.action] ?? item.action}
         {item.conversation_id ? ` • محادثة #${item.conversation_id}` : ''}
       </Text>
       {item.meta ? (
-        <Text style={styles.meta} numberOfLines={2}>
+        <Text style={[styles.meta, dark && dl.meta]} numberOfLines={2}>
           {Object.entries(item.meta).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('  ')}
         </Text>
       ) : null}
     </View>
-  ), []);
+  ), [dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="سجل التدقيق"
         sub={admin ? 'كل حسابات المنصة' : 'نشاط حسابك'}
@@ -93,7 +95,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
 
       <View style={styles.searchWrap}>
         <TextInput
-          style={styles.searchInput}
+          style={[styles.searchInput, dark && dl.searchInput]}
           value={q}
           onChangeText={setQ}
           onSubmitEditing={() => load('initial')}
@@ -169,4 +171,14 @@ const styles = StyleSheet.create({
   time: { fontSize: 10.5, color: '#8696A0' },
   action: { fontSize: 12.5, fontWeight: '700', color: Colors.primaryDark, textAlign: 'right' },
   meta: { fontSize: 11, color: '#8696A0', textAlign: 'right' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  searchInput: { backgroundColor: ChatDark.surface, color: ChatDark.text, borderColor: ChatDark.hairline },
+  card: { backgroundColor: ChatDark.surface },
+  actor: { color: ChatDark.text },
+  time: { color: ChatDark.meta },
+  meta: { color: ChatDark.meta },
 });

@@ -17,7 +17,8 @@ import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { requestOpenConversation } from '../services/pushNav';
 import { Conversation, Message } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ForwardModalProps {
   visible: boolean;
@@ -41,6 +42,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation[]>([]);
   const [search, setSearch] = useState('');
@@ -226,30 +228,30 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   };
 
   const renderCheck = (on: boolean) => (
-    <View style={[styles.check, on && styles.checkOn]}>
+    <View style={[styles.check, dark && dl.check, on && styles.checkOn]}>
       {on ? <Ionicons name="checkmark" size={14} color="#FFFFFF" /> : null}
     </View>
   );
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <KeyboardSafeView style={[styles.container, { paddingTop: Math.max(insets.top, 10) }]}>
-        <View style={styles.header}>
+      <KeyboardSafeView style={[styles.container, dark && dl.container, { paddingTop: Math.max(insets.top, 10) }]}>
+        <View style={[styles.header, dark && dl.header]}>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-            <Ionicons name="close" size={22} color="#111B21" />
+            <Ionicons name="close" size={22} color={dark ? ChatDark.text : '#111B21'} />
           </TouchableOpacity>
-          <Text style={styles.title}>إعادة توجيه إلى...</Text>
+          <Text style={[styles.title, dark && dl.title]}>إعادة توجيه إلى...</Text>
           {selected.length > 0 ? (
-            <Text style={styles.count}>{selected.length}</Text>
+            <Text style={[styles.count, dark && dl.count]}>{selected.length}</Text>
           ) : null}
         </View>
 
-        <View style={styles.searchWrap}>
-          <Ionicons name="search" size={16} color="#8696A0" />
+        <View style={[styles.searchWrap, dark && dl.searchWrap]}>
+          <Ionicons name="search" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
           <TextInput
-            style={styles.search}
+            style={[styles.search, dark && dl.search]}
             placeholder="ابحث في المحادثات أو اكتب رقم..."
-            placeholderTextColor="#8696A0"
+            placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
             value={search}
             onChangeText={setSearch}
             textAlign="right"
@@ -267,17 +269,17 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             ListHeaderComponent={
               phoneQuery ? (
                 <TouchableOpacity
-                  style={styles.row}
+                  style={[styles.row, dark && dl.row]}
                   onPress={pickPhone}
                   disabled={sending || starting}
                   activeOpacity={0.7}
                 >
-                  <View style={styles.phoneIcon}>
+                  <View style={[styles.phoneIcon, dark && dl.phoneIcon]}>
                     <Ionicons name="person-add" size={20} color={Colors.primary} />
                   </View>
                   <View style={styles.rowInfo}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>إرسال إلى رقم جديد</Text>
-                    <Text style={styles.rowSub} numberOfLines={1}>+{phoneQuery}</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]} numberOfLines={1}>إرسال إلى رقم جديد</Text>
+                    <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>+{phoneQuery}</Text>
                   </View>
                   {starting ? (
                     <ActivityIndicator size="small" color={Colors.primary} />
@@ -289,8 +291,8 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             }
             ListEmptyComponent={
               <View style={styles.empty}>
-                <MaterialCommunityIcons name="chat-outline" size={44} color="#8696A0" />
-                <Text style={styles.emptyText}>
+                <MaterialCommunityIcons name="chat-outline" size={44} color={dark ? ChatDark.meta : '#8696A0'} />
+                <Text style={[styles.emptyText, dark && dl.emptyText]}>
                   {search.trim() ? 'لا توجد نتائج' : 'لا توجد محادثات'}
                 </Text>
               </View>
@@ -299,16 +301,16 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
               const on = isSelected(item.id);
               return (
                 <TouchableOpacity
-                  style={[styles.row, on && styles.rowOn]}
+                  style={[styles.row, dark && dl.row, on && (dark ? dl.rowOn : styles.rowOn)]}
                   onPress={() => toggle(item)}
                   disabled={sending || starting}
                   activeOpacity={0.7}
                 >
-                  <ChatAvatar conversation={item} title={title(item)} size={44} />
+                  <ChatAvatar conversation={item} title={title(item)} size={44} dark={dark} />
                   <View style={styles.rowInfo}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>{title(item)}</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]} numberOfLines={1}>{title(item)}</Text>
                     {item.contact_phone ? (
-                      <Text style={styles.rowSub} numberOfLines={1}>+{item.contact_phone}</Text>
+                      <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>+{item.contact_phone}</Text>
                     ) : null}
                   </View>
                   {renderCheck(on)}
@@ -319,12 +321,12 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
         )}
 
         {selected.length > 0 ? (
-          <View style={styles.noteWrap}>
-            <Ionicons name="create-outline" size={16} color="#8696A0" />
+          <View style={[styles.noteWrap, dark && dl.noteWrap]}>
+            <Ionicons name="create-outline" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
             <TextInput
-              style={styles.noteInput}
+              style={[styles.noteInput, dark && dl.noteInput]}
               placeholder="رسالة إضافية مع التحويل (اختياري) — مثل كود الأوردر"
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               value={note}
               onChangeText={setNote}
               textAlign="right"
@@ -494,4 +496,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  container: { backgroundColor: ChatDark.bg },
+  header: { borderBottomColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  count: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  searchWrap: { backgroundColor: ChatDark.surfaceAlt },
+  search: { color: ChatDark.text },
+  row: { borderBottomColor: ChatDark.hairline },
+  rowOn: { backgroundColor: 'rgba(0,168,132,0.14)' },
+  phoneIcon: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  rowTitle: { color: ChatDark.text },
+  rowSub: { color: ChatDark.textSub },
+  check: { borderColor: ChatDark.hairline },
+  emptyText: { color: ChatDark.textSub },
+  noteWrap: { backgroundColor: ChatDark.surfaceAlt },
+  noteInput: { color: ChatDark.text },
 });

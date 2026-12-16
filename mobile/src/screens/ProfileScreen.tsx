@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
 import {
   View,
   Text,
@@ -13,7 +14,7 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 import { Config } from '../constants/config';
 import { chatPrefs } from '../services/chatPrefs';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
@@ -23,12 +24,20 @@ import type { ManagerRoute } from './manager/ManagerHubScreen';
 
 interface ProfileScreenProps {
   onBack: () => void;
+  onNavTab?: (target: NavTarget) => void;
   onOpenManager?: (route: ManagerRoute) => void;
 }
 
 type SettingsPage = 'hub' | 'account' | 'display' | 'support' | 'manage';
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenManager }) => {
+// Pastel icon chips (#DBEAFE-style) read as glowing rectangles on dark —
+// re-emit them as the same hue at ~16% alpha so they sit inside the card.
+const tint16 = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},0.16)`;
+};
+
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, onOpenManager }) => {
   const { user, logout, isAgent, isAdmin } = useAuth();
   const insets = useSafeAreaInsets();
   const [page, setPage] = useState<SettingsPage>('hub');
@@ -38,6 +47,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   // Live «الوضع الداكن» pref — flipping the switch notifies every subscribed
   // surface (chat room, chat list, sheets) so they restyle without remounting.
   const waDarkWallpaper = useDarkMode();
+  const dark = waDarkWallpaper;
   const [supportVisible, setSupportVisible] = useState(false);
 
   const handleLogout = () => {
@@ -66,40 +76,40 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   };
 
   const renderNavRow = (o: { icon: string; color: string; bg: string; label: string; sub?: string; onPress: () => void; danger?: boolean; last?: boolean }) => { const { icon, color, bg, label, sub, onPress, danger, last } = o; return (
-    <TouchableOpacity style={[styles.navRow, last && { borderBottomWidth: 0 }]} onPress={onPress} activeOpacity={0.7}>
-      <Ionicons name="chevron-back" size={18} color={danger ? '#EF4444' : '#8696A0'} />
+    <TouchableOpacity style={[styles.navRow, dark && dl.navRow, last && { borderBottomWidth: 0 }]} onPress={onPress} activeOpacity={0.7}>
+      <Ionicons name="chevron-back" size={18} color={danger ? '#EF4444' : dark ? ChatDark.meta : '#8696A0'} />
       <View style={styles.navBody}>
-        <Text style={[styles.navLabel, danger && { color: '#EF4444' }]}>{label}</Text>
-        {sub ? <Text style={styles.navSub} numberOfLines={1}>{sub}</Text> : null}
+        <Text style={[styles.navLabel, dark && dl.navLabel, danger && { color: '#EF4444' }]}>{label}</Text>
+        {sub ? <Text style={[styles.navSub, dark && dl.navSub]} numberOfLines={1}>{sub}</Text> : null}
       </View>
-      <View style={[styles.navIcon, { backgroundColor: bg }]}>
+      <View style={[styles.navIcon, { backgroundColor: dark ? tint16(bg) : bg }]}>
         <Ionicons name={icon as never} size={20} color={color} />
       </View>
     </TouchableOpacity>
   ); };
 
   const renderPrefRow = (o: { icon: string; label: string; hint: string; value: boolean; onChange: (v: boolean) => void; last?: boolean }) => { const { icon, label, hint, value, onChange, last } = o; return (
-    <View style={[styles.prefRow, last && { borderBottomWidth: 0 }]}>
+    <View style={[styles.prefRow, dark && dl.prefRow, last && { borderBottomWidth: 0 }]}>
       <Switch
         value={value}
         onValueChange={onChange}
-        trackColor={{ false: '#D1D5DB', true: Colors.primary }}
+        trackColor={{ false: dark ? ChatDark.hairline : '#D1D5DB', true: Colors.primary }}
         thumbColor="#FFFFFF"
       />
       <View style={styles.prefBody}>
         <View style={styles.prefLabelRow}>
-          <Text style={styles.prefLabel}>{label}</Text>
-          <Ionicons name={icon as never} size={18} color={Colors.primary} />
+          <Text style={[styles.prefLabel, dark && dl.prefLabel]}>{label}</Text>
+          <Ionicons name={icon as never} size={18} color={dark ? '#00A884' : Colors.primary} />
         </View>
-        <Text style={styles.prefHint}>{hint}</Text>
+        <Text style={[styles.prefHint, dark && dl.prefHint]}>{hint}</Text>
       </View>
     </View>
   ); };
 
   const renderInfoRow = (o: { label: string; value: string; last?: boolean }) => { const { label, value, last } = o; return (
-    <View style={[styles.infoRow, last && { borderBottomWidth: 0 }]}>
-      <Text style={styles.infoValue}>{value}</Text>
-      <Text style={styles.infoLabel}>{label}</Text>
+    <View style={[styles.infoRow, dark && dl.infoRow, last && { borderBottomWidth: 0 }]}>
+      <Text style={[styles.infoValue, dark && dl.infoValue]}>{value}</Text>
+      <Text style={[styles.infoLabel, dark && dl.infoLabel]}>{label}</Text>
     </View>
   ); };
 
@@ -113,12 +123,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
         <View style={{ width: 32 }} />
       </View>
 
-      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 24) }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={[styles.content, dark && dl.content]} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 24) }} showsVerticalScrollIndicator={false}>
 
         {page === 'hub' && (
           <>
             {/* Compact profile card */}
-            <View style={styles.userCard}>
+            <View style={[styles.userCard, dark && dl.userCard]}>
               <View style={styles.avatarWrap}>
                 {user?.avatar ? (
                   <Image source={{ uri: user.avatar }} style={styles.avatar} />
@@ -127,32 +137,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
                     <Text style={styles.avatarLetter}>{user?.name ? user.name.charAt(0).toUpperCase() : 'C'}</Text>
                   </View>
                 )}
-                <View style={styles.onlineDot} />
+                <View style={[styles.onlineDot, dark && dl.onlineDot]} />
               </View>
-              <Text style={styles.userName}>{user?.name || 'مستخدم'}</Text>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{isAgent ? 'موظف خدمة عملاء' : 'مدير النظام'}</Text>
+              <Text style={[styles.userName, dark && dl.userName]}>{user?.name || 'مستخدم'}</Text>
+              <View style={[styles.badge, dark && dl.badge]}>
+                <Text style={[styles.badgeText, dark && dl.badgeText]}>{isAgent ? 'موظف خدمة عملاء' : 'مدير النظام'}</Text>
               </View>
             </View>
 
             {/* Settings nav */}
-            <View style={styles.navCard}>
+            <View style={[styles.navCard, dark && dl.navCard]}>
               {renderNavRow({ icon: 'person-circle', color: '#1D4ED8', bg: '#DBEAFE', label: 'بيانات الحساب', sub: 'المعرّف والصلاحيات والمجموعة', onPress: () => setPage('account') })}
               {renderNavRow({ icon: 'color-palette', color: '#6D28D9', bg: '#EDE9FE', label: 'تفضيلات العرض', sub: 'المجموعات، العداد، الأشرطة', onPress: () => setPage('display') })}
               {!isAgent && onOpenManager ? renderNavRow({ icon: 'briefcase', color: '#B45309', bg: '#FEF3C7', label: 'إدارة النظام', sub: 'الأجهزة، الموظفين، الباقات والمزيد', onPress: () => setPage('manage') }) : null}
               {renderNavRow({ icon: 'help-buoy', color: '#0E7C45', bg: '#DCFCE7', label: 'الدعم والمساعدة', sub: 'تواصل معنا + عن التطبيق', onPress: () => setPage('support'), last: true })}
             </View>
 
-            <View style={styles.navCard}>
+            <View style={[styles.navCard, dark && dl.navCard]}>
               {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: 'تسجيل الخروج', onPress: handleLogout, danger: true, last: true })}
             </View>
 
-            <Text style={styles.version}>CareBot v{Config.appVersion}</Text>
+            <Text style={[styles.version, dark && dl.version]}>CareBot v{Config.appVersion}</Text>
           </>
         )}
 
         {page === 'account' && (
-          <View style={styles.pageCard}>
+          <View style={[styles.pageCard, dark && dl.pageCard]}>
             {renderInfoRow({ label: 'الاسم', value: user?.name || '-' })}
             {renderInfoRow({label: "البريد الإلكتروني", value: user?.email || '-'})}
             {renderInfoRow({label: "معرّف الموظف (ID)", value: String(user?.id ?? '-')})}
@@ -166,7 +176,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
         )}
 
         {page === 'display' && (
-          <View style={styles.pageCard}>
+          <View style={[styles.pageCard, dark && dl.pageCard]}>
             {renderPrefRow({
               icon: 'account-group-outline',
               label: 'إظهار المجموعات ضمن الشاتات',
@@ -203,11 +213,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
 
         {page === 'support' && (
           <>
-            <View style={styles.pageCard}>
+            <View style={[styles.pageCard, dark && dl.pageCard]}>
               {renderNavRow({ icon: 'headset', color: '#0E7C45', bg: '#DCFCE7', label: 'تواصل مع دعم التطبيق', sub: 'مشكلة أو اقتراح؟ راسلنا مباشرة', onPress: () => setSupportVisible(true) })}
               {renderNavRow({ icon: 'information-circle', color: '#1D4ED8', bg: '#DBEAFE', label: 'عن تطبيق CareBot', sub: `الإصدار ${Config.appVersion}`, onPress: () => Alert.alert('CareBot', 'تطبيق خدمة العملاء وإدارة محادثات واتساب — CareBot'), last: true })}
             </View>
-            <View style={styles.pageCard}>
+            <View style={[styles.pageCard, dark && dl.pageCard]}>
               {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: 'تسجيل الخروج', onPress: handleLogout, danger: true, last: true })}
             </View>
           </>
@@ -215,8 +225,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
 
         {page === 'manage' && onOpenManager && (
           <>
-            <Text style={styles.pageSectionTitle}>فريق العمل</Text>
-            <View style={styles.pageCard}>
+            <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>فريق العمل</Text>
+            <View style={[styles.pageCard, dark && dl.pageCard]}>
               {renderNavRow({ icon: 'pulse', color: '#0F766E', bg: '#CCFBF1', label: 'مراقبة الفريق', sub: 'أداء مباشر + توزيع', onPress: () => onOpenManager('team') })}
               {renderNavRow({ icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2', label: 'صالة الانتظار', sub: 'كل المستني + توزيع تلقائي', onPress: () => onOpenManager('waiting') })}
               {renderNavRow({ icon: 'people', color: '#1D4ED8', bg: '#DBEAFE', label: 'الموظفون', sub: 'إضافة وتعديل وحذف', onPress: () => onOpenManager('agents') })}
@@ -225,8 +235,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
               {renderNavRow({ icon: 'star', color: '#B45309', bg: '#FEF3C7', label: 'تقييمات الموظفين', sub: 'ترتيب حسب النجوم', onPress: () => onOpenManager('ratings'), last: true })}
             </View>
 
-            <Text style={styles.pageSectionTitle}>النظام</Text>
-            <View style={styles.pageCard}>
+            <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>النظام</Text>
+            <View style={[styles.pageCard, dark && dl.pageCard]}>
               {renderNavRow({ icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5', label: 'أجهزة الواتساب', sub: 'حالة وإعادة اتصال', onPress: () => onOpenManager('devices') })}
               {renderNavRow({ icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE', label: 'ربط رقم جديد', sub: 'QR أو كود تليفون', onPress: () => onOpenManager('link') })}
               {renderNavRow({ icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE', label: 'الرد التلقائي', sub: 'البوت والقواعد', onPress: () => onOpenManager('autoreply') })}
@@ -238,8 +248,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
 
             {isAdmin ? (
               <>
-                <Text style={styles.pageSectionTitle}>المنصة</Text>
-                <View style={styles.pageCard}>
+                <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>المنصة</Text>
+                <View style={[styles.pageCard, dark && dl.pageCard]}>
                   {renderNavRow({ icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', label: 'كونسول المنصة', sub: 'العملاء والأجهزة', onPress: () => onOpenManager('admin') })}
                   {renderNavRow({ icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', label: 'سجل التدقيق', sub: 'مين عمل إيه', onPress: () => onOpenManager('audit') })}
                   {renderNavRow({ icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', label: 'سجل الدخول', sub: 'أمان الحسابات', onPress: () => onOpenManager('logins'), last: true })}
@@ -251,6 +261,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
       </ScrollView>
 
       <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
+      <AppBottomNav activeTab="settings" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -362,4 +373,29 @@ const styles = StyleSheet.create({
   prefLabelRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 8 },
   prefLabel: { fontSize: 13.5, fontWeight: '700', color: '#111B21' },
   prefHint: { fontSize: 11.5, color: '#8696A0', textAlign: 'right', lineHeight: 16 },
+});
+
+
+// «الوضع الداكن» — نفس ChatDark: الكنفس bg والكروت surface والفواصل hairline
+// والنصوص من عيلة الهيدر. الهيدر نفسه يفضل براندد زي باقي الشاشات.
+const dl = StyleSheet.create({
+  content: { backgroundColor: ChatDark.bg },
+  userCard: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.hairline },
+  onlineDot: { borderColor: ChatDark.surface },
+  userName: { color: ChatDark.text },
+  badge: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  badgeText: { color: '#00A884' },
+  navCard: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  navRow: { borderBottomColor: ChatDark.hairline },
+  navLabel: { color: ChatDark.text },
+  navSub: { color: ChatDark.meta },
+  version: { color: ChatDark.meta },
+  pageSectionTitle: { color: ChatDark.textSub },
+  pageCard: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  infoRow: { borderBottomColor: ChatDark.hairline },
+  infoLabel: { color: ChatDark.textSub },
+  infoValue: { color: ChatDark.text },
+  prefRow: { borderBottomColor: ChatDark.hairline },
+  prefLabel: { color: ChatDark.text },
+  prefHint: { color: ChatDark.meta },
 });

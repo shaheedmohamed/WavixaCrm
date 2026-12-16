@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   ActivityIndicator,
   Alert,
@@ -15,7 +16,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 import { EmptyState, formatDayTime, LoadingCenter, ManagerHeader, Pill } from './managerUi';
 import {
   API_KEY_PERMS,
@@ -31,6 +32,7 @@ import {
 
 export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [keys, setKeys] = useState<CrmApiKey[]>([]);
+  const dark = useDarkMode();
   const [devices, setDevices] = useState<ManagerDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -97,7 +99,7 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     ]);
 
   const renderKey = ({ item }: { item: CrmApiKey }) => (
-    <View style={st.card}>
+    <View style={[st.card, dark && dl.card]}>
       <View style={st.cardHead}>
         <Switch
           value={item.is_active}
@@ -106,33 +108,33 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           thumbColor="#FFF"
         />
         <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Text style={st.keyName} numberOfLines={1}>{item.name}</Text>
-          <Text style={st.keyPrefix} numberOfLines={1}>{item.prefix}••••••••</Text>
+          <Text style={[st.keyName, dark && dl.keyName]} numberOfLines={1}>{item.name}</Text>
+          <Text style={[st.keyPrefix, dark && dl.keyPrefix]} numberOfLines={1}>{item.prefix}••••••••</Text>
         </View>
         <Ionicons name="key" size={20} color={Colors.primary} />
       </View>
       <View style={st.metaRow}>
-        <Text style={st.meta} numberOfLines={1}>
+        <Text style={[st.meta, dark && dl.meta]} numberOfLines={1}>
           {item.whatsapp_session?.device_name || item.whatsapp_session?.phone_number || 'كل الأجهزة'}
           {item.logs_count != null ? ` • ${item.logs_count} طلب` : ''}
           {item.last_used_at ? ` • آخر استخدام ${formatDayTime(item.last_used_at)}` : ''}
         </Text>
       </View>
       <View style={st.actionsRow}>
-        <TouchableOpacity style={st.action} onPress={doRegen.bind(null, item)}>
-          <Ionicons name="refresh" size={14} color="#54656F" />
-          <Text style={st.actionText}>تجديد</Text>
+        <TouchableOpacity style={[st.action, dark && dl.action]} onPress={doRegen.bind(null, item)}>
+          <Ionicons name="refresh" size={14} color={dark ? ChatDark.textSub : '#54656F'} />
+          <Text style={[st.actionText, dark && dl.actionText]}>تجديد</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={st.action} onPress={() => doDelete(item)}>
+        <TouchableOpacity style={[st.action, dark && dl.action]} onPress={() => doDelete(item)}>
           <Ionicons name="trash-outline" size={14} color="#DC2626" />
-          <Text style={[st.actionText, { color: '#DC2626' }]}>حذف</Text>
+          <Text style={[st.actionText, dark && dl.actionText, { color: '#DC2626' }]}>حذف</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 
   return (
-    <View style={st.safeArea}>
+    <View style={[st.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="مفاتيح API"
         sub={`${keys.length} مفتاح`}
@@ -160,23 +162,23 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <View style={st.modalOverlay}>
           <View style={st.modalCard}>
             <ScrollView>
-              <Text style={st.modalTitle}>مفتاح API جديد</Text>
+              <Text style={[st.modalTitle, dark && dl.modalTitle]}>مفتاح API جديد</Text>
               <TextInput
-                style={st.input}
+                style={[st.input, dark && dl.input]}
                 value={fName}
                 onChangeText={setFName}
                 placeholder="اسم المفتاح — مثال: تكامل المتجر"
                 placeholderTextColor="#9AA5AB"
                 textAlign="right"
               />
-              <Text style={st.label}>الجهاز</Text>
+              <Text style={[st.label, dark && dl.label]}>الجهاز</Text>
               <View style={st.pillRow}>
                 <Pill label="كل الأجهزة" active={fDevice === null} onPress={() => setFDevice(null)} />
                 {devices.map((d) => (
                   <Pill key={d.id} label={d.device_name || d.phone_number || `#${d.id}`} active={fDevice === d.id} onPress={() => setFDevice(d.id)} />
                 ))}
               </View>
-              <Text style={st.label}>الصلاحيات</Text>
+              <Text style={[st.label, dark && dl.label]}>الصلاحيات</Text>
               <View style={st.pillRow}>
                 {API_KEY_PERMS.map((p) => (
                   <Pill key={p.key} label={p.label} active={fPerms.includes(p.key)} onPress={() => togglePerm(p.key)} />
@@ -186,7 +188,7 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 {saving ? <ActivityIndicator color="#FFF" /> : <Text style={st.primaryBtnText}>إنشاء المفتاح</Text>}
               </TouchableOpacity>
               <TouchableOpacity style={st.cancelBtn} onPress={() => setModal(false)}>
-                <Text style={st.cancelText}>إلغاء</Text>
+                <Text style={[st.cancelText, dark && dl.cancelText]}>إلغاء</Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
@@ -198,10 +200,10 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <View style={st.modalOverlay}>
           <View style={st.modalCard}>
             <Ionicons name="key" size={34} color={Colors.primary} style={{ alignSelf: 'center', marginBottom: 8 }} />
-            <Text style={st.modalTitle}>المفتاح الجديد — احفظه الآن</Text>
+            <Text style={[st.modalTitle, dark && dl.modalTitle]}>المفتاح الجديد — احفظه الآن</Text>
             <Text style={st.warn}>المفتاح الكامل بيظهر مرة واحدة بس — انسخه وخزّنه في مكان آمن</Text>
-            <View style={st.keyBox}>
-              <Text style={st.keyText} selectable>{newKey}</Text>
+            <View style={[st.keyBox, dark && dl.keyBox]}>
+              <Text style={[st.keyText, dark && dl.keyText]} selectable>{newKey}</Text>
             </View>
             <TouchableOpacity
               style={st.primaryBtn}
@@ -210,7 +212,7 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               <Text style={st.primaryBtnText}>نسخ المفتاح</Text>
             </TouchableOpacity>
             <TouchableOpacity style={st.cancelBtn} onPress={() => setNewKey(null)}>
-              <Text style={st.cancelText}>تم</Text>
+              <Text style={[st.cancelText, dark && dl.cancelText]}>تم</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -245,4 +247,21 @@ const st = StyleSheet.create({
   warn: { fontSize: 12, color: '#B45309', textAlign: 'center', marginBottom: 12, lineHeight: 18 },
   keyBox: { backgroundColor: '#F4F6F7', borderRadius: 10, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: '#E2E8EA' },
   keyText: { fontSize: 13, color: '#111B21', textAlign: 'center' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { borderColor: ChatDark.hairline },
+  keyName: { color: ChatDark.text },
+  keyPrefix: { color: ChatDark.meta },
+  meta: { color: ChatDark.textSub },
+  action: { backgroundColor: ChatDark.surfaceAlt },
+  actionText: { color: ChatDark.textSub },
+  modalTitle: { color: ChatDark.text },
+  input: { backgroundColor: ChatDark.surfaceAlt, borderColor: ChatDark.hairline, color: ChatDark.text },
+  label: { color: ChatDark.textSub },
+  cancelText: { color: ChatDark.meta },
+  keyBox: { backgroundColor: ChatDark.surfaceAlt, borderColor: ChatDark.hairline },
+  keyText: { color: ChatDark.text },
 });

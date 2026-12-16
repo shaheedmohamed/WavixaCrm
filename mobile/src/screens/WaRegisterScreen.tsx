@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 import {
   waRegisterPrepareCode,
   waRegisterSendCode,
@@ -43,6 +44,7 @@ const friendlyReason = (raw: string): string => {
 
 export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [step, setStep] = useState<Step>('phone');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -113,18 +115,18 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
       </View>
 
       <ScrollView
-        style={styles.content}
+        style={[styles.content, dark && dl.content]}
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 24, 32) }}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.hero}>
+        <View style={[styles.hero, dark && dl.hero]}>
           <View style={styles.heroIcon}>
             <MaterialCommunityIcons name="whatsapp" size={38} color="#25D366" />
           </View>
-          <Text style={styles.heroTitle}>
+          <Text style={[styles.heroTitle, dark && dl.heroTitle]}>
             {step === 'done' ? 'اكتمل التسجيل' : 'تسجيل رقم على المنصة'}
           </Text>
-          <Text style={styles.heroSub}>
+          <Text style={[styles.heroSub, dark && dl.heroSub]}>
             {step === 'phone' &&
               'سجّل رقم العميل كجهاز واتساب أساسي داخل المنصة. إن كان الرقم مسجلاً على هاتف آخر سيتم نقله تلقائياً بعد تأكيد الرمز.'}
             {step === 'otp' &&
@@ -135,29 +137,29 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
         </View>
 
         {error ? (
-          <View style={styles.errorBox}>
+          <View style={[styles.errorBox, dark && dl.errorBox]}>
             <Ionicons name="alert-circle" size={18} color="#DC2626" />
             <Text style={styles.errorText}>{error}</Text>
           </View>
         ) : null}
 
         {step === 'phone' && (
-          <View style={styles.card}>
-            <Text style={styles.label}>رقم الهاتف بالصيغة الدولية</Text>
-            <View style={styles.inputRow}>
-              <Text style={styles.plus}>+</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.label, dark && dl.label]}>رقم الهاتف بالصيغة الدولية</Text>
+            <View style={[styles.inputRow, dark && dl.inputRow]}>
+              <Text style={[styles.plus, dark && dl.plus]}>+</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, dark && dl.input]}
                 value={phone}
                 onChangeText={setPhone}
                 placeholder="2015xxxxxxx"
-                placeholderTextColor="#8696A0"
+                placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
                 keyboardType="phone-pad"
                 textAlign="left"
                 editable={!busy}
               />
             </View>
-            <Text style={styles.hint}>
+            <Text style={[styles.hint, dark && dl.hint]}>
               بدون + أو أصفاف بادئة — الرقم سيصله رمز SMS على شريحته.
             </Text>
 
@@ -176,14 +178,14 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
         )}
 
         {step === 'otp' && (
-          <View style={styles.card}>
-            <Text style={styles.label}>رمز التحقق (6 أرقام)</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.label, dark && dl.label]}>رمز التحقق (6 أرقام)</Text>
             <TextInput
-              style={[styles.input, styles.otpInput]}
+              style={[styles.input, dark && dl.input, styles.otpInput, dark && dl.otpInput]}
               value={otp}
               onChangeText={setOtp}
               placeholder="••••••"
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               keyboardType="number-pad"
               maxLength={6}
               textAlign="center"
@@ -217,13 +219,13 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
         )}
 
         {step === 'done' && (
-          <View style={styles.card}>
+          <View style={[styles.card, dark && dl.card]}>
             <View style={styles.doneRow}>
               <Ionicons name="checkmark-circle" size={22} color="#00A884" />
-              <Text style={styles.doneText}>{result?.phoneNumber || phone}</Text>
+              <Text style={[styles.doneText, dark && dl.doneText]}>{result?.phoneNumber || phone}</Text>
             </View>
             {result?.me ? (
-              <Text style={styles.doneSub}>معرّف الحساب: {result.me}</Text>
+              <Text style={[styles.doneSub, dark && dl.doneSub]}>معرّف الحساب: {result.me}</Text>
             ) : null}
 
             <TouchableOpacity
@@ -246,8 +248,8 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
         )}
 
         <View style={styles.noteBox}>
-          <Ionicons name="information-circle-outline" size={16} color="#667781" />
-          <Text style={styles.noteText}>
+          <Ionicons name="information-circle-outline" size={16} color={dark ? ChatDark.textSub : '#667781'} />
+          <Text style={[styles.noteText, dark && dl.noteText]}>
             التسجيل يجعل المنصة الجهاز الأساسي لهذا الرقم — أي جهاز واتساب آخر
             كان مسجلاً به الرقم سيتم تسجيل خروجه تلقائياً عند اكتمال التسجيل.
           </Text>
@@ -443,4 +445,23 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     lineHeight: 17,
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  content: { backgroundColor: ChatDark.bg },
+  hero: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.hairline },
+  heroTitle: { color: ChatDark.text },
+  heroSub: { color: ChatDark.textSub },
+  card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  label: { color: ChatDark.text },
+  inputRow: { borderColor: ChatDark.hairline, backgroundColor: ChatDark.insetBg },
+  plus: { color: ChatDark.textSub },
+  input: { color: ChatDark.text },
+  otpInput: { borderColor: ChatDark.hairline, backgroundColor: ChatDark.insetBg },
+  hint: { color: ChatDark.meta },
+  errorBox: { borderColor: 'rgba(239,68,68,0.35)' },
+  doneText: { color: ChatDark.text },
+  doneSub: { color: ChatDark.textSub },
+  noteText: { color: ChatDark.textSub },
 });

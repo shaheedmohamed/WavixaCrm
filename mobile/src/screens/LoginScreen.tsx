@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/immutability --
    Reanimated shared values (shake/btnScale) are driven inside callbacks. */
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
@@ -31,7 +32,7 @@ import ReAnimated, {
 import { useAuth } from '../context/AuthContext';
 import { KeyboardSafeView } from '../components/KeyboardSafeView';
 import { SupportModal } from '../components/SupportModal';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface LoginScreenProps {
   onLoginSuccess: () => void;
@@ -56,6 +57,7 @@ const Reveal: React.FC<{
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -119,7 +121,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
   return (
     <View style={styles.safeArea}>
-      <KeyboardSafeView style={styles.container}>
+      <KeyboardSafeView style={[styles.container, dark && dl.container]}>
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom + 20, 30) }]}
           keyboardShouldPersistTaps="handled"
@@ -137,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <View style={styles.ring} pointerEvents="none" />
 
             <Reveal progress={intro} at={0} style={styles.logoWrap}>
-              <View style={styles.logoTile}>
+              <View style={[styles.logoTile, dark && dl.logoTile]}>
                 <Image source={require('../../assets/logo.png')} style={styles.logoImg} />
               </View>
               <Text style={styles.brandName}>CareBot</Text>
@@ -146,15 +148,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           </LinearGradient>
 
           {/* Form */}
-          <View style={styles.formContainer}>
+          <View style={[styles.formContainer, dark && dl.formContainer]}>
             <Reveal progress={intro} at={0.16}>
-              <Text style={styles.welcomeTitle}>مرحباً بك</Text>
-              <Text style={styles.welcomeSub}>سجّل دخولك لمتابعة محادثات عملائك</Text>
+              <Text style={[styles.welcomeTitle, dark && dl.welcomeTitle]}>مرحباً بك</Text>
+              <Text style={[styles.welcomeSub, dark && dl.welcomeSub]}>سجّل دخولك لمتابعة محادثات عملائك</Text>
             </Reveal>
 
             <ReAnimated.View style={shakeStyle}>
               {error ? (
-                <View style={styles.errorBox}>
+                <View style={[styles.errorBox, dark && dl.errorBox]}>
                   <Ionicons name="alert-circle" size={18} color="#EF4444" />
                   <Text style={styles.errorText}>{error}</Text>
                 </View>
@@ -162,8 +164,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
               {/* Email field */}
               <Reveal progress={intro} at={0.26}>
-                <Text style={styles.label}>البريد الإلكتروني</Text>
-                <View style={[styles.inputWrap, focused === 'email' && styles.inputWrapFocused]}>
+                <Text style={[styles.label, dark && dl.label]}>البريد الإلكتروني</Text>
+                <View style={[styles.inputWrap, dark && dl.inputWrap, focused === 'email' && (dark ? dl.inputWrapFocused : styles.inputWrapFocused)]}>
                   <Ionicons
                     name="mail-outline"
                     size={19}
@@ -171,7 +173,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     style={styles.inputIcon}
                   />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, dark && dl.input]}
                     placeholder="name@carebot.com"
                     placeholderTextColor="#A7B3BA"
                     keyboardType="email-address"
@@ -187,8 +189,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
               {/* Password field */}
               <Reveal progress={intro} at={0.34}>
-                <Text style={styles.label}>كلمة المرور</Text>
-                <View style={[styles.inputWrap, focused === 'password' && styles.inputWrapFocused]}>
+                <Text style={[styles.label, dark && dl.label]}>كلمة المرور</Text>
+                <View style={[styles.inputWrap, dark && dl.inputWrap, focused === 'password' && (dark ? dl.inputWrapFocused : styles.inputWrapFocused)]}>
                   <Ionicons
                     name="lock-closed-outline"
                     size={19}
@@ -196,7 +198,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     style={styles.inputIcon}
                   />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, dark && dl.input]}
                     placeholder="••••••••"
                     placeholderTextColor="#A7B3BA"
                     secureTextEntry={!showPassword}
@@ -215,7 +217,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     <Ionicons
                       name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                       size={19}
-                      color="#8696A0"
+                      color={dark ? ChatDark.meta : '#8696A0'}
                     />
                   </TouchableOpacity>
                 </View>
@@ -475,4 +477,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 30,
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  container: { backgroundColor: ChatDark.bg },
+  logoTile: { backgroundColor: ChatDark.surface },
+  formContainer: { backgroundColor: ChatDark.bg },
+  welcomeTitle: { color: ChatDark.text },
+  welcomeSub: { color: ChatDark.textSub },
+  errorBox: { backgroundColor: 'rgba(239,68,68,0.16)' },
+  label: { color: ChatDark.textSub },
+  inputWrap: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  inputWrapFocused: { backgroundColor: ChatDark.surface },
+  input: { color: ChatDark.text },
 });

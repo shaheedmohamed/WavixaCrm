@@ -1,6 +1,8 @@
 /* eslint-disable react-hooks/immutability --
    Reanimated slideProgress shared value is driven inside UI worklets/callbacks. */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useDarkMode } from '../hooks/useDarkMode';
+import type { NavTarget } from '../components/AppBottomNav';
 import {
   View,
   Text,
@@ -50,7 +52,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { StatsScreen } from '../screens/StatsScreen';
 import { GesturesGuideScreen } from '../screens/GesturesGuideScreen';
 import { Conversation } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 type OverlayView =
   | 'none'
@@ -74,6 +76,7 @@ export default function IndexPage() {
   // hydrate has to finish first or cold starts always miss and show a
   // spinner instead of the cached chats.
   const [cacheReady, setCacheReady] = useState(false);
+  const dark = useDarkMode();
   const [overlayView, setOverlayView] = useState<OverlayView>('none');
   const [overlayMounted, setOverlayMounted] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
@@ -298,6 +301,31 @@ export default function IndexPage() {
     openOverlay('manager');
   }, [openOverlay]);
 
+  // App-wide BottomNav — every overlay screen mounts an AppBottomNav wired
+  // to this; 'new-chat' drops back to the list which owns the sheet's data.
+  const [newChatTick, setNewChatTick] = useState(0);
+  const handleNav = useCallback(
+    (target: NavTarget) => {
+      if (target === 'new-chat') {
+        closeOverlay();
+        setNewChatTick((n) => n + 1);
+        return;
+      }
+      const view: Record<string, OverlayView> = {
+        chats: 'none',
+        statuses: 'statuses',
+        starred: 'starred',
+        shortcuts: 'gestures',
+        settings: 'profile',
+      };
+      const next = view[target];
+      if (!next || next === overlayViewRef.current) return;
+      if (next === 'none') closeOverlay();
+      else openOverlay(next);
+    },
+    [closeOverlay, openOverlay]
+  );
+
   const overlayStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -slideProgress.value * screenWidth }],
   }), [screenWidth]);
@@ -327,7 +355,7 @@ export default function IndexPage() {
   }
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, dark && dl.root]}>
       <View
         style={styles.baseLayer}
         pointerEvents={overlayView === 'none' ? 'auto' : 'none'}
@@ -349,11 +377,12 @@ export default function IndexPage() {
           onOpenWaRegister={handleOpenWaRegister}
           onOpenManager={handleOpenManager}
           onOpenWaitingRoom={handleOpenWaitingRoom}
+          newChatSignal={newChatTick}
         />
       </View>
 
       {overlayView !== 'none' && (
-        <ReAnimated.View style={[styles.overlayLayer, overlayStyle]}>
+        <ReAnimated.View style={[styles.overlayLayer, dark && dl.overlayLayer, overlayStyle]}>
           {overlayMounted &&
             (overlayView === 'chat-room' && selectedConversation ? (
               <ChatRoomScreen
@@ -369,11 +398,13 @@ export default function IndexPage() {
                 onOpenMessage={(conv, messageId) =>
                   handleOpenConversation(conv, messageId)
                 }
+                onNavTab={handleNav}
               />
             ) : overlayView === 'scheduled' ? (
               <ScheduledMessagesScreen
                 onBack={closeOverlay}
                 onOpenConversation={(conv) => handleOpenConversation(conv)}
+                onNavTab={handleNav}
               />
             ) : overlayView === 'profile' ? (
               <ProfileScreen
@@ -382,22 +413,24 @@ export default function IndexPage() {
                   setManagerInitialRoute(r);
                   setOverlayView('manager');
                 }}
+                onNavTab={handleNav}
               />
             ) : overlayView === 'stats' ? (
-              <StatsScreen onBack={closeOverlay} />
+              <StatsScreen onBack={closeOverlay} onNavTab={handleNav} />
             ) : overlayView === 'statuses' ? (
-              <StatusesScreen onBack={closeOverlay} />
+              <StatusesScreen onBack={closeOverlay} onNavTab={handleNav} />
             ) : overlayView === 'media-library' ? (
               <MediaLibraryScreen
                 onBack={closeOverlay}
                 onOpenConversation={(conv, messageId) =>
                   handleOpenConversation(conv, messageId)
                 }
+                onNavTab={handleNav}
               />
             ) : overlayView === 'seller-bot' ? (
-              <SellerBotScreen onBack={closeOverlay} />
+              <SellerBotScreen onBack={closeOverlay} onNavTab={handleNav} />
             ) : overlayView === 'gestures' ? (
-              <GesturesGuideScreen onBack={closeOverlay} />
+              <GesturesGuideScreen onBack={closeOverlay} onNavTab={handleNav} />
             ) : overlayView === 'manager' ? (
               <ManagerHubScreen
                 key={managerInitialRoute ?? 'hub'}
@@ -528,4 +561,10 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: 'rgba(255, 255, 255, 0.9)',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  root: { backgroundColor: ChatDark.bg },
+  overlayLayer: { backgroundColor: ChatDark.surface },
 });

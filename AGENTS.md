@@ -703,6 +703,15 @@ user ONLY — it must render byte-for-byte like a real avatar (owner's rule:
   `chatService.setConversationAvatar` (multipart `avatar` field); removal
   via `DELETE /crm/conversations/{id}/custom-avatar`. Needs an APK build
   to reach devices.
+- **Stamped-attribute gotcha (burned live 2026-12-16):** `getMessages` stamps
+  `$conversation->custom_avatar` so the room header shares the `?v=` marker —
+  but a stamped attribute stays DIRTY, so every `->update()` on that model
+  tried to persist the phantom column → `1054 Unknown column` → the endpoint
+  500'd for ANY chat with `unread_count>0` (or agent claim/transfer-ack) while
+  `peek`/read chats passed. Symptom: room frozen on cached thread + unread
+  badge never clearing. Fix: `$conversation->syncOriginalAttribute('custom_avatar')`
+  right after stamping — never stamp a pseudo-column on an Eloquent model that
+  gets `->update()`/`->save()`d later in the same request.
 
 ## Chat-list selection UX + bulk avatar (2026-12-16)
 

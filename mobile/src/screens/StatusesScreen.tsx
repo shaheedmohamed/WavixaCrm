@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
@@ -17,10 +19,11 @@ import { realtime } from '../services/realtime';
 import { resolveUrl } from '../services/media';
 import { StatusGroup, StatusItem } from '../types/crm';
 import { StatusViewer } from '../components/StatusViewer';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface StatusesScreenProps {
   onBack: () => void;
+  onNavTab?: (target: NavTarget) => void;
 }
 
 const fmtTime = (iso?: string | null): string => {
@@ -66,6 +69,7 @@ const StatusRing: React.FC<{
   seen: boolean;
   size?: number;
 }> = ({ uri, name, count, seen, size = 56 }) => {
+  const dark = useDarkMode();
   const color = seen ? '#C4CCD1' : Colors.primary;
   const segments = Math.max(count, 1);
   // Draw a single bordered circle for 1 item, or fake segments with the
@@ -87,12 +91,12 @@ const StatusRing: React.FC<{
         {uri ? (
           <Image source={{ uri }} style={{ width: size, height: size }} />
         ) : (
-          <Text style={styles.ringInitials}>{initials(name)}</Text>
+          <Text style={[styles.ringInitials, dark && dl.ringInitials]}>{initials(name)}</Text>
         )}
       </View>
       {segments > 1 && (
-        <View style={styles.countPill}>
-          <Text style={styles.countPillText}>{segments}</Text>
+        <View style={[styles.countPill, dark && dl.countPill]}>
+          <Text style={[styles.countPillText, dark && dl.countPillText]}>{segments}</Text>
         </View>
       )}
     </View>
@@ -103,9 +107,10 @@ type Row =
   | { kind: 'mine'; items: StatusItem[] }
   | { kind: 'group'; group: StatusGroup; seen: boolean };
 
-export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
+export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onNavTab }) => {
   const { token } = useAuth();
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [mine, setMine] = useState<StatusItem[]>([]);
@@ -243,8 +248,8 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
               seen={item.items.every((i) => i.viewed_at || i.deleted_at)}
             />
             <View style={styles.rowText}>
-              <Text style={styles.rowName}>حالتي</Text>
-              <Text style={styles.rowSub}>{fmtTime(latest?.posted_at)}</Text>
+              <Text style={[styles.rowName, dark && dl.rowName]}>حالتي</Text>
+              <Text style={[styles.rowSub, dark && dl.rowSub]}>{fmtTime(latest?.posted_at)}</Text>
             </View>
           </TouchableOpacity>
         );
@@ -267,7 +272,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
           />
           <View style={styles.rowText}>
             <View style={styles.nameRow}>
-              <Text style={styles.rowName} numberOfLines={1}>
+              <Text style={[styles.rowName, dark && dl.rowName]} numberOfLines={1}>
                 {name}
               </Text>
               {g.has_deleted ? (
@@ -276,20 +281,20 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                 </View>
               ) : null}
             </View>
-            <Text style={styles.rowSub}>
+            <Text style={[styles.rowSub, dark && dl.rowSub]}>
               {opening ? 'جاري التحميل…' : fmtTime(g.latest_at)}
             </Text>
           </View>
         </TouchableOpacity>
       );
     },
-    [openGroup, openMine, openingPhone]
+    [openGroup, openMine, openingPhone, dark]
   );
 
   const empty = !loading && sections.length === 0;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[styles.root, dark && dl.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} hitSlop={12} style={styles.headerBtn}>
@@ -312,8 +317,8 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
             size={64}
             color="#C4CCD1"
           />
-          <Text style={styles.emptyTitle}>لا توجد حالات حالياً</Text>
-          <Text style={styles.emptySub}>
+          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد حالات حالياً</Text>
+          <Text style={[styles.emptySub, dark && dl.emptySub]}>
             {error || 'حالات جهات الاتصال خلال آخر ٢٤ ساعة ستظهر هنا'}
           </Text>
         </View>
@@ -325,7 +330,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
           }
           renderItem={renderRow}
           renderSectionHeader={({ section }) => (
-            <Text style={styles.sectionHeader}>{section.title}</Text>
+            <Text style={[styles.sectionHeader, dark && dl.sectionHeader]}>{section.title}</Text>
           )}
           stickySectionHeadersEnabled={false}
           refreshControl={
@@ -352,6 +357,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         }}
         onItemViewed={handleItemViewed}
       />
+      <AppBottomNav activeTab="statuses" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -480,4 +486,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#111B21',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  root: { backgroundColor: ChatDark.bg },
+  emptyTitle: { color: ChatDark.text },
+  emptySub: { color: ChatDark.meta },
+  sectionHeader: { color: ChatDark.meta },
+  rowName: { color: ChatDark.text },
+  rowSub: { color: ChatDark.meta },
+  ringInitials: { color: ChatDark.textSub },
+  countPill: { backgroundColor: ChatDark.surface },
+  countPillText: { color: ChatDark.text },
 });

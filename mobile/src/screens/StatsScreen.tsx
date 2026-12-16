@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
@@ -11,15 +13,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { chatService } from '../services/chatService';
 import { useAuth } from '../context/AuthContext';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface StatsScreenProps {
   onBack: () => void;
+  onNavTab?: (target: NavTarget) => void;
 }
 
-export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
+export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack, onNavTab }) => {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [loading, setLoading] = useState(true);
   const [totalChats, setTotalChats] = useState(0);
   const [unreadChats, setUnreadChats] = useState(0);
@@ -56,58 +60,59 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
         <View style={{ width: 32 }} />
       </View>
 
-      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 24) }}>
+      <ScrollView style={[styles.content, dark && dl.content]} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 24) }}>
         {loading ? (
           <View style={styles.centerLoading}>
             <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={styles.loadingText}>جاري حساب الإحصائيات...</Text>
+            <Text style={[styles.loadingText, dark && dl.loadingText]}>جاري حساب الإحصائيات...</Text>
           </View>
         ) : (
           <View style={styles.grid}>
             {/* Active chats */}
-            <View style={styles.statCard}>
+            <View style={[styles.statCard, dark && dl.statCard]}>
               <View style={[styles.iconWrap, { backgroundColor: '#E8F8F5' }]}>
                 <MaterialCommunityIcons name="chat-processing" size={24} color={Colors.primary} />
               </View>
-              <Text style={styles.statNumber}>{user?.active_chats || 0}</Text>
-              <Text style={styles.statLabel}>المحادثات المفتوحة معك</Text>
+              <Text style={[styles.statNumber, dark && dl.statNumber]}>{user?.active_chats || 0}</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>المحادثات المفتوحة معك</Text>
               {user?.max_active_chats ? (
-                <Text style={styles.statSub}>من أصل {user.max_active_chats} كحد أقصى</Text>
+                <Text style={[styles.statSub, dark && dl.statSub]}>من أصل {user.max_active_chats} كحد أقصى</Text>
               ) : null}
             </View>
 
             {/* Total Chats */}
-            <View style={styles.statCard}>
+            <View style={[styles.statCard, dark && dl.statCard]}>
               <View style={[styles.iconWrap, { backgroundColor: '#EFF6FF' }]}>
                 <Ionicons name="chatbubbles" size={24} color="#3B82F6" />
               </View>
-              <Text style={styles.statNumber}>{totalChats}</Text>
-              <Text style={styles.statLabel}>إجمالي محادثات النظام</Text>
-              <Text style={styles.statSub}>ضمن الأجهزة المخصصة لك</Text>
+              <Text style={[styles.statNumber, dark && dl.statNumber]}>{totalChats}</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>إجمالي محادثات النظام</Text>
+              <Text style={[styles.statSub, dark && dl.statSub]}>ضمن الأجهزة المخصصة لك</Text>
             </View>
 
             {/* Unread Chats */}
-            <View style={styles.statCard}>
+            <View style={[styles.statCard, dark && dl.statCard]}>
               <View style={[styles.iconWrap, { backgroundColor: '#FEF3C7' }]}>
                 <MaterialCommunityIcons name="email-alert" size={24} color="#D97706" />
               </View>
-              <Text style={styles.statNumber}>{unreadChats}</Text>
-              <Text style={styles.statLabel}>محادثات بها رسائل جديدة</Text>
-              <Text style={styles.statSub}>بانتظار الرد على العملاء</Text>
+              <Text style={[styles.statNumber, dark && dl.statNumber]}>{unreadChats}</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>محادثات بها رسائل جديدة</Text>
+              <Text style={[styles.statSub, dark && dl.statSub]}>بانتظار الرد على العملاء</Text>
             </View>
 
             {/* Resolved Chats */}
-            <View style={styles.statCard}>
+            <View style={[styles.statCard, dark && dl.statCard]}>
               <View style={[styles.iconWrap, { backgroundColor: '#ECFDF5' }]}>
                 <MaterialCommunityIcons name="check-decagram" size={24} color="#10B981" />
               </View>
-              <Text style={styles.statNumber}>{resolvedChats}</Text>
-              <Text style={styles.statLabel}>المحادثات المكتملة</Text>
-              <Text style={styles.statSub}>تم توثيقها بنجاح</Text>
+              <Text style={[styles.statNumber, dark && dl.statNumber]}>{resolvedChats}</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>المحادثات المكتملة</Text>
+              <Text style={[styles.statSub, dark && dl.statSub]}>تم توثيقها بنجاح</Text>
             </View>
           </View>
         )}
       </ScrollView>
+      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -189,4 +194,14 @@ const styles = StyleSheet.create({
     color: '#8696A0',
     marginTop: 3,
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  content: { backgroundColor: ChatDark.insetBg },
+  loadingText: { color: ChatDark.meta },
+  statCard: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  statNumber: { color: ChatDark.text },
+  statLabel: { color: ChatDark.textSub },
+  statSub: { color: ChatDark.meta },
 });

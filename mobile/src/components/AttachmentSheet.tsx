@@ -2,6 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, Pressable } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 export type AttachmentKind = 'gallery' | 'camera' | 'document' | 'paste';
 
@@ -16,6 +18,7 @@ interface AttachmentSheetProps {
 /** WhatsApp-style attach sheet — gallery, camera, document. */
 export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClose, onSelect, hasClipboardImage }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
 
   const items: { kind: AttachmentKind; icon: React.ReactNode; label: string; bg: string }[] = [
     {
@@ -49,7 +52,7 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClo
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+        <View style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
           <View style={styles.row}>
             {items.map((item) => (
               <TouchableOpacity
@@ -63,7 +66,7 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClo
                 <View style={[styles.iconCircle, { backgroundColor: item.bg }]}>
                   {item.icon}
                 </View>
-                <Text style={styles.label}>{item.label}</Text>
+                <Text style={[styles.label, dark && dl.label]}>{item.label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -107,4 +110,11 @@ const styles = StyleSheet.create({
     color: '#111B21',
     fontWeight: '600',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  label: { color: ChatDark.text },
 });

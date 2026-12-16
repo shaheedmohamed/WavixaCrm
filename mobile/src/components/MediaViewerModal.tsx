@@ -20,6 +20,7 @@ import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-ha
 import Animated, { useSharedValue } from 'react-native-reanimated';
 import { ZoomableImage } from './ZoomableImage';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
+import { ChatDark } from '../constants/theme';
 
 export interface GalleryMediaItem {
   id: string | number;
@@ -353,7 +354,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    backgroundColor: '#0C1317',
+    backgroundColor: ChatDark.bg,
     justifyContent: 'space-between',
   },
   headerBar: {
@@ -461,7 +462,7 @@ const styles = StyleSheet.create({
   },
   videoThumbBox: {
     flex: 1,
-    backgroundColor: '#1F2C34',
+    backgroundColor: ChatDark.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -13,6 +13,8 @@ import { CallScreen } from '../components/CallScreen';
 import { UpdateGate } from '../components/UpdateGate';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { realtime, ownerIdFor } from '../services/realtime';
+import { wallpaperPrefs } from '../services/wallpaperPrefs';
+import { ChatDark } from '../constants/theme';
 import { callService } from '../services/callService';
 import { installGlobalErrorReporter, reportAppError } from '../services/crashReport';
 import {
@@ -41,11 +43,12 @@ class AppErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      const dark = wallpaperPrefs.getCachedMode() === 'waDark';
       return (
         <View
           style={{
             flex: 1,
-            backgroundColor: '#FFFFFF',
+            backgroundColor: dark ? ChatDark.bg : '#FFFFFF',
             alignItems: 'center',
             justifyContent: 'center',
             padding: 24,
@@ -55,7 +58,7 @@ class AppErrorBoundary extends React.Component<
             style={{
               fontSize: 17,
               fontWeight: '700',
-              color: '#111B21',
+              color: dark ? ChatDark.text : '#111B21',
               marginBottom: 8,
               textAlign: 'center',
             }}
@@ -65,7 +68,7 @@ class AppErrorBoundary extends React.Component<
           <Text
             style={{
               fontSize: 13.5,
-              color: '#667781',
+              color: dark ? ChatDark.textSub : '#667781',
               marginBottom: 18,
               textAlign: 'center',
             }}
@@ -89,7 +92,7 @@ class AppErrorBoundary extends React.Component<
             <Text
               style={{
                 fontSize: 10.5,
-                color: '#94A3B8',
+                color: dark ? ChatDark.meta : '#94A3B8',
                 marginTop: 14,
                 textAlign: 'center',
               }}

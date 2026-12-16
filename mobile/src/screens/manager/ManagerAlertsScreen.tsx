@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -21,7 +22,7 @@ import {
   updateAlertPrefs,
 } from '../../services/managerService';
 import { EmptyState, IconName, LoadingCenter, ManagerHeader, Pill, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 import { Conversation } from '../../types/crm';
 
 interface ManagerAlertsScreenProps {
@@ -41,6 +42,7 @@ const WAIT_OPTIONS = [5, 10, 15, 30, 60];
 
 export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack, onOpenConversation }) => {
   const [tab, setTab] = useState<'inbox' | 'settings'>('inbox');
+  const dark = useDarkMode();
   const [alerts, setAlerts] = useState<ManagerAlert[]>([]);
   const [unread, setUnread] = useState(0);
   const [prefs, setPrefs] = useState<AlertPrefs | null>(null);
@@ -105,7 +107,7 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
     const read = !!item.read_at;
     return (
       <TouchableOpacity
-        style={[styles.card, !read && styles.cardUnread]}
+        style={[styles.card, dark && dl.card, !read && styles.cardUnread]}
         activeOpacity={item.conversation_id && onOpenConversation ? 0.65 : 1}
         onPress={() => item.conversation_id && onOpenConversation?.({ id: item.conversation_id } as Conversation)}
       >
@@ -114,19 +116,19 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
         </View>
         <View style={styles.cardBody}>
           <View style={styles.cardHead}>
-            <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
-            <Text style={styles.cardTime}>{formatDayTime(item.created_at)}</Text>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]} numberOfLines={1}>{item.title}</Text>
+            <Text style={[styles.cardTime, dark && dl.cardTime]}>{formatDayTime(item.created_at)}</Text>
           </View>
-          <Text style={styles.cardSub} numberOfLines={2}>{item.body}</Text>
-          <Text style={styles.cardTag}>{meta.label}{item.conversation_id && onOpenConversation ? ' • اضغط للفتح' : ''}</Text>
+          <Text style={[styles.cardSub, dark && dl.cardSub]} numberOfLines={2}>{item.body}</Text>
+          <Text style={[styles.cardTag, dark && dl.cardTag]}>{meta.label}{item.conversation_id && onOpenConversation ? ' • اضغط للفتح' : ''}</Text>
         </View>
         {!read ? <View style={styles.unreadDot} /> : null}
       </TouchableOpacity>
     );
-  }, [onOpenConversation]);
+  }, [onOpenConversation, dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="إشعارات المدير"
         sub={unread > 0 ? `${unread} تنبيه جديد` : 'المنبه الاستباقي للفريق'}
@@ -157,19 +159,19 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
         )
       ) : prefs ? (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-          <View style={styles.rowCard}>
+          <View style={[styles.rowCard, dark && dl.rowCard]}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>تشغيل التنبيهات</Text>
-              <Text style={styles.cardSub}>قفلها يوقف كل القواعد تحت</Text>
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>تشغيل التنبيهات</Text>
+              <Text style={[styles.cardSub, dark && dl.cardSub]}>قفلها يوقف كل القواعد تحت</Text>
             </View>
             <Switch value={prefs.enabled} onValueChange={(v) => savePref({ enabled: v })} trackColor={{ true: Colors.primary }} />
           </View>
 
-          <View style={styles.card}>
+          <View style={[styles.card, dark && dl.card]}>
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>محادثة مستنية رد</Text>
-                <Text style={styles.cardSub}>تنبيه لو عميل استنى أكتر من المدة من غير رد</Text>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>محادثة مستنية رد</Text>
+                <Text style={[styles.cardSub, dark && dl.cardSub]}>تنبيه لو عميل استنى أكتر من المدة من غير رد</Text>
               </View>
               <Switch value={prefs.alert_wait} onValueChange={(v) => savePref({ alert_wait: v })} trackColor={{ true: Colors.primary }} />
             </View>
@@ -182,28 +184,28 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
             ) : null}
           </View>
 
-          <View style={styles.rowCard}>
+          <View style={[styles.rowCard, dark && dl.rowCard]}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>جهاز قطع</Text>
-              <Text style={styles.cardSub}>تنبيه لما جهاز واتساب يفقد الاتصال</Text>
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>جهاز قطع</Text>
+              <Text style={[styles.cardSub, dark && dl.cardSub]}>تنبيه لما جهاز واتساب يفقد الاتصال</Text>
             </View>
             <Switch value={prefs.alert_device_down} onValueChange={(v) => savePref({ alert_device_down: v })} trackColor={{ true: Colors.primary }} />
           </View>
 
-          <View style={styles.rowCard}>
+          <View style={[styles.rowCard, dark && dl.rowCard]}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>موظف وصل للحد الأقصى</Text>
-              <Text style={styles.cardSub}>تنبيه لما موظف يملى عدد محادثاته</Text>
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>موظف وصل للحد الأقصى</Text>
+              <Text style={[styles.cardSub, dark && dl.cardSub]}>تنبيه لما موظف يملى عدد محادثاته</Text>
             </View>
             <Switch value={prefs.alert_agent_cap} onValueChange={(v) => savePref({ alert_agent_cap: v })} trackColor={{ true: Colors.primary }} />
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>كلمات مفتاحية</Text>
-            <Text style={styles.cardSub}>تنبيه لما رسالة واردة تحتوي كلمة خطيرة (شكوى، مش راضي…)</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>كلمات مفتاحية</Text>
+            <Text style={[styles.cardSub, dark && dl.cardSub]}>تنبيه لما رسالة واردة تحتوي كلمة خطيرة (شكوى، مش راضي…)</Text>
             <View style={styles.chipsWrap}>
               {(prefs.keywords ?? []).map((k) => (
-                <TouchableOpacity key={k} style={styles.kwChip} onPress={() => removeKeyword(k)}>
+                <TouchableOpacity key={k} style={[styles.kwChip, dark && dl.kwChip]} onPress={() => removeKeyword(k)}>
                   <Text style={styles.kwChipText}>{k}</Text>
                   <Ionicons name="close" size={13} color="#BE123C" />
                 </TouchableOpacity>
@@ -211,7 +213,7 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
             </View>
             <View style={styles.kwInputRow}>
               <TextInput
-                style={styles.kwInput}
+                style={[styles.kwInput, dark && dl.kwInput]}
                 value={keywordInput}
                 onChangeText={setKeywordInput}
                 placeholder="اكتب كلمة واضغط إضافة"
@@ -224,12 +226,12 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
             </View>
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>تقرير نهاية اليوم</Text>
-            <Text style={styles.cardSub}>ملخص يومي يوصلك push — اكتب الوقت HH:MM أو اتركه فاضي لإيقافه</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>تقرير نهاية اليوم</Text>
+            <Text style={[styles.cardSub, dark && dl.cardSub]}>ملخص يومي يوصلك push — اكتب الوقت HH:MM أو اتركه فاضي لإيقافه</Text>
             <View style={styles.kwInputRow}>
               <TextInput
-                style={styles.kwInput}
+                style={[styles.kwInput, dark && dl.kwInput]}
                 value={reportTime}
                 onChangeText={setReportTime}
                 placeholder="21:00"
@@ -320,4 +322,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   kwAddText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  rowCard: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  cardTitle: { color: ChatDark.text },
+  cardTime: { color: ChatDark.meta },
+  cardSub: { color: ChatDark.textSub },
+  cardTag: { color: ChatDark.meta },
+  kwChip: { backgroundColor: 'rgba(239,68,68,0.16)' },
+  kwInput: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text },
 });

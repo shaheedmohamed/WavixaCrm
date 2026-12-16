@@ -15,7 +15,8 @@ import {
   updateAvailable,
   type LatestApk,
 } from '../services/appUpdate';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 const RECHECK_MS = 5 * 60 * 1000;
 // "لاحقاً" isn't forever — the strip comes back after this so a delayed
@@ -36,6 +37,7 @@ type GatePhase = 'idle' | 'downloading' | 'ready' | 'install_blocked' | 'error';
  */
 export const UpdateGate: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const { token } = useAuth();
   const tokenRef = useRef<string | null>(token);
   useEffect(() => {
@@ -244,17 +246,17 @@ export const UpdateGate: React.FC = () => {
         },
       ]}
     >
-      <View style={styles.card}>
+      <View style={[styles.card, dark && dl.card]}>
         <Ionicons
           name={blocked ? 'shield-checkmark-outline' : 'arrow-down-circle'}
           size={22}
           color={Colors.primary}
         />
         <View style={styles.textWrap}>
-          <Text style={styles.title}>
+          <Text style={[styles.title, dark && dl.title]}>
             {blocked ? 'محتاج إذن التثبيت' : `تحديث ${latest.version_name} متاح`}
           </Text>
-          <Text style={styles.sub}>
+          <Text style={[styles.sub, dark && dl.sub]}>
             {blocked
               ? 'فعّل «تثبيت من مصادر غير معروفة» من الإعدادات'
               : phase === 'downloading'
@@ -291,7 +293,7 @@ export const UpdateGate: React.FC = () => {
           hitSlop={10}
           onPress={() => dismiss(latest.version_code)}
         >
-          <Ionicons name="close" size={17} color="#8A9BA8" />
+          <Ionicons name="close" size={17} color={dark ? ChatDark.meta : '#8A9BA8'} />
         </TouchableOpacity>
       </View>
     </Animated.View>
@@ -333,4 +335,12 @@ const styles = StyleSheet.create({
   },
   actionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   dismissBtn: { padding: 4 },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  title: { color: ChatDark.text },
+  sub: { color: ChatDark.textSub },
 });

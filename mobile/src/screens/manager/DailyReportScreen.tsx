@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   ScrollView,
   Share,
@@ -10,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { DailyReport, getDailyReport } from '../../services/managerService';
 import { LoadingCenter, ManagerHeader, StatChip, formatSeconds } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface DailyReportScreenProps {
   onBack: () => void;
@@ -21,6 +22,7 @@ const dateStr = (d: Date): string =>
 
 export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({ onBack }) => {
   const [dayOffset, setDayOffset] = useState(0);
+  const dark = useDarkMode();
   const [report, setReport] = useState<DailyReport | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -61,7 +63,7 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({ onBack }) 
   }, [report]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="تقرير اليوم"
         sub="ملخص أداء الفريق"
@@ -78,13 +80,13 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({ onBack }) 
       />
 
       <View style={styles.dayNav}>
-        <TouchableOpacity style={styles.dayBtn} onPress={() => setDayOffset((o) => o + 1)}>
+        <TouchableOpacity style={[styles.dayBtn, dark && dl.dayBtn]} onPress={() => setDayOffset((o) => o + 1)}>
           <Ionicons name="chevron-back" size={16} color={Colors.primaryDark} />
           <Text style={styles.dayBtnText}>اللي قبله</Text>
         </TouchableOpacity>
-        <Text style={styles.dayLabel}>{dayLabel}{report?.date ? ` • ${report.date}` : ''}</Text>
+        <Text style={[styles.dayLabel, dark && dl.dayLabel]}>{dayLabel}{report?.date ? ` • ${report.date}` : ''}</Text>
         <TouchableOpacity
-          style={[styles.dayBtn, dayOffset === 0 && { opacity: 0.35 }]}
+          style={[styles.dayBtn, dark && dl.dayBtn, dayOffset === 0 && { opacity: 0.35 }]}
           disabled={dayOffset === 0}
           onPress={() => setDayOffset((o) => Math.max(0, o - 1))}
         >
@@ -97,8 +99,8 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({ onBack }) 
         <LoadingCenter label="جاري حساب التقرير..." />
       ) : (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>الحجم اليومي</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>الحجم اليومي</Text>
             <View style={styles.statsRow}>
               <StatChip label="واردة" value={report.received} color="#1D4ED8" />
               <StatChip label="صادرة" value={report.sent} color={Colors.primary} />
@@ -114,18 +116,18 @@ export const DailyReportScreen: React.FC<DailyReportScreenProps> = ({ onBack }) 
             </View>
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>ترتيب الفريق (بالرسايل المبعوتة)</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>ترتيب الفريق (بالرسايل المبعوتة)</Text>
             {report.ranking.length === 0 ? (
-              <Text style={styles.emptyText}>مفيش نشاط النهارده</Text>
+              <Text style={[styles.emptyText, dark && dl.emptyText]}>مفيش نشاط النهارده</Text>
             ) : (
               report.ranking.map((r, i) => (
                 <View key={r.id} style={styles.rankRow}>
-                  <View style={[styles.rankBadge, i === 0 && styles.rankBadgeTop]}>
-                    <Text style={[styles.rankBadgeText, i === 0 && styles.rankBadgeTextTop]}>{i + 1}</Text>
+                  <View style={[styles.rankBadge, dark && dl.rankBadge, i === 0 && styles.rankBadgeTop]}>
+                    <Text style={[styles.rankBadgeText, dark && dl.rankBadgeText, i === 0 && styles.rankBadgeTextTop]}>{i + 1}</Text>
                   </View>
-                  <Text style={styles.rankName} numberOfLines={1}>{r.name}</Text>
-                  <Text style={styles.rankStat}>{r.messages_sent} رسالة • {r.resolved} محلولة</Text>
+                  <Text style={[styles.rankName, dark && dl.rankName]} numberOfLines={1}>{r.name}</Text>
+                  <Text style={[styles.rankStat, dark && dl.rankStat]}>{r.messages_sent} رسالة • {r.resolved} محلولة</Text>
                 </View>
               ))
             )}
@@ -192,4 +194,18 @@ const styles = StyleSheet.create({
   rankBadgeTextTop: { color: '#78350F' },
   rankName: { flex: 1, fontSize: 14, fontWeight: '700', color: '#111B21', textAlign: 'right' },
   rankStat: { fontSize: 11.5, color: '#8696A0' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  dayBtn: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  dayLabel: { color: ChatDark.text },
+  card: { backgroundColor: ChatDark.surface },
+  cardTitle: { color: ChatDark.text },
+  emptyText: { color: ChatDark.meta },
+  rankBadge: { backgroundColor: ChatDark.surfaceAlt },
+  rankBadgeText: { color: ChatDark.textSub },
+  rankName: { color: ChatDark.text },
+  rankStat: { color: ChatDark.meta },
 });

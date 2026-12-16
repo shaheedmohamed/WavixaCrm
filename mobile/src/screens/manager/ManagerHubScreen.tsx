@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   BackHandler,
   ScrollView,
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 import { useAuth } from '../../context/AuthContext';
 import { IconName } from './managerUi';
 import { TeamMonitorScreen } from './TeamMonitorScreen';
@@ -94,17 +95,17 @@ const ADMIN_TILES: Tile[] = [
   { route: 'logins', label: 'سجل الدخول', sub: 'أمان الحسابات', icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', adminOnly: true },
 ];
 
-const renderRow = (tile: Tile, badge: number | undefined, last: boolean, onPress: () => void) => (
+const renderRow = (tile: Tile, badge: number | undefined, last: boolean, onPress: () => void, dark: boolean) => (
   <TouchableOpacity
     key={tile.route}
-    style={[styles.row, last && styles.rowLast]}
+    style={[styles.row, dark && dl.row, last && styles.rowLast]}
     activeOpacity={0.7}
     onPress={onPress}
   >
-    <Ionicons name="chevron-back" size={18} color="#C2C9CE" />
+    <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#C2C9CE'} />
     <View style={styles.rowBody}>
-      <Text style={styles.rowLabel} numberOfLines={1}>{tile.label}</Text>
-      <Text style={styles.rowSub} numberOfLines={1}>{tile.sub}</Text>
+      <Text style={[styles.rowLabel, dark && dl.rowLabel]} numberOfLines={1}>{tile.label}</Text>
+      <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>{tile.sub}</Text>
     </View>
     <View style={[styles.rowIcon, { backgroundColor: tile.bg }]}>
       <Ionicons name={tile.icon} size={20} color={tile.color} />
@@ -117,17 +118,18 @@ const renderRow = (tile: Tile, badge: number | undefined, last: boolean, onPress
   </TouchableOpacity>
 );
 
-const renderSection = (title: string, tiles: Tile[], badges: Partial<Record<ManagerRoute, number>> | undefined, onPress: (r: ManagerRoute) => void) => (
+const renderSection = (title: string, tiles: Tile[], badges: Partial<Record<ManagerRoute, number>> | undefined, onPress: (r: ManagerRoute) => void, dark: boolean) => (
   <View key={title}>
-    <Text style={styles.sectionTitle}>{title}</Text>
-    <View style={styles.card}>
-      {tiles.map((t, i) => renderRow(t, badges?.[t.route], i === tiles.length - 1, () => onPress(t.route)))}
+    <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{title}</Text>
+    <View style={[styles.card, dark && dl.card]}>
+      {tiles.map((t, i) => renderRow(t, badges?.[t.route], i === tiles.length - 1, () => onPress(t.route), dark))}
     </View>
   </View>
 );
 
 export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOpenConversation, initialRoute }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const { isAdmin, user } = useAuth();
   const [route, setRoute] = useState<ManagerRoute>(initialRoute ?? 'hub');
   const [supportVisible, setSupportVisible] = useState(false);
@@ -178,7 +180,7 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
   if (route === 'ratings') return <RatingsScreen onBack={backToHub} />;
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <StatusBar barStyle="light-content" />
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
@@ -194,19 +196,19 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {renderSection('فريق العمل', TEAM_TILES, { waiting: badges.waiting, alerts: badges.alerts }, setRoute)}
-        {renderSection('النظام', SYSTEM_TILES, { devices: badges.devices }, setRoute)}
-        {isAdmin ? renderSection('المنصة', ADMIN_TILES, undefined, setRoute) : null}
+        {renderSection('فريق العمل', TEAM_TILES, { waiting: badges.waiting, alerts: badges.alerts }, setRoute, dark)}
+        {renderSection('النظام', SYSTEM_TILES, { devices: badges.devices }, setRoute, dark)}
+        {isAdmin ? renderSection('المنصة', ADMIN_TILES, undefined, setRoute, dark) : null}
 
-        <TouchableOpacity style={styles.supportCard} activeOpacity={0.75} onPress={() => setSupportVisible(true)}>
-          <View style={styles.supportIcon}>
+        <TouchableOpacity style={[styles.supportCard, dark && dl.supportCard]} activeOpacity={0.75} onPress={() => setSupportVisible(true)}>
+          <View style={[styles.supportIcon, dark && dl.supportIcon]}>
             <Ionicons name="headset" size={20} color="#0E7C45" />
           </View>
           <View style={styles.supportBody}>
-            <Text style={styles.supportTitle}>دعم التطبيق</Text>
-            <Text style={styles.supportSub}>عندك مشكلة أو اقتراح؟ راسل فريق CareBot مباشرة</Text>
+            <Text style={[styles.supportTitle, dark && dl.supportTitle]}>دعم التطبيق</Text>
+            <Text style={[styles.supportSub, dark && dl.supportSub]}>عندك مشكلة أو اقتراح؟ راسل فريق CareBot مباشرة</Text>
           </View>
-          <Ionicons name="chevron-back" size={16} color="#8696A0" />
+          <Ionicons name="chevron-back" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
         </TouchableOpacity>
 
         <View style={{ height: insets.bottom + 20 }} />
@@ -313,4 +315,18 @@ const styles = StyleSheet.create({
   supportBody: { flex: 1, gap: 2 },
   supportTitle: { fontSize: 14, fontWeight: '800', color: '#111B21', textAlign: 'right' },
   supportSub: { fontSize: 11.5, color: '#8696A0', textAlign: 'right' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  sectionTitle: { color: ChatDark.textSub },
+  card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  row: { borderBottomColor: ChatDark.hairline },
+  rowLabel: { color: ChatDark.text },
+  rowSub: { color: ChatDark.meta },
+  supportCard: { backgroundColor: ChatDark.surface },
+  supportIcon: { backgroundColor: 'rgba(0,168,132,0.14)' },
+  supportTitle: { color: ChatDark.text },
+  supportSub: { color: ChatDark.meta },
 });

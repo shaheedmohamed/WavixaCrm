@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
   photoBox: {
     width: CARD_W,
     height: CARD_W,
-    backgroundColor: '#111B21',
+    backgroundColor: ChatDark.bg,
   },
   photo: {
     width: '100%',

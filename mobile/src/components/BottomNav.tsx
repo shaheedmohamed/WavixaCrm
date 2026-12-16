@@ -82,7 +82,9 @@ const GuideHintBubble: React.FC<{ onPress: () => void }> = ({ onPress }) => {
 };
 
 interface BottomNavProps {
-  activeTab: BottomTabType;
+  /** 'none' — the bar sits on a screen that isn't one of the five tabs
+   *  (media library, scheduled, stats…): nothing stays lit. */
+  activeTab: BottomTabType | 'none';
   onTabPress: (tab: BottomTabType) => void;
   // Long-press shortcuts — chats jumps to the first unread conversation,
   // starred opens the starred screen.

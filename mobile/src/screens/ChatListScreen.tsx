@@ -11,7 +11,6 @@ import {
   Alert,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -58,6 +57,7 @@ import { avatarSrc, mediaSrc } from '../services/media';
 import { ChatList, Conversation, FilterScope, Message, SessionDevice, StarredMessageItem } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { guidePrefs, useGuideHintVisible } from '../services/guidePrefs';
 
 interface ChatListScreenProps {
   activeConversationId?: number | null;
@@ -76,6 +76,9 @@ interface ChatListScreenProps {
   /** True while an overlay screen (chat room, starred, settings…) covers
    *  the list — pauses the poll + thread prefetch churn underneath it. */
   suspended?: boolean;
+  /** Bumped by index.tsx when the FAB fires on another screen — the modal
+   *  opens here because the devices/contacts data lives on the list. */
+  newChatSignal?: number;
 }
 
 // Pin-slot key — the server's pinned_at (fall back to created_at for rows
@@ -220,6 +223,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   onOpenManager,
   onOpenWaitingRoom,
   suspended = false,
+  newChatSignal = 0,
 }) => {
   const { user, token, refreshUser } = useAuth();
   // «الوضع الداكن» — same pref the chat wallpaper reads; subscribed so a
@@ -263,6 +267,13 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [waitingCount, setWaitingCount] = useState(0);
   const [liveActiveChats, setLiveActiveChats] = useState<number | null>(null);
   const [newChatVisible, setNewChatVisible] = useState(false);
+  const lastNewChatSignal = useRef(newChatSignal);
+  useEffect(() => {
+    if (newChatSignal !== lastNewChatSignal.current) {
+      lastNewChatSignal.current = newChatSignal;
+      setNewChatVisible(true);
+    }
+  }, [newChatSignal]);
   const [quickRepliesVisible, setQuickRepliesVisible] = useState(false);
   const [contextConvs, setContextConvs] = useState<Conversation[] | null>(null);
   const [snoozeConv, setSnoozeConv] = useState<Conversation | null>(null);
@@ -292,22 +303,11 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   // Onboarding hint over the shortcuts tab — floats on every app entry until
   // the guide has been opened once, then never shows again.
-  const [guideHintVisible, setGuideHintVisible] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    AsyncStorage.getItem('wavixa_guide_seen')
-      .then((v) => {
-        if (alive && v !== '1') setGuideHintVisible(true);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const markGuideSeen = useCallback(() => {
-    setGuideHintVisible(false);
-    AsyncStorage.setItem('wavixa_guide_seen', '1').catch(() => {});
-  }, []);
+  // Shared with every screen's AppBottomNav — the bubble unlights wherever
+  // the guide is opened from.
+  const guideHintVisible = useGuideHintVisible();
+  useEffect(() => guidePrefs.init(), []);
+  const markGuideSeen = guidePrefs.markSeen;
 
   // Owned by this screen and handed to each conversation row: a row that has
   // claimed a horizontal swipe blocks the container's filter-tab switch.
@@ -1409,8 +1409,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   const handleBottomTabPress = useCallback(
     (tab: BottomTabType) => {
-      setActiveTab(tab);
-      if (tab === 'starred') {
+      // Only 'chats' owns the highlighted state on THIS screen — every other
+      // tab pushes a different screen on top, so leaving its icon lit would
+      // show it as active when the user comes back to the list.
+      if (tab === 'chats') {
+        setActiveTab('chats');
+      } else if (tab === 'starred') {
         onOpenStarred?.();
       } else if (tab === 'statuses') {
         if (isStatusViewerAccount) onOpenStatuses?.();

@@ -1,4 +1,6 @@
 import React, { useEffect } from 'react';
+import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
@@ -18,10 +20,11 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface GesturesGuideScreenProps {
   onBack: () => void;
+  onNavTab?: (target: NavTarget) => void;
 }
 
 /* A 0→1 looping clock every demo derives its phases from. Each card runs a
@@ -43,6 +46,7 @@ const FingerDot: React.FC<{ style?: any }> = ({ style }) => (
 
 /* 1 ─ Swipe on a conversation → action buttons behind it */
 const DemoRowSwipe = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     transform: [
@@ -59,12 +63,12 @@ const DemoRowSwipe = () => {
     opacity: interpolate(t.value, [0.2, 0.4, 0.62, 0.85], [0, 1, 1, 0]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.actionsRow, actionsStyle]}>
         <View style={[demo.actionSq, { backgroundColor: '#00A884' }]} />
         <View style={[demo.actionSq, { backgroundColor: '#F59E0B' }]} />
       </Animated.View>
-      <Animated.View style={[demo.convRow, rowStyle]}>
+      <Animated.View style={[demo.convRow, dark && dl.convRow, rowStyle]}>
         <View style={demo.miniAvatar} />
         <View style={demo.miniLines}>
           <View style={[demo.miniLine, { width: 34 }]} />
@@ -77,6 +81,7 @@ const DemoRowSwipe = () => {
 
 /* 2 ─ Two-finger (or edge) horizontal swipe flips the filter chips */
 const DemoFilterSwipe = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const underline = useAnimatedStyle(() => ({
     transform: [
@@ -102,7 +107,7 @@ const DemoFilterSwipe = () => {
     opacity: interpolate(t.value, [0, 0.08, 0.85, 0.98], [0, 1, 1, 0]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <View style={demo.chipsRow}>
         {[2, 1, 0].map((i) => (
           <View key={i} style={demo.chip} />
@@ -116,6 +121,7 @@ const DemoFilterSwipe = () => {
 
 /* 3 ─ Hold the mic, drag up to lock, drag in to cancel */
 const DemoVoiceHold = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const dotStyle = useAnimatedStyle(() => ({
     transform: [
@@ -133,8 +139,8 @@ const DemoVoiceHold = () => {
     transform: [{ scale: interpolate(t.value, [0.55, 0.72], [0.8, 1.05]) }],
   }));
   return (
-    <View style={demo.box}>
-      <Animated.View style={[demo.lockIcon, lockStyle]}>
+    <View style={[demo.box, dark && dl.box]}>
+      <Animated.View style={[demo.lockIcon, dark && dl.lockIcon, lockStyle]}>
         <Ionicons name="lock-closed" size={13} color="#00A884" />
       </Animated.View>
       <Animated.View style={[demo.waveRow, waveStyle]}>
@@ -152,6 +158,7 @@ const DemoVoiceHold = () => {
 
 /* 4 ─ Double-tap a message → 👍 */
 const DemoDoubleTap = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const rippleA = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(t.value, [0.1, 0.3], [0.2, 1.5]) }],
@@ -166,8 +173,8 @@ const DemoDoubleTap = () => {
     opacity: interpolate(t.value, [0.4, 0.5, 0.88, 1], [0, 1, 1, 0]),
   }));
   return (
-    <View style={demo.box}>
-      <View style={demo.bubble} />
+    <View style={[demo.box, dark && dl.box]}>
+      <View style={[demo.bubble, dark && dl.bubble]} />
       <Animated.View style={[demo.ripple, rippleA]} />
       <Animated.View style={[demo.ripple, rippleB]} />
       <Animated.View style={[demo.likeBadge, likeStyle]}>
@@ -179,6 +186,7 @@ const DemoDoubleTap = () => {
 
 /* 5 ─ Swipe on a message → quick reply */
 const DemoSwipeReply = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     transform: [
@@ -190,17 +198,18 @@ const DemoSwipeReply = () => {
     transform: [{ translateX: interpolate(t.value, [0.2, 0.5], [10, -2]) }],
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.replyArrow, arrowStyle]}>
         <Ionicons name="arrow-undo" size={16} color="#00A884" />
       </Animated.View>
-      <Animated.View style={[demo.bubble, { width: 56 }, rowStyle]} />
+      <Animated.View style={[demo.bubble, dark && dl.bubble, { width: 56 }, rowStyle]} />
     </View>
   );
 };
 
 /* 6 ─ Long-press then drag → multi-select (+ edge auto-scroll) */
 const DemoDragSelect = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const dotStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: interpolate(t.value, [0.1, 0.75], [2, 46]) }],
@@ -217,13 +226,13 @@ const DemoDragSelect = () => {
   }));
   const checks = [check0, check1, check2];
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       {[0, 1, 2].map((i) => (
         <View key={i} style={demo.selectRow}>
           <Animated.View style={[demo.checkDot, checks[i]]}>
             <Ionicons name="checkmark" size={8} color="#FFFFFF" />
           </Animated.View>
-          <View style={demo.selectBar} />
+          <View style={[demo.selectBar, dark && dl.selectBar]} />
         </View>
       ))}
       <FingerDot style={[demo.selectFinger, dotStyle]} />
@@ -233,6 +242,7 @@ const DemoDragSelect = () => {
 
 /* 7 ─ Slide-to-confirm (destructive actions) */
 const DemoSlideConfirm = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [
@@ -244,10 +254,10 @@ const DemoSlideConfirm = () => {
     opacity: interpolate(t.value, [0.2, 0.5, 0.75, 0.95], [1, 0.15, 0.15, 1]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <View style={demo.slideTrack}>
         <Animated.Text style={[demo.slideHint, hintStyle]}>اسحب</Animated.Text>
-        <Animated.View style={[demo.slideThumb, thumbStyle]}>
+        <Animated.View style={[demo.slideThumb, dark && dl.slideThumb, thumbStyle]}>
           <Ionicons name="chevron-back" size={12} color="#00A884" />
         </Animated.View>
       </View>
@@ -257,6 +267,7 @@ const DemoSlideConfirm = () => {
 
 /* 8 ─ Double-tap the chat header → jump to top */
 const DemoHeaderTap = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const ripple = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(t.value, [0.1, 0.32], [0.2, 1.6]) }],
@@ -268,7 +279,7 @@ const DemoHeaderTap = () => {
     ],
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <View style={demo.miniHeader}>
         <Animated.View style={[demo.ripple, { left: 30, top: 6 }, ripple]} />
       </View>
@@ -283,15 +294,16 @@ const DemoHeaderTap = () => {
 
 /* 9 ─ Amber dot on the notes icon = handover notes waiting */
 const DemoNotesDot = () => {
+  const dark = useDarkMode();
   const t = useLoop(2000);
   const pulse = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(t.value, [0, 0.5, 1], [1, 1.45, 1]) }],
     opacity: interpolate(t.value, [0, 0.5, 1], [0.85, 1, 0.85]),
   }));
   return (
-    <View style={[demo.box, { alignItems: 'center', justifyContent: 'center' }]}>
+    <View style={[demo.box, dark && dl.box, { alignItems: 'center', justifyContent: 'center' }]}>
       <View style={demo.noteIconWrap}>
-        <MaterialCommunityIcons name="note-text-outline" size={24} color="#54656F" />
+        <MaterialCommunityIcons name="note-text-outline" size={24} color={dark ? ChatDark.textSub : '#54656F'} />
         <Animated.View style={[demo.notesDot, pulse]} />
       </View>
     </View>
@@ -300,6 +312,7 @@ const DemoNotesDot = () => {
 
 /* 10 ─ Swipe left/right pages through the media gallery */
 const DemoMediaPager = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const stripStyle = useAnimatedStyle(() => ({
     transform: [
@@ -307,7 +320,7 @@ const DemoMediaPager = () => {
     ],
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.pagerStrip, stripStyle]}>
         {[0, 1, 2].map((i) => (
           <View key={i} style={[demo.photoCard, { backgroundColor: ['#A7C7E7', '#B8E0C8', '#F3C4C4'][i] }]} />
@@ -319,6 +332,7 @@ const DemoMediaPager = () => {
 
 /* 11 ─ Pull down → viewer closes */
 const DemoSwipeDismiss = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const cardStyle = useAnimatedStyle(() => ({
     transform: [
@@ -328,15 +342,16 @@ const DemoSwipeDismiss = () => {
     opacity: interpolate(t.value, [0.15, 0.55, 0.78, 0.95], [1, 0.25, 0.25, 1]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.photoCard, { position: 'absolute', top: 10 }, cardStyle]} />
-      <Ionicons name="arrow-down" size={14} color="#8696A0" style={{ position: 'absolute', bottom: 8 }} />
+      <Ionicons name="arrow-down" size={14} color={dark ? ChatDark.meta : '#8696A0'} style={{ position: 'absolute', bottom: 8 }} />
     </View>
   );
 };
 
 /* 12 ─ Story: right third = back, left = next; hold = pause */
 const DemoStoryTap = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const barStyle = useAnimatedStyle(() => ({
     width: `${interpolate(t.value, [0.05, 0.75], [4, 96])}%`,
@@ -345,19 +360,20 @@ const DemoStoryTap = () => {
     opacity: interpolate(t.value, [0.3, 0.38, 0.5, 0.58], [0, 0.35, 0.35, 0]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <View style={demo.storyBar}>
-        <Animated.View style={[demo.storyBarFill, barStyle]} />
+        <Animated.View style={[demo.storyBarFill, dark && dl.storyBarFill, barStyle]} />
       </View>
       <Animated.View style={[demo.storyTapZone, tapZone]} />
-      <Ionicons name="chevron-back" size={12} color="#8696A0" style={{ position: 'absolute', left: 6 }} />
-      <Ionicons name="chevron-forward" size={12} color="#8696A0" style={{ position: 'absolute', right: 6 }} />
+      <Ionicons name="chevron-back" size={12} color={dark ? ChatDark.meta : '#8696A0'} style={{ position: 'absolute', left: 6 }} />
+      <Ionicons name="chevron-forward" size={12} color={dark ? ChatDark.meta : '#8696A0'} style={{ position: 'absolute', right: 6 }} />
     </View>
   );
 };
 
 /* 13 ─ Long-press a conversation → context menu */
 const DemoLongPressMenu = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(t.value, [0, 0.2, 0.8, 0.92, 1], [1, 0.96, 0.96, 1, 1]) }],
@@ -367,14 +383,14 @@ const DemoLongPressMenu = () => {
     transform: [{ scale: interpolate(t.value, [0.3, 0.45], [0.8, 1]) }],
   }));
   return (
-    <View style={demo.box}>
-      <Animated.View style={[demo.convRow, { width: 80 }, rowStyle]}>
+    <View style={[demo.box, dark && dl.box]}>
+      <Animated.View style={[demo.convRow, dark && dl.convRow, { width: 80 }, rowStyle]}>
         <View style={demo.miniAvatar} />
         <View style={demo.miniLines}>
           <View style={[demo.miniLine, { width: 30 }]} />
         </View>
       </Animated.View>
-      <Animated.View style={[demo.ctxMenu, menuStyle]}>
+      <Animated.View style={[demo.ctxMenu, dark && dl.ctxMenu, menuStyle]}>
         {[0, 1, 2].map((i) => (
           <View key={i} style={[demo.ctxItem, { width: 30 + i * 4 }]} />
         ))}
@@ -385,6 +401,7 @@ const DemoLongPressMenu = () => {
 
 /* 14 ─ Long-press an avatar → peek card */
 const DemoAvatarPeek = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const cardStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.25, 0.4, 0.8, 0.95], [0, 1, 1, 0]),
@@ -394,9 +411,9 @@ const DemoAvatarPeek = () => {
     ],
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <View style={[demo.miniAvatar, { width: 26, height: 26 }]} />
-      <Animated.View style={[demo.peekCard, cardStyle]}>
+      <Animated.View style={[demo.peekCard, dark && dl.peekCard, cardStyle]}>
         <View style={[demo.miniAvatar, { width: 30, height: 30 }]} />
         <View style={[demo.miniLine, { width: 38, marginTop: 5 }]} />
         <View style={[demo.miniLine, { width: 26, marginTop: 3, opacity: 0.45 }]} />
@@ -407,6 +424,7 @@ const DemoAvatarPeek = () => {
 
 /* 15 ─ Long-press the chats tab → first unread */
 const DemoNavLongPress = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const ring = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(t.value, [0.1, 0.45], [0.4, 1.6]) }],
@@ -417,8 +435,8 @@ const DemoNavLongPress = () => {
     opacity: interpolate(t.value, [0.5, 0.58], [0, 1]),
   }));
   return (
-    <View style={demo.box}>
-      <View style={demo.navBarMini}>
+    <View style={[demo.box, dark && dl.box]}>
+      <View style={[demo.navBarMini, dark && dl.navBarMini]}>
         {[0, 1, 2].map((i) => (
           <View key={i} style={demo.navIconWrap}>
             <View style={[demo.navIcon, i === 0 && { backgroundColor: '#00A884' }]} />
@@ -437,6 +455,7 @@ const DemoNavLongPress = () => {
 
 /* 16 ─ Quick replies: flash icon inside the composer */
 const DemoQuickReply = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const chipStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.25, 0.38, 0.85, 0.98], [0, 1, 1, 0]),
@@ -446,12 +465,12 @@ const DemoQuickReply = () => {
     transform: [{ scale: interpolate(t.value, [0.06, 0.18, 0.3], [1, 1.35, 1]) }],
   }));
   return (
-    <View style={demo.box}>
-      <Animated.View style={[demo.qrChip, chipStyle]}>
+    <View style={[demo.box, dark && dl.box]}>
+      <Animated.View style={[demo.qrChip, dark && dl.qrChip, chipStyle]}>
         <View style={[demo.miniLine, { width: 34 }]} />
         <View style={[demo.miniLine, { width: 22, opacity: 0.45, marginTop: 4 }]} />
       </Animated.View>
-      <View style={demo.composerMini}>
+      <View style={[demo.composerMini, dark && dl.composerMini]}>
         <Animated.View style={flashStyle}>
           <MaterialCommunityIcons name="flash" size={12} color="#D97706" />
         </Animated.View>
@@ -463,6 +482,7 @@ const DemoQuickReply = () => {
 
 /* 17 ─ Pin a message → banner jumps you back to it */
 const DemoPinBanner = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const bannerStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.12, 0.26, 0.9, 1], [0, 1, 1, 0]),
@@ -473,20 +493,21 @@ const DemoPinBanner = () => {
     transform: [{ rotate: `${interpolate(t.value, [0.04, 0.22], [-50, 0])}deg` }],
   }));
   return (
-    <View style={demo.box}>
-      <Animated.View style={[demo.pinBanner, bannerStyle]}>
+    <View style={[demo.box, dark && dl.box]}>
+      <Animated.View style={[demo.pinBanner, dark && dl.pinBanner, bannerStyle]}>
         <Animated.View style={pinStyle}>
           <Ionicons name="pin" size={9} color="#00A884" />
         </Animated.View>
         <View style={[demo.miniLine, { width: 46 }]} />
       </Animated.View>
-      <View style={[demo.bubble, { position: 'absolute', bottom: 12, left: 25, width: 46, height: 20 }]} />
+      <View style={[demo.bubble, dark && dl.bubble, { position: 'absolute', bottom: 12, left: 25, width: 46, height: 20 }]} />
     </View>
   );
 };
 
 /* 18 ─ Tap the reaction count → who reacted & with what */
 const DemoReactionInfo = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: interpolate(t.value, [0.4, 0.56, 0.92, 1], [44, 0, 0, 44]) }],
@@ -496,15 +517,15 @@ const DemoReactionInfo = () => {
     transform: [{ scale: interpolate(t.value, [0.22, 0.3, 0.38], [0.5, 1.15, 0.5]) }],
   }));
   return (
-    <View style={demo.box}>
-      <View style={[demo.bubble, { position: 'absolute', top: 12, left: 22, width: 52, height: 24 }]} />
-      <View style={demo.reactBadge}>
+    <View style={[demo.box, dark && dl.box]}>
+      <View style={[demo.bubble, dark && dl.bubble, { position: 'absolute', top: 12, left: 22, width: 52, height: 24 }]} />
+      <View style={[demo.reactBadge, dark && dl.reactBadge]}>
         <View style={[demo.reactDot, { backgroundColor: '#00A884' }]} />
         <View style={[demo.reactDot, { backgroundColor: '#E91E63', marginLeft: -4 }]} />
-        <Text style={demo.reactCount}>2</Text>
+        <Text style={[demo.reactCount, dark && dl.reactCount]}>2</Text>
       </View>
       <Animated.View style={[demo.reactTap, tapStyle]} />
-      <Animated.View style={[demo.reactSheet, sheetStyle]}>
+      <Animated.View style={[demo.reactSheet, dark && dl.reactSheet, sheetStyle]}>
         {[0, 1].map((i) => (
           <View key={i} style={demo.reactRow}>
             <View style={[demo.miniAvatar, { width: 11, height: 11 }]} />
@@ -518,6 +539,7 @@ const DemoReactionInfo = () => {
 
 /* 19 ─ Per-chat wallpaper tint */
 const DemoWallpaper = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const bgStyle = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
@@ -527,12 +549,12 @@ const DemoWallpaper = () => {
     ),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[StyleSheet.absoluteFill, bgStyle]} />
-      <View style={[demo.bubble, { position: 'absolute', top: 12, left: 10, width: 38, height: 15 }]} />
+      <View style={[demo.bubble, dark && dl.bubble, { position: 'absolute', top: 12, left: 10, width: 38, height: 15 }]} />
       <View
         style={[
-          demo.bubble,
+          demo.bubble, dark && dl.bubble,
           { position: 'absolute', top: 33, right: 10, width: 48, height: 15, backgroundColor: '#D9FDD3' },
         ]}
       />
@@ -548,6 +570,7 @@ const DemoWallpaper = () => {
 
 /* 20 ─ Star a message → collected under the المميزة tab */
 const DemoStar = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const starStyle = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(t.value, [0.15, 0.32, 0.44, 0.9, 1], [0, 1.3, 1, 1, 0]) }],
@@ -557,9 +580,9 @@ const DemoStar = () => {
     opacity: interpolate(t.value, [0.3, 0.45, 0.8, 0.96], [0, 0.55, 0.55, 0]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.starGlow, glowStyle]} />
-      <View style={[demo.bubble, { width: 56, height: 26 }]} />
+      <View style={[demo.bubble, dark && dl.bubble, { width: 56, height: 26 }]} />
       <Animated.View style={[demo.starBadge, starStyle]}>
         <Ionicons name="star" size={10} color="#FFFFFF" />
       </Animated.View>
@@ -569,6 +592,7 @@ const DemoStar = () => {
 
 /* 21 ─ Forward a message into another chat */
 const DemoForward = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const arrowStyle = useAnimatedStyle(() => ({
     transform: [
@@ -582,11 +606,11 @@ const DemoForward = () => {
     opacity: interpolate(t.value, [0.5, 0.62, 0.92, 1], [0.4, 1, 1, 0.4]),
   }));
   return (
-    <View style={demo.box}>
-      <View style={[demo.bubble, { position: 'absolute', top: 10, right: 12, width: 34, height: 16 }]} />
+    <View style={[demo.box, dark && dl.box]}>
+      <View style={[demo.bubble, dark && dl.bubble, { position: 'absolute', top: 10, right: 12, width: 34, height: 16 }]} />
       <Animated.View
         style={[
-          demo.bubble,
+          demo.bubble, dark && dl.bubble,
           { position: 'absolute', bottom: 10, left: 12, width: 34, height: 16, backgroundColor: '#D9FDD3' },
           targetStyle,
         ]}
@@ -600,6 +624,7 @@ const DemoForward = () => {
 
 /* 22 ─ Multi-select conversations → bulk archive / add-to-list */
 const DemoBulkSelect = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const c0 = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.14, 0.24], [0, 1]) }));
   const c1 = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.34, 0.44], [0, 1]) }));
@@ -609,17 +634,17 @@ const DemoBulkSelect = () => {
     opacity: interpolate(t.value, [0.55, 0.68, 0.92, 1], [0, 1, 1, 0]),
   }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       {[0, 1].map((i) => (
         <View key={i} style={demo.selectRow}>
           <Animated.View style={[demo.checkDot, checks[i]]}>
             <Ionicons name="checkmark" size={8} color="#FFFFFF" />
           </Animated.View>
-          <View style={demo.selectBar} />
+          <View style={[demo.selectBar, dark && dl.selectBar]} />
         </View>
       ))}
-      <Animated.View style={[demo.bulkBar, barStyle]}>
-        <MaterialCommunityIcons name="archive-arrow-down-outline" size={11} color="#111B21" />
+      <Animated.View style={[demo.bulkBar, dark && dl.bulkBar, barStyle]}>
+        <MaterialCommunityIcons name="archive-arrow-down-outline" size={11} color={dark ? ChatDark.text : '#111B21'} />
         <MaterialCommunityIcons name="playlist-plus" size={13} color="#00A884" />
       </Animated.View>
     </View>
@@ -628,6 +653,7 @@ const DemoBulkSelect = () => {
 
 /* 23 ─ Mute for 8h / a week / forever */
 const DemoMuteTimer = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const menuStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.14, 0.28, 0.85, 0.97], [0, 1, 1, 0]),
@@ -636,17 +662,17 @@ const DemoMuteTimer = () => {
   const bellOnStyle = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.5, 0.62], [1, 0.25]) }));
   const bellOffStyle = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.5, 0.62], [0, 1]) }));
   return (
-    <View style={demo.box}>
+    <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.bellWrap, bellOnStyle]}>
-        <Ionicons name="notifications" size={17} color="#54656F" />
+        <Ionicons name="notifications" size={17} color={dark ? ChatDark.textSub : '#54656F'} />
       </Animated.View>
       <Animated.View style={[demo.bellWrap, bellOffStyle]}>
         <Ionicons name="notifications-off" size={17} color="#D97706" />
       </Animated.View>
-      <Animated.View style={[demo.muteMenu, menuStyle]}>
+      <Animated.View style={[demo.muteMenu, dark && dl.muteMenu, menuStyle]}>
         {['8س', 'أسبوع', '∞'].map((x) => (
-          <View key={x} style={demo.muteOpt}>
-            <Text style={demo.muteOptText}>{x}</Text>
+          <View key={x} style={[demo.muteOpt, dark && dl.muteOpt]}>
+            <Text style={[demo.muteOptText, dark && dl.muteOptText]}>{x}</Text>
           </View>
         ))}
       </Animated.View>
@@ -656,6 +682,7 @@ const DemoMuteTimer = () => {
 
 /* 24 ─ Snooze → the chat leaves the inbox and returns on time */
 const DemoSnooze = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.35, 0.55, 0.9, 1], [1, 0.35, 0.35, 1]),
@@ -666,14 +693,14 @@ const DemoSnooze = () => {
     transform: [{ scale: interpolate(t.value, [0.3, 0.46], [0.5, 1.15]) }],
   }));
   return (
-    <View style={demo.box}>
-      <Animated.View style={[demo.convRow, { width: 80 }, rowStyle]}>
+    <View style={[demo.box, dark && dl.box]}>
+      <Animated.View style={[demo.convRow, dark && dl.convRow, { width: 80 }, rowStyle]}>
         <View style={demo.miniAvatar} />
         <View style={demo.miniLines}>
           <View style={[demo.miniLine, { width: 30 }]} />
         </View>
       </Animated.View>
-      <Animated.View style={[demo.snoozeClock, clockStyle]}>
+      <Animated.View style={[demo.snoozeClock, dark && dl.snoozeClock, clockStyle]}>
         <Ionicons name="time" size={11} color="#FFFFFF" />
       </Animated.View>
     </View>
@@ -682,6 +709,7 @@ const DemoSnooze = () => {
 
 /* 25 ─ Search narrows the list while you type */
 const DemoSearch = () => {
+  const dark = useDarkMode();
   const t = useLoop();
   const typedStyle = useAnimatedStyle(() => ({
     width: `${interpolate(t.value, [0.05, 0.5, 0.95, 1], [8, 55, 55, 8])}%`,
@@ -690,18 +718,18 @@ const DemoSearch = () => {
     opacity: interpolate(t.value, [0.45, 0.6, 0.9, 1], [1, 0.15, 0.15, 1]),
   }));
   return (
-    <View style={demo.box}>
-      <View style={demo.searchPill}>
-        <Ionicons name="search" size={9} color="#8696A0" />
-        <Animated.View style={[demo.searchTyped, typedStyle]} />
+    <View style={[demo.box, dark && dl.box]}>
+      <View style={[demo.searchPill, dark && dl.searchPill]}>
+        <Ionicons name="search" size={9} color={dark ? ChatDark.meta : '#8696A0'} />
+        <Animated.View style={[demo.searchTyped, dark && dl.searchTyped, typedStyle]} />
       </View>
       <View style={[demo.searchRow, { top: 30 }]}>
         <View style={[demo.miniAvatar, { width: 12, height: 12 }]} />
-        <View style={demo.selectBar} />
+        <View style={[demo.selectBar, dark && dl.selectBar]} />
       </View>
       <Animated.View style={[demo.searchRow, { top: 46 }, rowBStyle]}>
         <View style={[demo.miniAvatar, { width: 12, height: 12 }]} />
-        <View style={demo.selectBar} />
+        <View style={[demo.selectBar, dark && dl.selectBar]} />
       </Animated.View>
     </View>
   );
@@ -988,8 +1016,9 @@ const GestureCard: React.FC<{ item: GuideItem; accent: string }> = ({ item, acce
   </View>
 );
 
-export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack }) => {
+export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack, onNavTab }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const total = SECTIONS.reduce((n, s) => n + s.items.length, 0);
 
   return (
@@ -1028,12 +1057,13 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
         ))}
 
         <View style={styles.footer}>
-          <Ionicons name="bulb-outline" size={15} color="#8696A0" />
+          <Ionicons name="bulb-outline" size={15} color={dark ? ChatDark.meta : '#8696A0'} />
           <Text style={styles.footerText}>
             كل الإيماءات شغالة على الـ UI thread — حاسس ببطء؟ بلغ الإدارة على طول.
           </Text>
         </View>
       </ScrollView>
+      <AppBottomNav activeTab="shortcuts" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -1714,4 +1744,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#8696A0',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  snoozeClock: { borderColor: ChatDark.hairline },
+  searchTyped: { backgroundColor: ChatDark.textSub },
+  box: { backgroundColor: ChatDark.surfaceAlt },
+  convRow: { backgroundColor: ChatDark.surface },
+  lockIcon: { backgroundColor: ChatDark.surface },
+  bubble: { backgroundColor: ChatDark.surface },
+  selectBar: { backgroundColor: ChatDark.surface },
+  slideThumb: { backgroundColor: ChatDark.surface },
+  storyBarFill: { backgroundColor: ChatDark.surface },
+  ctxMenu: { backgroundColor: ChatDark.surface },
+  peekCard: { backgroundColor: ChatDark.surface },
+  navBarMini: { backgroundColor: ChatDark.surface, borderTopColor: ChatDark.hairline },
+  qrChip: { backgroundColor: ChatDark.surface },
+  composerMini: { backgroundColor: ChatDark.surface },
+  pinBanner: { backgroundColor: ChatDark.surface },
+  reactBadge: { backgroundColor: ChatDark.surface },
+  reactCount: { color: ChatDark.textSub },
+  reactSheet: { backgroundColor: ChatDark.surface },
+  bulkBar: { backgroundColor: ChatDark.surface },
+  muteMenu: { backgroundColor: ChatDark.surface },
+  muteOpt: { backgroundColor: ChatDark.surfaceAlt },
+  muteOptText: { color: ChatDark.textSub },
+  searchPill: { backgroundColor: ChatDark.surface },
 });

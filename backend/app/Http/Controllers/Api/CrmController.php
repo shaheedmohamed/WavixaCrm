@@ -1897,13 +1897,17 @@ class CrmController extends Controller
 
         // Same per-user «تميّز بصورة» marker the list payload carries — the
         // room header's avatar hash needs it or the picked picture would
-        // stay behind a stale ?v= cache entry.
+        // stay behind a stale ?v= cache entry. Stamped (not a real column):
+        // syncOriginal keeps it out of getDirty — otherwise the unread-clear /
+        // claim / transfer-ack ->update() calls below try to persist it and
+        // the whole endpoint 500s on "Unknown column 'custom_avatar'".
         if ($caller) {
             $conversation->custom_avatar = \DB::table('crm_conversation_custom_avatars as ca')
                 ->join('whatsapp_conversations as cac', 'cac.id', '=', 'ca.conversation_id')
                 ->where('ca.user_id', $caller->id)
                 ->where('cac.contact_jid', $conversation->contact_jid)
                 ->value('ca.image_path');
+            $conversation->syncOriginalAttribute('custom_avatar');
         }
 
         if (!$peek && $caller && $caller->crm_role === 'agent') {

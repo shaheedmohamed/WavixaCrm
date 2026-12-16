@@ -9,7 +9,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { callService, CallState } from '../services/callService';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 
 const fmt = (secs: number) =>
   `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
@@ -129,14 +129,14 @@ export const CallScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0B141A',
+    backgroundColor: ChatDark.bg,
     alignItems: 'center',
     paddingBottom: 60,
     paddingHorizontal: 24,
   },
   net: {
     fontSize: 13,
-    color: '#8696A0',
+    color: ChatDark.meta,
     fontWeight: '600',
   },
   avatar: {
@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
   },
   status: {
     fontSize: 16,
-    color: '#AEBAC1',
+    color: ChatDark.textSub,
     marginTop: 10,
     writingDirection: 'ltr',
   },
@@ -191,7 +191,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#202C33',
+    backgroundColor: ChatDark.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
   },
   smallLabel: {
     fontSize: 9,
-    color: '#AEBAC1',
+    color: ChatDark.textSub,
     marginTop: 2,
     fontWeight: '600',
   },

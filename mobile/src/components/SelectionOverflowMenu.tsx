@@ -14,6 +14,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Message } from '../types/crm';
 import { useNow } from '../hooks/useNow';
+import { ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 const POPULAR_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
@@ -55,6 +57,8 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   onTranslate,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
+  const ic = dark ? ChatDark.textSub : '#54656F';
   // Ticks only while the card is actually open (drives the edit-window check).
   const now = useNow(15_000, !!message);
   const [pop] = React.useState(() => new Animated.Value(0));
@@ -102,12 +106,12 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
 
   const items = [
     {
-      icon: <Ionicons name="arrow-undo-outline" size={18} color="#54656F" />,
+      icon: <Ionicons name="arrow-undo-outline" size={18} color={ic} />,
       label: 'رد على الرسالة',
       onPress: act(() => onReply(message)),
     },
     {
-      icon: <MaterialCommunityIcons name="pin-outline" size={18} color="#54656F" />,
+      icon: <MaterialCommunityIcons name="pin-outline" size={18} color={ic} />,
       label: 'تثبيت الرسالة',
       onPress: act(() => onPin(message)),
     },
@@ -116,7 +120,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
         <Ionicons
           name={message.starred_at ? 'star' : 'star-outline'}
           size={18}
-          color={message.starred_at ? '#F59E0B' : '#54656F'}
+          color={message.starred_at ? '#F59E0B' : ic}
         />
       ),
       label: message.starred_at ? 'إلغاء التمييز بنجمة' : 'تمييز بنجمة',
@@ -125,7 +129,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     ...(isGroup && !isOutgoing && onReplyPrivately
       ? [
           {
-            icon: <Ionicons name="chatbubble-ellipses-outline" size={18} color="#54656F" />,
+            icon: <Ionicons name="chatbubble-ellipses-outline" size={18} color={ic} />,
             label: 'رد خاص',
             onPress: act(() => onReplyPrivately(message)),
           },
@@ -134,7 +138,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     ...(message.message
       ? [
           {
-            icon: <Ionicons name="copy-outline" size={18} color="#54656F" />,
+            icon: <Ionicons name="copy-outline" size={18} color={ic} />,
             label: 'نسخ النص',
             onPress: act(() => {
               Clipboard.setStringAsync(message.message || '').catch(() => {});
@@ -145,7 +149,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     ...(message.message && onTranslate
       ? [
           {
-            icon: <Ionicons name="language-outline" size={18} color="#54656F" />,
+            icon: <Ionicons name="language-outline" size={18} color={ic} />,
             label: 'ترجم',
             onPress: act(() => onTranslate(message)),
           },
@@ -154,7 +158,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     ...(onInternalNote
       ? [
           {
-            icon: <Ionicons name="document-text-outline" size={18} color="#54656F" />,
+            icon: <Ionicons name="document-text-outline" size={18} color={ic} />,
             label: message.internal_note ? 'تعديل الملاحظة الداخلية' : 'ملاحظة داخلية',
             onPress: act(() => onInternalNote(message)),
           },
@@ -163,7 +167,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     ...(canEdit && onEdit
       ? [
           {
-            icon: <Ionicons name="create-outline" size={18} color="#54656F" />,
+            icon: <Ionicons name="create-outline" size={18} color={ic} />,
             label: 'تعديل الرسالة',
             onPress: act(() => onEdit(message)),
           },
@@ -172,14 +176,14 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     ...(isOutgoing && onInfo
       ? [
           {
-            icon: <Ionicons name="information-circle-outline" size={18} color="#54656F" />,
+            icon: <Ionicons name="information-circle-outline" size={18} color={ic} />,
             label: 'معلومات الرسالة',
             onPress: act(() => onInfo(message)),
           },
         ]
       : []),
     {
-      icon: <Ionicons name="checkmark-circle-outline" size={18} color="#54656F" />,
+      icon: <Ionicons name="checkmark-circle-outline" size={18} color={ic} />,
       label: 'إلغاء التحديد',
       onPress: () => {
         onActionDone();
@@ -207,6 +211,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
             <Animated.View
               style={[
                 styles.card,
+                dark && dl.card,
                 {
                   top: Math.max(insets.top + 46, 54),
                   left: 8,
@@ -227,7 +232,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
                   </TouchableOpacity>
                 ))}
               </View>
-              <View style={styles.divider} />
+              <View style={[styles.divider, dark && dl.divider]} />
               <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
                 {items.map((item) => (
                   <TouchableOpacity
@@ -236,7 +241,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
                     onPress={item.onPress}
                     activeOpacity={0.6}
                   >
-                    <Text style={[styles.itemText, item.danger && styles.itemTextDanger]}>
+                    <Text style={[styles.itemText, dark && dl.itemText, item.danger && styles.itemTextDanger]}>
                       {item.label}
                     </Text>
                     <View style={styles.itemIcon}>{item.icon}</View>
@@ -316,4 +321,12 @@ const styles = StyleSheet.create({
   itemTextDanger: {
     color: '#EF4444',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  divider: { backgroundColor: ChatDark.hairline },
+  itemText: { color: ChatDark.text },
 });

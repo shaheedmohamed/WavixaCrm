@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -20,7 +21,7 @@ import { chatService } from '../../services/chatService';
 import { SwipeableConversationRow } from '../../components/SwipeableConversationRow';
 import { Conversation } from '../../types/crm';
 import { EmptyState, LoadingCenter, ManagerHeader, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface WaitingRoomScreenProps {
   onBack: () => void;
@@ -47,6 +48,7 @@ const WIN_TABS = [
 
 export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, onOpenConversation }) => {
   const [rows, setRows] = useState<Conversation[]>([]);
+  const dark = useDarkMode();
   const [agents, setAgents] = useState<ManagerAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -166,10 +168,10 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
     };
     return (
       <SwipeableConversationRow leftActions={[resolveAction]} rightActions={[resolveAction]}>
-      <View style={styles.card}>
+      <View style={[styles.card, dark && dl.card]}>
         <TouchableOpacity style={styles.cardMain} activeOpacity={0.7} onPress={() => onOpenConversation?.(item)}>
           <View style={styles.rowHead}>
-            <Text style={styles.convTitle} numberOfLines={1}>
+            <Text style={[styles.convTitle, dark && dl.convTitle]} numberOfLines={1}>
               {item.contact_name || (item.contact_phone ? `+${item.contact_phone}` : 'محادثة')}
               {item.is_group ? '  (مجموعة)' : ''}
             </Text>
@@ -178,8 +180,8 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
               <Text style={[styles.waitChipText, { color: meta.color }]}>{meta.label}</Text>
             </View>
           </View>
-          <Text style={styles.convSub} numberOfLines={1}>{item.last_message || ''}</Text>
-          <Text style={styles.convMeta} numberOfLines={1}>
+          <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>{item.last_message || ''}</Text>
+          <Text style={[styles.convMeta, dark && dl.convMeta]} numberOfLines={1}>
             {holder ? `مع ${holder}` : 'غير مسندة'}
             {item.unread_count ? ` • ${item.unread_count} غير مقروء` : ''}
             {item.last_message_at ? ` • ${formatDayTime(item.last_message_at)}` : ''}
@@ -192,10 +194,10 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
       </View>
       </SwipeableConversationRow>
     );
-  }, [onOpenConversation, doResolve]);
+  }, [onOpenConversation, doResolve, dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="صالة الانتظار"
         sub={filtered.length ? `${filtered.length} محادثة مستنية رد` : 'مفيش حد مستني'}
@@ -210,11 +212,11 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
           return (
             <TouchableOpacity
               key={t.minutes}
-              style={[styles.tabChip, active && styles.tabChipActive]}
+              style={[styles.tabChip, dark && dl.tabChip, active && styles.tabChipActive]}
               onPress={() => setWindowMin(t.minutes)}
               hitSlop={4}
             >
-              <Text style={[styles.tabChipText, active && styles.tabChipTextActive]}>{t.label}</Text>
+              <Text style={[styles.tabChipText, dark && dl.tabChipText, active && styles.tabChipTextActive]}>{t.label}</Text>
             </TouchableOpacity>
           );
         })}
@@ -250,8 +252,8 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
 
       <Modal visible={!!pickFor} transparent animationType="fade" onRequestClose={() => setPickFor(null)}>
         <View style={styles.modalWrap}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{pickFor?.assigned_agent_id ? 'نقل المحادثة لـ' : 'إسناد المحادثة لـ'}</Text>
+          <View style={[styles.modalCard, dark && dl.modalCard]}>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{pickFor?.assigned_agent_id ? 'نقل المحادثة لـ' : 'إسناد المحادثة لـ'}</Text>
             <FlatList
               data={agents}
               keyExtractor={(a) => String(a.id)}
@@ -262,8 +264,8 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
                     <Text style={styles.agentAvatarText}>{(a.name || '؟').slice(0, 2)}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.agentName}>{a.name}</Text>
-                    <Text style={styles.agentMeta}>
+                    <Text style={[styles.agentName, dark && dl.agentName]}>{a.name}</Text>
+                    <Text style={[styles.agentMeta, dark && dl.agentMeta]}>
                       {a.active_chats ?? 0}/{a.max_active_chats ?? '∞'} محادثة{a.is_full ? ' — ممتلئ' : ''}
                     </Text>
                   </View>
@@ -272,12 +274,12 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
               )}
             />
             {pickFor?.assigned_agent_id ? (
-              <TouchableOpacity style={styles.unassignBtn} onPress={() => doAssign(null)}>
+              <TouchableOpacity style={[styles.unassignBtn, dark && dl.unassignBtn]} onPress={() => doAssign(null)}>
                 <Text style={styles.unassignText}>إرجاع للانتظار (إلغاء الإسناد)</Text>
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity style={styles.modalCancel} onPress={() => setPickFor(null)}>
-              <Text style={styles.modalCancelText}>إلغاء</Text>
+            <TouchableOpacity style={[styles.modalCancel, dark && dl.modalCancel]} onPress={() => setPickFor(null)}>
+              <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>إلغاء</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -382,4 +384,22 @@ const styles = StyleSheet.create({
   unassignText: { fontSize: 13, fontWeight: '700', color: '#B45309' },
   modalCancel: { alignItems: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: '#F4F6F7' },
   modalCancelText: { fontSize: 14, fontWeight: '700', color: '#54656F' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  tabChip: { backgroundColor: ChatDark.surface },
+  tabChipText: { color: ChatDark.textSub },
+  card: { backgroundColor: ChatDark.surface },
+  convTitle: { color: ChatDark.text },
+  convSub: { color: ChatDark.textSub },
+  convMeta: { color: ChatDark.meta },
+  modalCard: { backgroundColor: ChatDark.surface },
+  modalTitle: { color: ChatDark.text },
+  agentName: { color: ChatDark.text },
+  agentMeta: { color: ChatDark.meta },
+  unassignBtn: { backgroundColor: 'rgba(245,158,11,0.16)' },
+  modalCancel: { backgroundColor: ChatDark.surfaceAlt },
+  modalCancelText: { color: ChatDark.textSub },
 });

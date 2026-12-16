@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +13,7 @@ import {
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 import { ManagerHeader } from './managerUi';
 import { getDeviceStatus, initDevice, LinkedDeviceInit } from '../../services/managerService';
 
@@ -20,6 +21,7 @@ type Phase = 'form' | 'linking' | 'connected';
 
 export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [phase, setPhase] = useState<Phase>('form');
+  const dark = useDarkMode();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
@@ -73,24 +75,24 @@ export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
     : null;
 
   return (
-    <View style={s.safeArea}>
+    <View style={[s.safeArea, dark && dl.safeArea]}>
       <ManagerHeader title="ربط رقم واتساب" sub={phase === 'linking' ? 'امسح الكود من تليفونك' : 'إضافة جهاز جديد'} icon="qr-code" onBack={() => { stopPolling(); onBack(); }} />
       <ScrollView contentContainerStyle={s.wrap}>
 
         {phase === 'form' && (
-          <View style={s.card}>
-            <Text style={s.label}>اسم الجهاز (اختياري)</Text>
+          <View style={[s.card, dark && dl.card]}>
+            <Text style={[s.label, dark && dl.label]}>اسم الجهاز (اختياري)</Text>
             <TextInput
-              style={s.input}
+              style={[s.input, dark && dl.input]}
               value={name}
               onChangeText={setName}
               placeholder="مثال: جهاز المبيعات"
               placeholderTextColor="#9AA5AB"
               textAlign="right"
             />
-            <Text style={[s.label, { marginTop: 14 }]}>رقم التليفون (لكود الربط — اختياري)</Text>
+            <Text style={[s.label, dark && dl.label, { marginTop: 14 }]}>رقم التليفون (لكود الربط — اختياري)</Text>
             <TextInput
-              style={s.input}
+              style={[s.input, dark && dl.input]}
               value={phone}
               onChangeText={setPhone}
               placeholder="201xxxxxxxxx"
@@ -102,24 +104,24 @@ export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
               {busy ? <ActivityIndicator color="#FFF" /> : <Text style={s.primaryBtnText}>إنشاء QR للربط</Text>}
             </TouchableOpacity>
             {phone.trim().length >= 8 ? (
-              <TouchableOpacity style={s.altBtn} onPress={() => start(true)} disabled={busy}>
-                <Text style={s.altBtnText}>الربط بكود تليفون بدلًا من QR</Text>
+              <TouchableOpacity style={[s.altBtn, dark && dl.altBtn]} onPress={() => start(true)} disabled={busy}>
+                <Text style={[s.altBtnText, dark && dl.altBtnText]}>الربط بكود تليفون بدلًا من QR</Text>
               </TouchableOpacity>
             ) : null}
-            <Text style={s.hint}>هيتم إنشاء جهاز جديد وعرض كود الربط — امسحه من واتساب {`<`} الأجهزة المرتبطة</Text>
+            <Text style={[s.hint, dark && dl.hint]}>هيتم إنشاء جهاز جديد وعرض كود الربط — امسحه من واتساب {`<`} الأجهزة المرتبطة</Text>
           </View>
         )}
 
         {phase === 'linking' && device && (
-          <View style={s.card}>
+          <View style={[s.card, dark && dl.card]}>
             <View style={s.statusRow}>
-              <Text style={s.statusText}>{status === 'pending' ? 'في انتظار المسح...' : status}</Text>
+              <Text style={[s.statusText, dark && dl.statusText]}>{status === 'pending' ? 'في انتظار المسح...' : status}</Text>
               <ActivityIndicator size="small" color={Colors.primary} />
             </View>
             {device.pairingCode ? (
               <View style={s.codeBox}>
-                <Text style={s.codeLabel}>كود الربط — أدخله في واتساب</Text>
-                <Text style={s.codeValue}>{device.pairingCode}</Text>
+                <Text style={[s.codeLabel, dark && dl.codeLabel]}>كود الربط — أدخله في واتساب</Text>
+                <Text style={[s.codeValue, dark && dl.codeValue]}>{device.pairingCode}</Text>
                 <TouchableOpacity
                   style={s.copyBtn}
                   onPress={() => { void Clipboard.setStringAsync(device.pairingCode!); Alert.alert('تم النسخ'); }}
@@ -131,30 +133,30 @@ export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
             ) : qrUri ? (
               <View style={s.qrBox}>
                 <Image source={{ uri: qrUri }} style={s.qr} contentFit="contain" />
-                <Text style={s.qrHint}>واتساب ← الأجهزة المرتبطة ← ربط جهاز ← امسح الكود</Text>
+                <Text style={[s.qrHint, dark && dl.qrHint]}>واتساب ← الأجهزة المرتبطة ← ربط جهاز ← امسح الكود</Text>
               </View>
             ) : (
               <View style={s.qrBox}>
                 <ActivityIndicator size="large" color={Colors.primary} />
-                <Text style={s.qrHint}>جاري تجهيز كود الربط...</Text>
+                <Text style={[s.qrHint, dark && dl.qrHint]}>جاري تجهيز كود الربط...</Text>
               </View>
             )}
             <TouchableOpacity
-              style={s.altBtn}
+              style={[s.altBtn, dark && dl.altBtn]}
               onPress={() => { stopPolling(); setPhase('form'); setDevice(null); }}
             >
-              <Text style={s.altBtnText}>إلغاء والرجوع</Text>
+              <Text style={[s.altBtnText, dark && dl.altBtnText]}>إلغاء والرجوع</Text>
             </TouchableOpacity>
           </View>
         )}
 
         {phase === 'connected' && device && (
-          <View style={[s.card, { alignItems: 'center' }]}>
+          <View style={[s.card, dark && dl.card, { alignItems: 'center' }]}>
             <View style={s.doneIcon}>
               <Ionicons name="checkmark" size={40} color="#FFF" />
             </View>
-            <Text style={s.doneTitle}>تم الربط بنجاح</Text>
-            <Text style={s.doneSub}>{device.device_name} — الجهاز متصل وبيجهّز المحادثات</Text>
+            <Text style={[s.doneTitle, dark && dl.doneTitle]}>تم الربط بنجاح</Text>
+            <Text style={[s.doneSub, dark && dl.doneSub]}>{device.device_name} — الجهاز متصل وبيجهّز المحادثات</Text>
             <TouchableOpacity style={s.primaryBtn} onPress={() => { stopPolling(); onBack(); }}>
               <Text style={s.primaryBtnText}>العودة للأجهزة</Text>
             </TouchableOpacity>
@@ -210,4 +212,21 @@ const s = StyleSheet.create({
   doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#25D366', alignItems: 'center', justifyContent: 'center', marginVertical: 10 },
   doneTitle: { fontSize: 17, fontWeight: '800', color: '#111B21' },
   doneSub: { fontSize: 12.5, color: '#667781', marginTop: 6, marginBottom: 16, textAlign: 'center' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  label: { color: ChatDark.textSub },
+  input: { backgroundColor: ChatDark.surfaceAlt, borderColor: ChatDark.hairline, color: ChatDark.text },
+  hint: { color: ChatDark.meta },
+  altBtn: { borderColor: ChatDark.hairline },
+  altBtnText: { color: ChatDark.textSub },
+  statusText: { color: ChatDark.textSub },
+  qrHint: { color: ChatDark.meta },
+  codeLabel: { color: ChatDark.textSub },
+  codeValue: { color: ChatDark.text },
+  doneTitle: { color: ChatDark.text },
+  doneSub: { color: ChatDark.textSub },
 });

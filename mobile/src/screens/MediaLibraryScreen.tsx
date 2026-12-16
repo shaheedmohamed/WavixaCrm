@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useDarkMode } from '../hooks/useDarkMode';
 import {
   ActivityIndicator,
   Alert,
@@ -39,10 +41,11 @@ import { ChatAvatar } from '../components/ChatAvatar';
 import { ForwardModal } from '../components/ForwardModal';
 import { MediaViewerModal, GalleryMediaItem } from '../components/MediaViewerModal';
 import { Conversation, MediaLibraryItem, MediaLibraryKind } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark} from '../constants/theme';
 
 interface MediaLibraryScreenProps {
   onBack: () => void;
+  onNavTab?: (target: NavTarget) => void;
   // Opens the owning conversation centered on this exact message.
   onOpenConversation: (conversation: Conversation, messageId: number | string) => void;
 }
@@ -284,11 +287,14 @@ const useLibraryData = (kind: MediaLibraryKind, active: boolean) => {
 
 /* --------------------------- shared bits --------------------------- */
 
-const SectionHeader: React.FC<{ title: string }> = React.memo(({ title }) => (
-  <View style={styles.dayHeader}>
-    <Text style={styles.dayHeaderText}>{title}</Text>
-  </View>
-));
+const SectionHeader: React.FC<{ title: string }> = React.memo(({ title }) => {
+  const dark = useDarkMode();
+  return (
+    <View style={[styles.dayHeader, dark && dl.dayHeader]}>
+      <Text style={[styles.dayHeaderText, dark && dl.dayHeaderText]}>{title}</Text>
+    </View>
+  );
+});
 SectionHeader.displayName = 'SectionHeader';
 
 // Compact attribution tag — the "who sent it" line the owner asked for on
@@ -325,28 +331,33 @@ const EmptyPane: React.FC<{ icon: keyof typeof Ionicons.glyphMap; title: string;
   icon,
   title,
   sub,
-}) => (
-  <View style={styles.centerBox}>
-    <View style={styles.emptyIconWrap}>
-      <Ionicons name={icon} size={42} color="#C2C9CE" />
+}) => {
+  const dark = useDarkMode();
+  return (
+    <View style={styles.centerBox}>
+      <View style={[styles.emptyIconWrap, dark && dl.emptyIconWrap]}>
+        <Ionicons name={icon} size={42} color={dark ? ChatDark.meta : '#C2C9CE'} />
+      </View>
+      <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>{title}</Text>
+      <Text style={[styles.emptySub, dark && dl.emptySub]}>{sub}</Text>
     </View>
-    <Text style={styles.emptyTitle}>{title}</Text>
-    <Text style={styles.emptySub}>{sub}</Text>
-  </View>
-);
+  );
+};
 
 const PaneFooter: React.FC<{ loadingMore: boolean; hasMore: boolean; count: number }> = ({
   loadingMore,
   hasMore,
   count,
-}) => (
+}) => {
+  const dark = useDarkMode();
+  return (
   <View style={styles.paneFooter}>
     {loadingMore ? (
       <ActivityIndicator size="small" color={Colors.primary} />
     ) : hasMore ? (
-      <Text style={styles.paneFooterText}>اسحب للأسفل لتحميل المزيد</Text>
+      <Text style={[styles.paneFooterText, dark && dl.paneFooterText]}>اسحب للأسفل لتحميل المزيد</Text>
     ) : (
-      <Text style={styles.paneFooterText}>
+      <Text style={[styles.paneFooterText, dark && dl.paneFooterText]}>
         {count > 0 ? 'وصلت لنهاية الوسائط المتاحة' : ''}
       </Text>
     )}
@@ -354,7 +365,8 @@ const PaneFooter: React.FC<{ loadingMore: boolean; hasMore: boolean; count: numb
       ضغطة مطولة للتحديد — وأثناء العرض زرار المحادثة ينقلك للرسالة
     </Text>
   </View>
-);
+  );
+};
 
 /* ------------------------------ media grid ------------------------------ */
 
@@ -370,6 +382,7 @@ const MediaGridPane: React.FC<{
   onOpenViewer: (items: MediaLibraryItem[], index: number) => void;
 }> = ({ active, selectedIds, onToggleSelect, onItems, onOpenViewer }) => {
   const { token } = useAuth();
+  const dark = useDarkMode();
   const { items, loading, refreshing, loadingMore, hasMore, started, load, loadMore } =
     useLibraryData('media', active);
   const selectionMode = selectedIds.size > 0;
@@ -436,7 +449,7 @@ const MediaGridPane: React.FC<{
               <Ionicons
                 name={isVid ? 'videocam-outline' : 'image-outline'}
                 size={22}
-                color="#8696A0"
+                color={dark ? ChatDark.meta : '#8696A0'}
               />
             </View>
           )}
@@ -481,7 +494,7 @@ const MediaGridPane: React.FC<{
         </TouchableOpacity>
       );
     },
-    [items, token, selectedIds, selectionMode, onToggleSelect, onOpenViewer]
+    [items, token, selectedIds, selectionMode, onToggleSelect, onOpenViewer, dark]
   );
 
   const renderEntry = useCallback(
@@ -505,7 +518,7 @@ const MediaGridPane: React.FC<{
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.centerText}>جاري تحميل الوسائط...</Text>
+        <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الوسائط...</Text>
       </View>
     );
   }
@@ -554,6 +567,7 @@ const DocsPane: React.FC<{
   onOpenChat: (item: MediaLibraryItem) => void;
 }> = ({ active, selectedIds, onToggleSelect, onItems, onOpenChat }) => {
   const { token } = useAuth();
+  const dark = useDarkMode();
   const { items, loading, refreshing, loadingMore, hasMore, started, load, loadMore } =
     useLibraryData('docs', active);
   const selectionMode = selectedIds.size > 0;
@@ -595,7 +609,7 @@ const DocsPane: React.FC<{
       const conv = item.conversation;
       const isSel = selectedIds.has(item.id);
       return (
-        <View style={[styles.docCardWrap, isSel && styles.docCardSelected]}>
+        <View style={[styles.docCardWrap, dark && dl.docCardWrap, isSel && styles.docCardSelected]}>
           <TouchableOpacity
             style={styles.docRow}
             activeOpacity={0.75}
@@ -627,7 +641,7 @@ const DocsPane: React.FC<{
             )}
 
             <View style={styles.docBody}>
-              <Text style={styles.docName} numberOfLines={1}>
+              <Text style={[styles.docName, dark && dl.docName]} numberOfLines={1}>
                 {isAudio
                   ? item.media_meta?.fileName ||
                     (item.message_type === 'voice' || item.message_type === 'ptt'
@@ -635,15 +649,15 @@ const DocsPane: React.FC<{
                       : 'ملف صوتي')
                   : doc!.fileName}
               </Text>
-              <Text style={styles.docSub} numberOfLines={1}>
+              <Text style={[styles.docSub, dark && dl.docSub]} numberOfLines={1}>
                 {isAudio ? `صوت${audioSub ? ` • ${audioSub}` : ''}` : doc!.sub}
               </Text>
             </View>
 
-            <Ionicons name="download-outline" size={17} color="#94A3B8" />
+            <Ionicons name="download-outline" size={17} color={dark ? ChatDark.meta : '#94A3B8'} />
           </TouchableOpacity>
 
-          <View style={styles.metaRow}>
+          <View style={[styles.metaRow, dark && dl.metaRow]}>
             <ChatAvatar
               conversation={{
                 id: conv?.id ?? 0,
@@ -653,12 +667,12 @@ const DocsPane: React.FC<{
               title={convTitle(conv)}
               size={22}
             />
-            <Text style={styles.metaConv} numberOfLines={1}>
+            <Text style={[styles.metaConv, dark && dl.metaConv]} numberOfLines={1}>
               {convTitle(conv)}
               {conv?.is_group ? ' (مجموعة)' : ''}
             </Text>
             <SenderTag item={item} />
-            <Text style={styles.metaTime}>{formatTime(item.timestamp)}</Text>
+            <Text style={[styles.metaTime, dark && dl.metaTime]}>{formatTime(item.timestamp)}</Text>
             {!selectionMode ? (
               <TouchableOpacity
                 onPress={() => onOpenChat(item)}
@@ -672,14 +686,14 @@ const DocsPane: React.FC<{
         </View>
       );
     },
-    [openFile, onOpenChat, selectedIds, selectionMode, onToggleSelect]
+    [openFile, onOpenChat, selectedIds, selectionMode, onToggleSelect, dark]
   );
 
   if (!started || (loading && items.length === 0)) {
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.centerText}>جاري تحميل المستندات...</Text>
+        <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل المستندات...</Text>
       </View>
     );
   }
@@ -730,6 +744,7 @@ const LinksPane: React.FC<{
   onItems: (items: MediaLibraryItem[]) => void;
   onOpenChat: (item: MediaLibraryItem) => void;
 }> = ({ active, selectedIds, onToggleSelect, onItems, onOpenChat }) => {
+  const dark = useDarkMode();
   const { items, loading, refreshing, loadingMore, hasMore, started, load, loadMore } =
     useLibraryData('links', active);
   const selectionMode = selectedIds.size > 0;
@@ -757,7 +772,7 @@ const LinksPane: React.FC<{
         : (item.message || '').replace(url || '', '').trim();
       const isSel = selectedIds.has(item.id);
       return (
-        <View style={[styles.docCardWrap, isSel && styles.docCardSelected]}>
+        <View style={[styles.docCardWrap, dark && dl.docCardWrap, isSel && styles.docCardSelected]}>
           <TouchableOpacity
             style={styles.docRow}
             activeOpacity={0.75}
@@ -782,19 +797,19 @@ const LinksPane: React.FC<{
                 {url ? urlHost(url) : 'رابط'}
               </Text>
               {preview ? (
-                <Text style={styles.docSub} numberOfLines={2}>
+                <Text style={[styles.docSub, dark && dl.docSub]} numberOfLines={2}>
                   {preview}
                 </Text>
               ) : url ? (
-                <Text style={styles.docSub} numberOfLines={1}>
+                <Text style={[styles.docSub, dark && dl.docSub]} numberOfLines={1}>
                   {url}
                 </Text>
               ) : null}
             </View>
-            <Ionicons name="open-outline" size={16} color="#94A3B8" />
+            <Ionicons name="open-outline" size={16} color={dark ? ChatDark.meta : '#94A3B8'} />
           </TouchableOpacity>
 
-          <View style={styles.metaRow}>
+          <View style={[styles.metaRow, dark && dl.metaRow]}>
             <ChatAvatar
               conversation={{
                 id: conv?.id ?? 0,
@@ -804,12 +819,12 @@ const LinksPane: React.FC<{
               title={convTitle(conv)}
               size={22}
             />
-            <Text style={styles.metaConv} numberOfLines={1}>
+            <Text style={[styles.metaConv, dark && dl.metaConv]} numberOfLines={1}>
               {convTitle(conv)}
               {conv?.is_group ? ' (مجموعة)' : ''}
             </Text>
             <SenderTag item={item} />
-            <Text style={styles.metaTime}>{formatTime(item.timestamp)}</Text>
+            <Text style={[styles.metaTime, dark && dl.metaTime]}>{formatTime(item.timestamp)}</Text>
             {!selectionMode ? (
               <TouchableOpacity
                 onPress={() => onOpenChat(item)}
@@ -823,14 +838,14 @@ const LinksPane: React.FC<{
         </View>
       );
     },
-    [onOpenChat, selectedIds, selectionMode, onToggleSelect]
+    [onOpenChat, selectedIds, selectionMode, onToggleSelect, dark]
   );
 
   if (!started || (loading && items.length === 0)) {
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.centerText}>جاري تحميل الروابط...</Text>
+        <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الروابط...</Text>
       </View>
     );
   }
@@ -876,9 +891,11 @@ const LinksPane: React.FC<{
 
 export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   onBack,
+  onNavTab,
   onOpenConversation,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const { token } = useAuth();
   const [tabIndex, setTabIndex] = useState(0);
   const [viewer, setViewer] = useState<{ items: GalleryMediaItem[]; index: number } | null>(null);
@@ -1130,7 +1147,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   const activeTab = TABS[tabIndex].key;
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <StatusBar barStyle="light-content" />
 
       {selectionMode ? (
@@ -1267,6 +1284,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
           clearSelection();
         }}
       />
+      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -1625,4 +1643,22 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     color: '#A6AEB4',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  centerText: { color: ChatDark.textSub },
+  emptyIconWrap: { backgroundColor: ChatDark.surface },
+  emptyTitle: { color: ChatDark.text },
+  emptySub: { color: ChatDark.textSub },
+  dayHeader: { backgroundColor: ChatDark.surfaceAlt },
+  dayHeaderText: { color: ChatDark.textSub },
+  docCardWrap: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  docName: { color: ChatDark.text },
+  docSub: { color: ChatDark.textSub },
+  metaRow: { backgroundColor: ChatDark.insetBg },
+  metaConv: { color: ChatDark.text },
+  metaTime: { color: ChatDark.meta },
+  paneFooterText: { color: ChatDark.meta },
 });

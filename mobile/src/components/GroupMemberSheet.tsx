@@ -12,7 +12,8 @@ import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 import { callService } from '../services/callService';
 
 export interface GroupSender {
@@ -37,6 +38,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
   onMessage,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   if (!member) return null;
 
   const title = member.name || (member.phone ? `+${member.phone}` : 'عضو الجروب');
@@ -62,7 +64,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.backdrop}>
           <TouchableWithoutFeedback>
-            <View style={[styles.card, { marginBottom: Math.max(insets.bottom, 16) + 60 }]}>
+            <View style={[styles.card, dark && dl.card, { marginBottom: Math.max(insets.bottom, 16) + 60 }]}>
               {/* Profile head */}
               <View style={[styles.avatar, { backgroundColor: color }]}>
                 {member.avatarUri ? (
@@ -71,32 +73,32 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                   <Text style={styles.avatarText}>{initial}</Text>
                 )}
               </View>
-              <Text style={styles.name} numberOfLines={1}>{title}</Text>
-              <Text style={styles.sub} numberOfLines={1}>{subtitle}</Text>
+              <Text style={[styles.name, dark && dl.name]} numberOfLines={1}>{title}</Text>
+              <Text style={[styles.sub, dark && dl.sub]} numberOfLines={1}>{subtitle}</Text>
 
               {/* Quick actions */}
               <View style={styles.actions}>
                 <TouchableOpacity
-                  style={[styles.actionBtn, !member.phone && styles.actionDisabled]}
+                  style={[styles.actionBtn, dark && dl.actionBtn, !member.phone && styles.actionDisabled]}
                   onPress={() => member.phone && onMessage(member.phone)}
                   disabled={!member.phone}
                   activeOpacity={0.7}
                 >
                   <Ionicons name="chatbubble-ellipses" size={22} color={Colors.primary} />
-                  <Text style={styles.actionText}>مراسلة</Text>
+                  <Text style={[styles.actionText, dark && dl.actionText]}>مراسلة</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.actionBtn, !member.phone && styles.actionDisabled]}
+                  style={[styles.actionBtn, dark && dl.actionBtn, !member.phone && styles.actionDisabled]}
                   onPress={call}
                   disabled={!member.phone}
                   activeOpacity={0.7}
                 >
                   <Ionicons name="call" size={22} color={Colors.primary} />
-                  <Text style={styles.actionText}>اتصال</Text>
+                  <Text style={[styles.actionText, dark && dl.actionText]}>اتصال</Text>
                 </TouchableOpacity>
               </View>
 
-              <View style={styles.divider} />
+              <View style={[styles.divider, dark && dl.divider]} />
 
               {/* Menu rows */}
               <TouchableOpacity
@@ -105,8 +107,8 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                 disabled={!member.phone}
                 activeOpacity={0.7}
               >
-                <MaterialCommunityIcons name="content-copy" size={20} color="#54656F" />
-                <Text style={styles.menuText}>نسخ الرقم</Text>
+                <MaterialCommunityIcons name="content-copy" size={20} color={dark ? ChatDark.textSub : '#54656F'} />
+                <Text style={[styles.menuText, dark && dl.menuText]}>نسخ الرقم</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.menuRow, !member.phone && styles.actionDisabled]}
@@ -114,8 +116,8 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                 disabled={!member.phone}
                 activeOpacity={0.7}
               >
-                <Ionicons name="information-circle-outline" size={22} color="#54656F" />
-                <Text style={styles.menuText}>عرض محادثة العضو</Text>
+                <Ionicons name="information-circle-outline" size={22} color={dark ? ChatDark.textSub : '#54656F'} />
+                <Text style={[styles.menuText, dark && dl.menuText]}>عرض محادثة العضو</Text>
               </TouchableOpacity>
             </View>
           </TouchableWithoutFeedback>
@@ -210,4 +212,16 @@ const styles = StyleSheet.create({
     color: '#111B21',
     fontWeight: '600',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  name: { color: ChatDark.text },
+  sub: { color: ChatDark.textSub },
+  actionBtn: { backgroundColor: ChatDark.surfaceAlt },
+  actionText: { color: ChatDark.text },
+  divider: { backgroundColor: ChatDark.hairline },
+  menuText: { color: ChatDark.text },
 });

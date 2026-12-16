@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   Alert,
   FlatList,
@@ -19,7 +20,7 @@ import {
   testAutoReplyAI,
 } from '../../services/managerService';
 import { LoadingCenter, ManagerHeader, Pill, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface AutoReplyScreenProps {
   onBack: () => void;
@@ -63,6 +64,7 @@ const num = (v: unknown) => (v == null || v === '' ? 0 : Number(v));
 
 export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
   const [tab, setTab] = useState<'settings' | 'logs' | 'test'>('settings');
+  const dark = useDarkMode();
   const [settings, setSettings] = useState<AutoReplySettings | null>(null);
   const [form, setForm] = useState<F>({});
   const [logs, setLogs] = useState<AutoReplyLog[]>([]);
@@ -163,25 +165,25 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
   const isAI = form.mode === 'ai';
 
   const renderSwitchRow = (title: string, sub: string, value: boolean, onChange: (v: boolean) => void, last = false) => (
-    <View style={[styles.switchRow, last && { borderBottomWidth: 0 }]}>
+    <View style={[styles.switchRow, dark && dl.switchRow, last && { borderBottomWidth: 0 }]}>
       <Switch value={value} onValueChange={onChange} trackColor={{ false: '#D1D5DB', true: Colors.primary }} thumbColor="#FFF" />
       <View style={styles.switchBody}>
-        <Text style={styles.cardTitle}>{title}</Text>
-        <Text style={styles.cardSub}>{sub}</Text>
+        <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{title}</Text>
+        <Text style={[styles.cardSub, dark && dl.cardSub]}>{sub}</Text>
       </View>
     </View>
   );
 
   const renderField = (label: string, node: React.ReactNode) => (
     <View style={{ marginTop: 12 }}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+      <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{label}</Text>
       {node}
     </View>
   );
 
   const renderTimeInput = (value: string, onChange: (t: string) => void, placeholder = '09:00') => (
     <TextInput
-      style={styles.timeInput}
+      style={[styles.timeInput, dark && dl.timeInput]}
       value={value}
       onChangeText={onChange}
       placeholder={placeholder}
@@ -194,7 +196,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
 
   const renderNumInput = (value: number, onChange: (t: string) => void, placeholder = '0') => (
     <TextInput
-      style={styles.timeInput}
+      style={[styles.timeInput, dark && dl.timeInput]}
       value={String(value ?? '')}
       onChangeText={onChange}
       placeholder={placeholder}
@@ -206,7 +208,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
 
   if (loading) {
     return (
-      <View style={styles.safeArea}>
+      <View style={[styles.safeArea, dark && dl.safeArea]}>
         <ManagerHeader title="الرد التلقائي" onBack={onBack} icon="chatbubble-ellipses" iconColor="#7DD3FC" />
         <LoadingCenter label="جاري تحميل الإعدادات..." />
       </View>
@@ -214,7 +216,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
   }
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="الرد التلقائي"
         sub={settings?.auto_reply?.is_enabled ? 'البوت شغال' : 'البوت واقف'}
@@ -232,7 +234,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
       {tab === 'settings' ? (
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
           {/* Master switch */}
-          <View style={styles.card}>
+          <View style={[styles.card, dark && dl.card]}>
             {renderSwitchRow(
               'تشغيل الرد التلقائي',
               'البوت يرد على الرسايل الواردة حسب القواعد تحت',
@@ -243,8 +245,8 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           </View>
 
           {/* Device */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>الجهاز</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>الجهاز</Text>
             <View style={styles.chipsWrap}>
               {(settings?.sessions ?? []).map((s) => (
                 <Pill
@@ -258,8 +260,8 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           </View>
 
           {/* Mode */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>وضع الرد</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>وضع الرد</Text>
             <View style={styles.chipsWrap}>
               <Pill label="رسالة ثابتة" active={form.mode === 'static'} onPress={() => patchForm({ mode: 'static' })} />
               <Pill label="رد AI ذكي" active={isAI} onPress={() => patchForm({ mode: 'ai' })} />
@@ -267,11 +269,11 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           </View>
 
           {isAI ? (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>إعدادات الـ AI</Text>
+            <View style={[styles.card, dark && dl.card]}>
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>إعدادات الـ AI</Text>
               {renderField('تعليمات الـ AI (البرومبت)', (
                 <TextInput
-                  style={[styles.input, styles.multiline]}
+                  style={[styles.input, dark && dl.input, styles.multiline]}
                   value={str(form.ai_system_prompt)}
                   onChangeText={(t) => patchForm({ ai_system_prompt: t })}
                   placeholder="مثال: أنت موظف خدمة عملاء في صيدلية — رد باختصار ومساعدة"
@@ -281,7 +283,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
               ))}
               {renderField('معلومات عن البيزنس (أسعار، خدمات، فروع)', (
                 <TextInput
-                  style={[styles.input, styles.multiline]}
+                  style={[styles.input, dark && dl.input, styles.multiline]}
                   value={str(form.ai_business_info)}
                   onChangeText={(t) => patchForm({ ai_business_info: t })}
                   placeholder="اكتب كل المعلومات اللي الـ AI يستخدمها في الرد"
@@ -327,11 +329,11 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
               </View>
             </View>
           ) : (
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>نص الرد التلقائي</Text>
+            <View style={[styles.card, dark && dl.card]}>
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>نص الرد التلقائي</Text>
               {renderField('الرسالة اللي بتتبعت للعميل', (
                 <TextInput
-                  style={[styles.input, styles.multiline]}
+                  style={[styles.input, dark && dl.input, styles.multiline]}
                   value={str(form.reply_message)}
                   onChangeText={(t) => patchForm({ reply_message: t })}
                   placeholder="أهلًا بيك! هنرد عليك في أقرب وقت"
@@ -343,9 +345,9 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           )}
 
           {/* Triggers */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>إمتى يرد</Text>
-            <Text style={styles.cardSub}>اختار حالة أو أكتر — «كل الرسائل» بتشيل الباقي</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>إمتى يرد</Text>
+            <Text style={[styles.cardSub, dark && dl.cardSub]}>اختار حالة أو أكتر — «كل الرسائل» بتشيل الباقي</Text>
             <View style={styles.chipsWrap}>
               {TRIGGERS.map((t) => (
                 <Pill key={t.key} label={t.label} active={triggers.includes(t.key)} onPress={() => toggleTrigger(t.key)} />
@@ -367,7 +369,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           </View>
 
           {/* Extra options */}
-          <View style={styles.card}>
+          <View style={[styles.card, dark && dl.card]}>
             {renderSwitchRow(
               'رد مرة واحدة بس',
               'البوت يرد على العميل أول مرة وميكررش تاني',
@@ -384,7 +386,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           </View>
 
           {isAI && (
-            <View style={styles.card}>
+            <View style={[styles.card, dark && dl.card]}>
               {renderSwitchRow(
                 'مواعيد عمل الـ AI',
                 'الـ AI يرد بس جوه المواعيد دي',
@@ -412,7 +414,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
               {!!form.ai_fallback_enabled && (
                 renderField('نص الرد الاحتياطي', (
                   <TextInput
-                    style={[styles.input, { minHeight: 60, textAlignVertical: 'top' }]}
+                    style={[styles.input, dark && dl.input, { minHeight: 60, textAlignVertical: 'top' }]}
                     value={str(form.ai_fallback_message)}
                     onChangeText={(t) => patchForm({ ai_fallback_message: t })}
                     placeholder="عذرًا فيه ضغط دلوقتي — موظف هيرد عليك حالًا"
@@ -433,25 +435,25 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           data={logs}
           keyExtractor={(l) => String(l.id)}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<View style={styles.emptyBox}><Text style={styles.emptyText}>مفيش ردود تلقائية سجلت لسه</Text></View>}
+          ListEmptyComponent={<View style={styles.emptyBox}><Text style={[styles.emptyText, dark && dl.emptyText]}>مفيش ردود تلقائية سجلت لسه</Text></View>}
           renderItem={({ item }) => (
-            <View style={styles.logCard}>
+            <View style={[styles.logCard, dark && dl.logCard]}>
               <View style={styles.logHead}>
-                <Text style={styles.logFrom} numberOfLines={1}>{item.from || 'عميل'}</Text>
-                <Text style={styles.logTime}>{formatDayTime(item.created_at)}</Text>
+                <Text style={[styles.logFrom, dark && dl.logFrom]} numberOfLines={1}>{item.from || 'عميل'}</Text>
+                <Text style={[styles.logTime, dark && dl.logTime]}>{formatDayTime(item.created_at)}</Text>
               </View>
-              <Text style={styles.logIn} numberOfLines={2}>← {item.incoming}</Text>
+              <Text style={[styles.logIn, dark && dl.logIn]} numberOfLines={2}>← {item.incoming}</Text>
               <Text style={styles.logOut} numberOfLines={3}>→ {item.reply}</Text>
             </View>
           )}
         />
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>جرّب رد الـ AI</Text>
-            <Text style={styles.cardSub}>ابعت رسالة تجريبية والبوت يرد عليها من غير ما يوصل للعميل أي حاجة</Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>جرّب رد الـ AI</Text>
+            <Text style={[styles.cardSub, dark && dl.cardSub]}>ابعت رسالة تجريبية والبوت يرد عليها من غير ما يوصل للعميل أي حاجة</Text>
             <TextInput
-              style={[styles.input, styles.multiline, { marginTop: 10 }]}
+              style={[styles.input, dark && dl.input, styles.multiline, { marginTop: 10 }]}
               value={testMsg}
               onChangeText={setTestMsg}
               placeholder="اكتب سؤال عميل تخيلي..."
@@ -464,7 +466,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
             {testReply ? (
               <View style={styles.replyBox}>
                 <Text style={styles.replyLabel}>رد البوت:</Text>
-                <Text style={styles.replyText}>{testReply}</Text>
+                <Text style={[styles.replyText, dark && dl.replyText]}>{testReply}</Text>
               </View>
             ) : null}
           </View>
@@ -549,4 +551,22 @@ const styles = StyleSheet.create({
   },
   replyLabel: { fontSize: 11, fontWeight: '700', color: Colors.primaryDark, textAlign: 'right' },
   replyText: { fontSize: 13.5, color: '#111B21', textAlign: 'right', lineHeight: 20 },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  switchRow: { borderBottomColor: ChatDark.hairline },
+  cardTitle: { color: ChatDark.text },
+  cardSub: { color: ChatDark.meta },
+  fieldLabel: { color: ChatDark.textSub },
+  input: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text, borderColor: ChatDark.hairline },
+  timeInput: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text, borderColor: ChatDark.hairline },
+  logCard: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  logFrom: { color: ChatDark.text },
+  logTime: { color: ChatDark.meta },
+  logIn: { color: ChatDark.textSub },
+  emptyText: { color: ChatDark.meta },
+  replyText: { color: ChatDark.text },
 });

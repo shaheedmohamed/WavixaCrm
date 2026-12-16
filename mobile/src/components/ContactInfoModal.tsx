@@ -238,13 +238,13 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 <ChatAvatar
                   conversation={conversation}
                   title={displayName}
-                  size={88}
+                  size={64}
                   dark={dark}
                 />
               </View>
               {fullAvatarUri ? (
                 <View style={[styles.zoomHintBadge, dark && dl.zoomHintBadge]}>
-                  <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
+                  <Ionicons name="expand-outline" size={9} color="#FFFFFF" />
                 </View>
               ) : null}
             </TouchableOpacity>
@@ -400,7 +400,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   return (
                     <TouchableOpacity
                       key={`${m.id}-${idx}`}
-                      style={styles.mediaCell}
+                      style={[styles.mediaCell, dark && dl.mediaCell]}
                       onPress={() => onViewMedia(m)}
                       activeOpacity={0.8}
                     >
@@ -643,7 +643,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingBottom: 10,
   },
   closeBtn: {
     padding: 4,
@@ -713,15 +713,15 @@ const styles = StyleSheet.create({
   // ── Hero ─────────────────────────────────────────────────────────
   heroCard: {
     alignItems: 'center',
-    paddingVertical: 16,
+    paddingVertical: 12,
   },
   avatarTouchWrap: {
     position: 'relative',
-    marginBottom: 9,
+    marginBottom: 6,
   },
   avatarWrap: {
-    borderRadius: 46,
-    borderWidth: 2.5,
+    borderRadius: 34,
+    borderWidth: 2,
     borderColor: Colors.primary,
     overflow: 'hidden',
   },
@@ -729,9 +729,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
     left: 0,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: Colors.primary,
     borderWidth: 2,
     borderColor: '#FFFFFF',
@@ -741,7 +741,7 @@ const styles = StyleSheet.create({
   tapToZoomHint: {
     color: '#8A9AA3',
     fontSize: 10.5,
-    marginTop: 7,
+    marginTop: 4,
   },
   nameRow: {
     flexDirection: 'row-reverse',
@@ -752,7 +752,7 @@ const styles = StyleSheet.create({
   },
   contactName: {
     color: '#111B21',
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '800',
   },
   nameEditRow: {
@@ -795,7 +795,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 9,
+    marginBottom: 6,
   },
   copyPhoneBtn: {
     width: 22,
@@ -1099,6 +1099,7 @@ const styles = StyleSheet.create({
 
 // «الوضع الداكن»
 const dl = StyleSheet.create({
+  mediaCell: { backgroundColor: ChatDark.insetBg },
   container: { backgroundColor: ChatDark.bg },
   card: { backgroundColor: ChatDark.surface },
   cardTitle: { color: ChatDark.text },

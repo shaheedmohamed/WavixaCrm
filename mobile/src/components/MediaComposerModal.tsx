@@ -19,7 +19,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardSafeView } from './KeyboardSafeView';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 import { docInfo, formatAudioSeconds, formatBytes } from '../services/media';
 import {
   CropRect,
@@ -1832,7 +1832,7 @@ const DocumentPreviewCard: React.FC<{ media: PendingMedia }> = ({ media }) => {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#0B141A',
+    backgroundColor: ChatDark.bg,
   },
   queueBadge: {
     position: 'absolute',
@@ -1899,9 +1899,9 @@ const styles = StyleSheet.create({
   },
   emojiPanel: {
     height: 330,
-    backgroundColor: '#111B21',
+    backgroundColor: ChatDark.surface,
     borderTopWidth: 1,
-    borderTopColor: '#1F2C34',
+    borderTopColor: ChatDark.hairline,
   },
   emojiTabsRow: {
     flexDirection: 'row-reverse',
@@ -2123,7 +2123,7 @@ const styles = StyleSheet.create({
   trimTrack: {
     height: 44,
     borderRadius: 8,
-    backgroundColor: '#1F2C34',
+    backgroundColor: ChatDark.surfaceAlt,
     position: 'relative',
     overflow: 'visible',
     justifyContent: 'center',
@@ -2188,7 +2188,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   trimMetaText: {
-    color: '#94A3B8',
+    color: ChatDark.textSub,
     fontSize: 11.5,
     fontWeight: '600',
   },
@@ -2223,14 +2223,14 @@ const styles = StyleSheet.create({
   docStageCard: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#18242B',
+    backgroundColor: ChatDark.insetBg,
     borderRadius: 22,
     paddingVertical: 34,
     paddingHorizontal: 28,
     width: '84%',
     maxWidth: 340,
     borderWidth: 1,
-    borderColor: '#263842',
+    borderColor: ChatDark.hairline,
   },
   docHeroBadge: {
     width: 84,
@@ -2247,13 +2247,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   docHeroName: {
-    color: '#F1F5F9',
+    color: ChatDark.text,
     fontSize: 15,
     fontWeight: '700',
     textAlign: 'center',
   },
   docHeroSub: {
-    color: '#94A3B8',
+    color: ChatDark.textSub,
     fontSize: 12,
     marginTop: 6,
   },
@@ -2336,14 +2336,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#1F2C34',
+    backgroundColor: ChatDark.surfaceAlt,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
     maxWidth: '75%',
   },
   recipientText: {
-    color: '#CBD5E1',
+    color: ChatDark.textSub,
     fontSize: 11.5,
     fontWeight: '600',
   },
@@ -2354,7 +2354,7 @@ const styles = StyleSheet.create({
   },
   captionInput: {
     flex: 1,
-    backgroundColor: '#1F2C34',
+    backgroundColor: ChatDark.surfaceAlt,
     borderRadius: 22,
     color: '#FFFFFF',
     paddingHorizontal: 16,
@@ -2363,7 +2363,7 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     maxHeight: 110,
     borderWidth: 1,
-    borderColor: '#2A3942',
+    borderColor: ChatDark.hairline,
   },
   sendFab: {
     width: 46,

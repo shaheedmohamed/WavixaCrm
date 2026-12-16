@@ -10,7 +10,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface SlideToConfirmProps {
   label: string;
@@ -40,6 +41,7 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
   thumbColor = Colors.primary,
   height = 52,
 }) => {
+  const dark = useDarkMode();
   const [trackW, setTrackW] = useState(0);
   const travel = Math.max(0, trackW - THUMB - TRACK_PAD * 2);
 
@@ -98,7 +100,7 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
 
   return (
     <View
-      style={[styles.track, { backgroundColor: trackColor, height }]}
+      style={[styles.track, { backgroundColor: dark && trackColor === '#F0F2F5' ? ChatDark.surfaceAlt : trackColor, height }]}
       onLayout={(e) => setTrackW(e.nativeEvent.layout.width)}
     >
       <Animated.View
@@ -110,9 +112,9 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
       />
 
       <Animated.View style={[styles.labelWrap, labelStyle]} pointerEvents="none">
-        <Text style={styles.label}>{label}</Text>
-        <Ionicons name="chevron-back" size={15} color="#8696A0" style={styles.chev} />
-        <Ionicons name="chevron-back" size={15} color="#C0C7CC" style={styles.chev} />
+        <Text style={[styles.label, dark && dl.label]}>{label}</Text>
+        <Ionicons name="chevron-back" size={15} color={dark ? ChatDark.meta : '#8696A0'} style={styles.chev} />
+        <Ionicons name="chevron-back" size={15} color={dark ? ChatDark.hairline : '#C0C7CC'} style={styles.chev} />
       </Animated.View>
 
       <GestureDetector gesture={pan}>
@@ -179,3 +181,9 @@ const styles = StyleSheet.create({
 });
 
 export const SlideToConfirm = React.memo(SlideToConfirmComponent);
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  label: { color: ChatDark.textSub },
+});

@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import ReAnimated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useGenericKeyboardHandler } from 'react-native-keyboard-controller';
 import { LazyEmojiPanel } from './EmojiPanel';
+import { ChatDark } from '../constants/theme';
 
 /** GPU-composited keyboard + emoji dock for ChatRoomScreen when native
  *  react-native-keyboard-controller is present. Slides via translateY on the
@@ -179,13 +180,13 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   emojiDockOuterDark: {
-    backgroundColor: '#0B141A',
+    backgroundColor: ChatDark.bg,
   },
   emojiDockInner: {
     flex: 1,
     backgroundColor: '#F0F2F5',
   },
   emojiDockInnerDark: {
-    backgroundColor: '#0B141A',
+    backgroundColor: ChatDark.bg,
   },
 });

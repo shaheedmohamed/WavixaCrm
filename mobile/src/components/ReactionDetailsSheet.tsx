@@ -12,7 +12,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatAvatar } from './ChatAvatar';
 import { Conversation, Message, MessageReaction } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ReactionDetailsSheetProps {
   conversation: Conversation | null;
@@ -36,6 +37,7 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
   onRemoveMine,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [emojiFilter, setEmojiFilter] = useState<string | null>(null);
 
   const reactions = useMemo(
@@ -80,17 +82,17 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}
+          style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}
           onPress={(e) => e.stopPropagation()}
         >
-          <View style={styles.handle} />
+          <View style={[styles.handle, dark && dl.handle]} />
 
           <View style={styles.headerRow}>
-            <Text style={styles.headerTitle}>
+            <Text style={[styles.headerTitle, dark && dl.headerTitle]}>
               {reactions.length === 1 ? 'تفاعل واحد' : `${reactions.length} تفاعلات`}
             </Text>
             <TouchableOpacity onPress={onClose} hitSlop={8} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color="#667781" />
+              <Ionicons name="close" size={20} color={dark ? ChatDark.meta : '#667781'} />
             </TouchableOpacity>
           </View>
 
@@ -101,21 +103,21 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
             contentContainerStyle={styles.chipsRow}
           >
             <TouchableOpacity
-              style={[styles.chip, !emojiFilter && styles.chipActive]}
+              style={[styles.chip, dark && dl.chip, !emojiFilter && (dark ? dl.chipActive : styles.chipActive)]}
               onPress={() => setEmojiFilter(null)}
             >
-              <Text style={[styles.chipText, !emojiFilter && styles.chipTextActive]}>
+              <Text style={[styles.chipText, dark && dl.chipText, !emojiFilter && styles.chipTextActive]}>
                 الكل {reactions.length}
               </Text>
             </TouchableOpacity>
             {chips.map(([emoji, count]) => (
               <TouchableOpacity
                 key={emoji}
-                style={[styles.chip, emojiFilter === emoji && styles.chipActive]}
+                style={[styles.chip, dark && dl.chip, emojiFilter === emoji && (dark ? dl.chipActive : styles.chipActive)]}
                 onPress={() => setEmojiFilter(emojiFilter === emoji ? null : emoji)}
               >
                 <Text style={styles.chipEmoji}>{emoji}</Text>
-                <Text style={[styles.chipText, emojiFilter === emoji && styles.chipTextActive]}>
+                <Text style={[styles.chipText, dark && dl.chipText, emojiFilter === emoji && styles.chipTextActive]}>
                   {count}
                 </Text>
               </TouchableOpacity>
@@ -137,18 +139,18 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
                     </Text>
                   </View>
                 ) : conversation ? (
-                  <ChatAvatar conversation={conversation} title={contactTitle} size={40} />
+                  <ChatAvatar conversation={conversation} title={contactTitle} size={40} dark={dark} />
                 ) : (
                   <View style={styles.selfAvatar}>
                     <Text style={styles.selfAvatarLetter}>{row.name.charAt(0)}</Text>
                   </View>
                 )}
                 <View style={styles.rowText}>
-                  <Text style={styles.rowName} numberOfLines={1}>
+                  <Text style={[styles.rowName, dark && dl.rowName]} numberOfLines={1}>
                     {row.name}
                   </Text>
                   {row.isMine ? (
-                    <Text style={styles.rowHint}>اضغط للإزالة</Text>
+                    <Text style={[styles.rowHint, dark && dl.rowHint]}>اضغط للإزالة</Text>
                   ) : null}
                 </View>
                 <Text style={styles.rowEmoji}>{row.reaction.emoji}</Text>
@@ -272,4 +274,17 @@ const styles = StyleSheet.create({
   rowEmoji: {
     fontSize: 22,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  handle: { backgroundColor: ChatDark.hairline },
+  headerTitle: { color: ChatDark.text },
+  chip: { backgroundColor: ChatDark.surfaceAlt },
+  chipActive: { backgroundColor: 'rgba(0,168,132,0.20)' },
+  chipText: { color: ChatDark.textSub },
+  rowName: { color: ChatDark.text },
+  rowHint: { color: ChatDark.meta },
 });

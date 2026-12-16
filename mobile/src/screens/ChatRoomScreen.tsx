@@ -3182,7 +3182,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             value={searchQuery}
             onChangeText={onSearchChange}
             placeholder="ابحث في المحادثة..."
-            placeholderTextColor="#8696A0"
+            placeholderTextColor={darkChat ? ChatDark.meta : '#8696A0'}
             autoFocus
             textAlign="right"
           />
@@ -3714,32 +3714,32 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           style={styles.menuBackdrop}
           onPress={() => setHeaderMenuVisible(false)}
         >
-          <View style={[styles.headerMenu, { top: insets.top + 46 }]}>
+          <View style={[styles.headerMenu, darkChat && d.headerMenu, { top: insets.top + 46 }]}>
             {[
               {
-                icon: <Ionicons name="search-outline" size={18} color="#54656F" />,
+                icon: <Ionicons name="search-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
                 label: 'بحث في المحادثة',
                 onPress: () => setSearchMode(true),
               },
               {
-                icon: <Ionicons name="call-outline" size={18} color="#54656F" />,
+                icon: <Ionicons name="call-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
                 label: 'مكالمة صوتية',
                 onPress: handleCallContact,
               },
               {
                 icon: (
-                  <Ionicons name="information-circle-outline" size={18} color="#54656F" />
+                  <Ionicons name="information-circle-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />
                 ),
                 label: isGroup ? 'معلومات الجروب' : 'معلومات جهة الاتصال',
                 onPress: () => setContactInfoVisible(true),
               },
               {
-                icon: <Ionicons name="time-outline" size={18} color="#54656F" />,
+                icon: <Ionicons name="time-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
                 label: 'رسالة مجدولة',
                 onPress: openSchedule,
               },
               {
-                icon: <Ionicons name="flash-outline" size={18} color="#54656F" />,
+                icon: <Ionicons name="flash-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
                 label: 'ردود جاهزة',
                 onPress: () => setQuickRepliesVisible(true),
               },
@@ -3748,7 +3748,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   <MaterialCommunityIcons
                     name="account-arrow-left-outline"
                     size={18}
-                    color="#54656F"
+                    color={darkChat ? ChatDark.textSub : '#54656F'}
                   />
                 ),
                 label: 'تحويل المحادثة',
@@ -3765,7 +3765,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 activeOpacity={0.7}
               >
                 {item.icon}
-                <Text style={styles.headerMenuItemText}>{item.label}</Text>
+                <Text style={[styles.headerMenuItemText, darkChat && d.headerMenuItemText]}>{item.label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -3782,21 +3782,21 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         onRequestClose={() => setNoteTarget(null)}
       >
         <Pressable style={styles.noteBackdrop} onPress={() => setNoteTarget(null)}>
-          <Pressable style={styles.noteCard} onPress={() => {}}>
-            <Text style={styles.noteTitle}>ملاحظة داخلية (الفريق فقط)</Text>
+          <Pressable style={[styles.noteCard, darkChat && d.noteCard]} onPress={() => {}}>
+            <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>ملاحظة داخلية (الفريق فقط)</Text>
             <TextInput
-              style={styles.noteInput}
+              style={[styles.noteInput, darkChat && d.noteInput]}
               value={noteDraft}
               onChangeText={setNoteDraft}
               placeholder="اكتب ملاحظة للفريق على هذه الرسالة..."
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={darkChat ? ChatDark.meta : '#8696A0'}
               multiline
               autoFocus
               textAlign="right"
             />
             <View style={styles.noteActions}>
               <TouchableOpacity onPress={() => setNoteTarget(null)} hitSlop={8}>
-                <Text style={styles.noteCancel}>إلغاء</Text>
+                <Text style={[styles.noteCancel, darkChat && d.noteCancel]}>إلغاء</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={saveInternalNote} hitSlop={8}>
                 <Text style={styles.noteSave}>حفظ</Text>
@@ -3816,9 +3816,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         onRequestClose={() => setScheduleVisible(false)}
       >
         <Pressable style={styles.noteBackdrop} onPress={() => setScheduleVisible(false)}>
-          <Pressable style={styles.scheduleCard} onPress={() => {}}>
-            <Text style={styles.noteTitle}>رسالة مجدولة</Text>
-            <Text style={styles.scheduleHint}>اكتب الرسالة في الأسفل ثم اختر وقت الإرسال</Text>
+          <Pressable style={[styles.scheduleCard, darkChat && d.scheduleCard]} onPress={() => {}}>
+            <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>رسالة مجدولة</Text>
+            <Text style={[styles.scheduleHint, darkChat && d.scheduleHint]}>اكتب الرسالة في الأسفل ثم اختر وقت الإرسال</Text>
             {[
               { label: 'بعد ساعة', at: () => new Date(Date.now() + 3600_000) },
               { label: 'غداً 9 صباحاً', at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; } },
@@ -3827,21 +3827,21 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             ].map((p) => (
               <TouchableOpacity
                 key={p.label}
-                style={styles.schedulePreset}
+                style={[styles.schedulePreset, darkChat && d.schedulePreset]}
                 onPress={() => pickSchedulePreset(p.at())}
               >
                 <Ionicons name="time-outline" size={18} color="#00A884" />
-                <Text style={styles.schedulePresetText}>{p.label}</Text>
+                <Text style={[styles.schedulePresetText, darkChat && d.schedulePresetText]}>{p.label}</Text>
               </TouchableOpacity>
             ))}
             {scheduledList.length > 0 ? (
-              <View style={styles.scheduleList}>
-                <Text style={styles.scheduleListTitle}>مجدولة حالياً</Text>
+              <View style={[styles.scheduleList, darkChat && d.scheduleList]}>
+                <Text style={[styles.scheduleListTitle, darkChat && d.scheduleListTitle]}>مجدولة حالياً</Text>
                 {scheduledList.map((s) => (
                   <View key={s.id} style={styles.scheduleRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.scheduleRowText} numberOfLines={1}>{s.body}</Text>
-                      <Text style={styles.scheduleRowAt}>
+                      <Text style={[styles.scheduleRowText, darkChat && d.scheduleRowText]} numberOfLines={1}>{s.body}</Text>
+                      <Text style={[styles.scheduleRowAt, darkChat && d.scheduleRowAt]}>
                         {new Date(s.send_at).toLocaleString('ar-EG')}
                       </Text>
                     </View>
@@ -4453,4 +4453,18 @@ const d = StyleSheet.create({
     borderColor: 'rgba(14,165,233,0.3)',
   },
   translationText: { color: '#7DD3FC' },
+  headerMenu: { backgroundColor: ChatDark.surface, borderWidth: 1, borderColor: ChatDark.hairline },
+  headerMenuItemText: { color: ChatDark.text },
+  noteCard: { backgroundColor: ChatDark.surface },
+  noteTitle: { color: ChatDark.text },
+  noteInput: { color: ChatDark.text, backgroundColor: ChatDark.insetBg },
+  noteCancel: { color: ChatDark.textSub },
+  scheduleCard: { backgroundColor: ChatDark.surface },
+  scheduleHint: { color: ChatDark.textSub },
+  schedulePreset: { borderBottomColor: ChatDark.hairline },
+  schedulePresetText: { color: ChatDark.text },
+  scheduleList: { borderTopColor: ChatDark.hairline },
+  scheduleListTitle: { color: ChatDark.textSub },
+  scheduleRowText: { color: ChatDark.text },
+  scheduleRowAt: { color: ChatDark.meta },
 });

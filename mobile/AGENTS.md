@@ -39,3 +39,28 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## «الوضع الداكن» — dark mode is app-wide, not chat-only
+
+Every screen, sheet, and component ships a dark variant. The single palette
+is `ChatDark` in `src/constants/theme.ts` — NEVER introduce new dark hexes;
+extend `ChatDark` instead. Rules that keep the rollout consistent:
+
+- Read the mode with `useDarkMode()` (`src/hooks/useDarkMode.ts`) — it
+  wraps `useSyncExternalStore` over `wallpaperPrefs`, so flips apply live
+  with zero light-flash. In non-React code (class components, module
+  helpers) use `wallpaperPrefs.getCachedMode() === 'waDark'`.
+- Pattern: keep the light `styles` untouched, append a `dl`/`d`
+  `StyleSheet.create` block at the end of the file, then apply
+  `dark && dl.<key>` (or `cond && (dark ? dl.k : styles.k)` for
+  conditional styles) at every JSX site that carries a neutral color.
+- Hierarchy: canvas `ChatDark.bg` → cards/surfaces `ChatDark.surface` →
+  inset inputs `ChatDark.insetBg`/`surfaceAlt` → borders
+  `ChatDark.hairline` → text `text`/`textSub`/`meta`.
+- Keep semantic colors (primary greens, danger, warning, brand header
+  gradient) and `#FFFFFF` text on colored chips as-is — they read on dark.
+- Pastel icon chip backgrounds become the same hue at ~14-18% alpha
+  (`rgba(r,g,b,0.16)`), not a gray.
+- `sara@carebot.com` defaults to dark via `DARK_BY_DEFAULT` in
+  `src/services/wallpaperPrefs.ts`; everyone else toggles it in
+  Profile → تفضيلات العرض → «الوضع الداكن».

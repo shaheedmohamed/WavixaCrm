@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../constants/theme';
+import { ChatDark, Colors } from '../../constants/theme';
+import { useDarkMode } from '../../hooks/useDarkMode';
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -73,12 +74,15 @@ export const ManagerHeader: React.FC<ManagerHeaderProps> = ({ title, sub, onBack
   );
 };
 
-export const LoadingCenter: React.FC<{ label?: string }> = ({ label = 'جاري التحميل...' }) => (
-  <View style={ui.centerBox}>
-    <ActivityIndicator size="large" color={Colors.primary} />
-    <Text style={ui.centerText}>{label}</Text>
-  </View>
-);
+export const LoadingCenter: React.FC<{ label?: string }> = ({ label = 'جاري التحميل...' }) => {
+  const dark = useDarkMode();
+  return (
+    <View style={ui.centerBox}>
+      <ActivityIndicator size="large" color={Colors.primary} />
+      <Text style={[ui.centerText, dark && du.centerText]}>{label}</Text>
+    </View>
+  );
+};
 
 interface EmptyStateProps {
   icon: IconName;
@@ -86,15 +90,18 @@ interface EmptyStateProps {
   sub?: string;
 }
 
-export const EmptyState: React.FC<EmptyStateProps> = ({ icon, title, sub }) => (
-  <View style={ui.centerBox}>
-    <View style={ui.emptyIconWrap}>
-      <Ionicons name={icon} size={44} color="#C2C9CE" />
+export const EmptyState: React.FC<EmptyStateProps> = ({ icon, title, sub }) => {
+  const dark = useDarkMode();
+  return (
+    <View style={ui.centerBox}>
+      <View style={[ui.emptyIconWrap, dark && du.emptyIconWrap]}>
+        <Ionicons name={icon} size={44} color={dark ? ChatDark.meta : '#C2C9CE'} />
+      </View>
+      <Text style={[ui.emptyTitle, dark && du.emptyTitle]}>{title}</Text>
+      {sub ? <Text style={[ui.emptySub, dark && du.emptySub]}>{sub}</Text> : null}
     </View>
-    <Text style={ui.emptyTitle}>{title}</Text>
-    {sub ? <Text style={ui.emptySub}>{sub}</Text> : null}
-  </View>
-);
+  );
+};
 
 interface PillProps {
   label: string;
@@ -102,15 +109,18 @@ interface PillProps {
   onPress?: () => void;
 }
 
-export const Pill: React.FC<PillProps> = ({ label, active, onPress }) => (
-  <TouchableOpacity
-    onPress={onPress}
-    activeOpacity={0.7}
-    style={[ui.pill, active && ui.pillActive]}
-  >
-    <Text style={[ui.pillText, active && ui.pillTextActive]}>{label}</Text>
-  </TouchableOpacity>
-);
+export const Pill: React.FC<PillProps> = ({ label, active, onPress }) => {
+  const dark = useDarkMode();
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      style={[ui.pill, dark && du.pill, active && ui.pillActive]}
+    >
+      <Text style={[ui.pillText, dark && du.pillText, active && ui.pillTextActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+};
 
 interface StatChipProps {
   label: string;
@@ -118,12 +128,15 @@ interface StatChipProps {
   color?: string;
 }
 
-export const StatChip: React.FC<StatChipProps> = ({ label, value, color = '#111B21' }) => (
-  <View style={ui.statChip}>
-    <Text style={[ui.statValue, { color }]} numberOfLines={1}>{value}</Text>
-    <Text style={ui.statLabel} numberOfLines={1}>{label}</Text>
-  </View>
-);
+export const StatChip: React.FC<StatChipProps> = ({ label, value, color }) => {
+  const dark = useDarkMode();
+  return (
+    <View style={[ui.statChip, dark && du.statChip]}>
+      <Text style={[ui.statValue, { color: color ?? (dark ? ChatDark.text : '#111B21') }]} numberOfLines={1}>{value}</Text>
+      <Text style={[ui.statLabel, dark && du.statLabel]} numberOfLines={1}>{label}</Text>
+    </View>
+  );
+};
 
 export const ui = StyleSheet.create({
   header: {
@@ -229,4 +242,16 @@ export const ui = StyleSheet.create({
     color: '#8696A0',
     fontWeight: '600',
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const du = StyleSheet.create({
+  centerText: { color: ChatDark.textSub },
+  emptyIconWrap: { backgroundColor: ChatDark.surface },
+  emptyTitle: { color: ChatDark.text },
+  emptySub: { color: ChatDark.textSub },
+  pill: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  pillText: { color: ChatDark.textSub },
+  statChip: { backgroundColor: ChatDark.surfaceAlt },
+  statLabel: { color: ChatDark.meta },
 });

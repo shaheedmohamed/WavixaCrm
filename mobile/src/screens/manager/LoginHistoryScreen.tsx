@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   FlatList,
   RefreshControl,
@@ -11,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { AdminLoginRow, adminLoginHistory } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface LoginHistoryScreenProps {
   onBack: () => void;
@@ -19,6 +20,7 @@ interface LoginHistoryScreenProps {
 
 export const LoginHistoryScreen: React.FC<LoginHistoryScreenProps> = ({ onBack }) => {
   const [rows, setRows] = useState<AdminLoginRow[]>([]);
+  const dark = useDarkMode();
   const [failed24h, setFailed24h] = useState(0);
   const [filter, setFilter] = useState<'all' | 'ok' | 'fail'>('all');
   const [q, setQ] = useState('');
@@ -55,25 +57,25 @@ export const LoginHistoryScreen: React.FC<LoginHistoryScreenProps> = ({ onBack }
   const renderRow = useCallback(({ item }: { item: AdminLoginRow }) => {
     const ok = item.success !== false;
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, dark && dl.card]}>
         <View style={[styles.statusIcon, { backgroundColor: ok ? '#D1FAE5' : '#FEE2E2' }]}>
           <Ionicons name={ok ? 'checkmark' : 'close'} size={16} color={ok ? '#059669' : '#DC2626'} />
         </View>
         <View style={styles.cardBody}>
           <View style={styles.cardHead}>
-            <Text style={styles.name} numberOfLines={1}>{item.user_name || item.email || `مستخدم ${item.user_id ?? ''}`}</Text>
-            <Text style={styles.time}>{formatDayTime(item.created_at)}</Text>
+            <Text style={[styles.name, dark && dl.name]} numberOfLines={1}>{item.user_name || item.email || `مستخدم ${item.user_id ?? ''}`}</Text>
+            <Text style={[styles.time, dark && dl.time]}>{formatDayTime(item.created_at)}</Text>
           </View>
-          <Text style={styles.meta} numberOfLines={1}>
+          <Text style={[styles.meta, dark && dl.meta]} numberOfLines={1}>
             {item.email ? `${item.email} • ` : ''}{item.ip || '—'}{item.device ? ` • ${item.device}` : ''}
           </Text>
         </View>
       </View>
     );
-  }, []);
+  }, [dark]);
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="سجل الدخول"
         sub={failed24h > 0 ? `${failed24h} محاولة فاشلة آخر 24 ساعة` : 'حركة تسجيل الدخول'}
@@ -83,7 +85,7 @@ export const LoginHistoryScreen: React.FC<LoginHistoryScreenProps> = ({ onBack }
       />
 
       {failed24h > 0 ? (
-        <View style={styles.warnBanner}>
+        <View style={[styles.warnBanner, dark && dl.warnBanner]}>
           <Ionicons name="warning" size={16} color="#B45309" />
           <Text style={styles.warnText}>{failed24h} محاولة دخول فاشلة خلال آخر 24 ساعة — راجعها تحت</Text>
         </View>
@@ -91,7 +93,7 @@ export const LoginHistoryScreen: React.FC<LoginHistoryScreenProps> = ({ onBack }
 
       <View style={styles.searchWrap}>
         <TextInput
-          style={styles.searchInput}
+          style={[styles.searchInput, dark && dl.searchInput]}
           value={q}
           onChangeText={setQ}
           onSubmitEditing={() => load('initial')}
@@ -185,4 +187,15 @@ const styles = StyleSheet.create({
   name: { fontSize: 13.5, fontWeight: '800', color: '#111B21', flex: 1, textAlign: 'right' },
   time: { fontSize: 10.5, color: '#8696A0' },
   meta: { fontSize: 11, color: '#8696A0', textAlign: 'right' },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  warnBanner: { backgroundColor: 'rgba(245,158,11,0.16)' },
+  searchInput: { backgroundColor: ChatDark.surface, color: ChatDark.text, borderColor: ChatDark.hairline },
+  card: { backgroundColor: ChatDark.surface },
+  name: { color: ChatDark.text },
+  time: { color: ChatDark.meta },
+  meta: { color: ChatDark.meta },
 });

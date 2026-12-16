@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDarkMode } from '../hooks/useDarkMode';
+import { ChatDark } from '../constants/theme';
 import {
   View,
   Text,
@@ -111,6 +113,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
     [group]
   );
   const [index, setIndex] = useState(0);
+  const dark = useDarkMode();
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0);
   const { pan: dismissPan, containerStyle: dismissStyle, reset: resetDismiss } =
@@ -262,7 +265,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
               <View key={it.id} style={styles.barTrack}>
                 <View
                   style={[
-                    styles.barFill,
+                    styles.barFill, dark && dl.barFill,
                     {
                       width:
                         i < index
@@ -405,7 +408,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: '#54656F',
+    backgroundColor: ChatDark.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -433,4 +436,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 1,
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  barFill: { backgroundColor: ChatDark.surface },
 });

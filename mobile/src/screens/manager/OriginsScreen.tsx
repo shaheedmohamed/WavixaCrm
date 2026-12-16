@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 import {
   FlatList,
   Linking,
@@ -16,7 +17,7 @@ import {
   getMessageOrigins,
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, StatChip, formatDayTime } from './managerUi';
-import { Colors } from '../../constants/theme';
+import { Colors, ChatDark} from '../../constants/theme';
 
 interface OriginsScreenProps {
   onBack: () => void;
@@ -42,58 +43,66 @@ const openMap = (lat?: number | null, lng?: number | null) => {
 };
 
 const MapButton: React.FC<{ lat?: number | null; lng?: number | null }> = ({ lat, lng }) => {
+  const dark = useDarkMode();
   if (lat == null || lng == null) return null;
   return (
-    <TouchableOpacity style={styles.mapBtn} onPress={() => openMap(lat, lng)} activeOpacity={0.7}>
+    <TouchableOpacity style={[styles.mapBtn, dark && dl.mapBtn]} onPress={() => openMap(lat, lng)} activeOpacity={0.7}>
       <Ionicons name="map-outline" size={12} color="#0369A1" />
       <Text style={styles.mapBtnText}>خريطة</Text>
     </TouchableOpacity>
   );
 };
 
-const LocatedRow: React.FC<{ c: LocatedContact }> = ({ c }) => (
+const LocatedRow: React.FC<{ c: LocatedContact }> = ({ c }) => {
+  const dark = useDarkMode();
+  return (
   <View style={styles.cardRow}>
     <View style={styles.cardBody}>
-      <Text style={styles.cardTitle} numberOfLines={1}>{c.contact_name || '—'}</Text>
+      <Text style={[styles.cardTitle, dark && dl.cardTitle]} numberOfLines={1}>{c.contact_name || '—'}</Text>
       {c.contact_phone ? (
-        <Text style={styles.cardSub} numberOfLines={1}>+{c.contact_phone}</Text>
+        <Text style={[styles.cardSub, dark && dl.cardSub]} numberOfLines={1}>+{c.contact_phone}</Text>
       ) : null}
       {c.business_address ? (
-        <Text style={styles.cardAddr} numberOfLines={2}>{c.business_address}</Text>
+        <Text style={[styles.cardAddr, dark && dl.cardAddr]} numberOfLines={2}>{c.business_address}</Text>
       ) : null}
       {c.business_latitude != null && c.business_longitude != null ? (
-        <Text style={styles.cardCoords}>
+        <Text style={[styles.cardCoords, dark && dl.cardCoords]}>
           {Number(c.business_latitude).toFixed(5)}, {Number(c.business_longitude).toFixed(5)}
         </Text>
       ) : null}
     </View>
     <View style={styles.cardSide}>
       {c.contact_country ? (
-        <Text style={styles.cardCountry} numberOfLines={1}>{countryName(c.contact_country)}</Text>
+        <Text style={[styles.cardCountry, dark && dl.cardCountry]} numberOfLines={1}>{countryName(c.contact_country)}</Text>
       ) : null}
       <MapButton lat={c.business_latitude} lng={c.business_longitude} />
     </View>
   </View>
-);
+  );
+};
 
-const PinRow: React.FC<{ p: SharedPin }> = ({ p }) => (
+const PinRow: React.FC<{ p: SharedPin }> = ({ p }) => {
+  const dark = useDarkMode();
+  return (
   <View style={styles.cardRow}>
     <Ionicons name="location" size={18} color="#E11D48" style={styles.pinIcon} />
     <View style={styles.cardBody}>
-      <Text style={styles.cardTitle} numberOfLines={1}>{p.from ? `+${p.from}` : '—'}</Text>
+      <Text style={[styles.cardTitle, dark && dl.cardTitle]} numberOfLines={1}>{p.from ? `+${p.from}` : '—'}</Text>
       {p.message ? (
-        <Text style={styles.cardAddr} numberOfLines={1}>{p.message}</Text>
+        <Text style={[styles.cardAddr, dark && dl.cardAddr]} numberOfLines={1}>{p.message}</Text>
       ) : null}
       {p.created_at ? (
-        <Text style={styles.cardCoords}>{formatDayTime(p.created_at)}</Text>
+        <Text style={[styles.cardCoords, dark && dl.cardCoords]}>{formatDayTime(p.created_at)}</Text>
       ) : null}
     </View>
     <MapButton lat={p.latitude} lng={p.longitude} />
   </View>
-);
+  );
+};
 
 export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
   const [days, setDays] = useState(30);
+  const dark = useDarkMode();
   const [data, setData] = useState<MessageOrigins | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -118,7 +127,7 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
   const tracked = totals?.with_country ?? 0;
 
   return (
-    <View style={styles.safeArea}>
+    <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
         title="خريطة العملاء"
         sub={`آخر ${days} يوم • ${totals?.incoming_messages ?? 0} رسالة واردة`}
@@ -156,12 +165,12 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
           renderItem={({ item, index }) => {
             const pct = tracked > 0 ? item.messages / tracked : 0;
             return (
-              <View style={styles.row}>
-                <Text style={styles.rank}>{index + 1}</Text>
+              <View style={[styles.row, dark && dl.row]}>
+                <Text style={[styles.rank, dark && dl.rank]}>{index + 1}</Text>
                 <View style={styles.rowBody}>
                   <View style={styles.rowHead}>
-                    <Text style={styles.country}>{countryName(item.sender_country)}</Text>
-                    <Text style={styles.count}>{item.messages} ({Math.round(pct * 100)}%)</Text>
+                    <Text style={[styles.country, dark && dl.country]}>{countryName(item.sender_country)}</Text>
+                    <Text style={[styles.count, dark && dl.count]}>{item.messages} ({Math.round(pct * 100)}%)</Text>
                   </View>
                   <View style={styles.barTrack}>
                     <View style={[styles.barFill, { width: `${Math.max(4, pct * 100)}%` }]} />
@@ -174,33 +183,33 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
             data.located.length > 0 || data.pins.length > 0 ? (
               <View>
                 {data.located.length > 0 ? (
-                  <View style={styles.section}>
+                  <View style={[styles.section, dark && dl.section]}>
                     <View style={styles.sectionHead}>
                       <Ionicons name="business-outline" size={14} color="#1D4ED8" />
-                      <Text style={styles.sectionTitle}>عناوين دقيقة معروفة</Text>
-                      <Text style={styles.sectionSub}>من بروفايل واتساب أعمال</Text>
+                      <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>عناوين دقيقة معروفة</Text>
+                      <Text style={[styles.sectionSub, dark && dl.sectionSub]}>من بروفايل واتساب أعمال</Text>
                     </View>
                     {data.located.slice(0, MAX_SECTION_ROWS).map((c) => (
                       <LocatedRow key={c.id} c={c} />
                     ))}
                     {data.located.length > MAX_SECTION_ROWS ? (
-                      <Text style={styles.moreNote}>+{data.located.length - MAX_SECTION_ROWS} جهة أخرى — القائمة الكاملة على لوحة الويب</Text>
+                      <Text style={[styles.moreNote, dark && dl.moreNote]}>+{data.located.length - MAX_SECTION_ROWS} جهة أخرى — القائمة الكاملة على لوحة الويب</Text>
                     ) : null}
                   </View>
                 ) : null}
 
                 {data.pins.length > 0 ? (
-                  <View style={styles.section}>
+                  <View style={[styles.section, dark && dl.section]}>
                     <View style={styles.sectionHead}>
                       <Ionicons name="location" size={14} color="#7C3AED" />
-                      <Text style={styles.sectionTitle}>مواقع شاركها العملاء</Text>
-                      <Text style={styles.sectionSub}>أدق مكان متوفر — واتساب مش بيبعت IP أو GPS</Text>
+                      <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>مواقع شاركها العملاء</Text>
+                      <Text style={[styles.sectionSub, dark && dl.sectionSub]}>أدق مكان متوفر — واتساب مش بيبعت IP أو GPS</Text>
                     </View>
                     {data.pins.slice(0, MAX_SECTION_ROWS).map((p) => (
                       <PinRow key={p.id} p={p} />
                     ))}
                     {data.pins.length > MAX_SECTION_ROWS ? (
-                      <Text style={styles.moreNote}>+{data.pins.length - MAX_SECTION_ROWS} دبوس آخر — القائمة الكاملة على لوحة الويب</Text>
+                      <Text style={[styles.moreNote, dark && dl.moreNote]}>+{data.pins.length - MAX_SECTION_ROWS} دبوس آخر — القائمة الكاملة على لوحة الويب</Text>
                     ) : null}
                   </View>
                 ) : null}
@@ -288,4 +297,23 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingVertical: 10,
   },
+});
+
+// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
+const dl = StyleSheet.create({
+  safeArea: { backgroundColor: ChatDark.bg },
+  row: { backgroundColor: ChatDark.surface },
+  rank: { color: ChatDark.meta },
+  country: { color: ChatDark.text },
+  count: { color: ChatDark.meta },
+  section: { backgroundColor: ChatDark.surface },
+  sectionTitle: { color: ChatDark.text },
+  sectionSub: { color: ChatDark.meta },
+  cardTitle: { color: ChatDark.text },
+  cardSub: { color: ChatDark.meta },
+  cardAddr: { color: ChatDark.textSub },
+  cardCoords: { color: ChatDark.meta },
+  cardCountry: { color: ChatDark.textSub },
+  mapBtn: { backgroundColor: 'rgba(59,130,246,0.18)' },
+  moreNote: { color: ChatDark.meta },
 });
