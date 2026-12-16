@@ -2942,9 +2942,25 @@ class CrmController extends Controller
 
     private function buildReplyTo(WhatsAppMessage $quoted, WhatsAppSession $session, WhatsAppConversation $conversation): array
     {
-        $participant = $quoted->direction === 'outgoing'
-            ? preg_replace('/\D/', '', (string) $session->phone_number) . '@s.whatsapp.net'
-            : $this->resolveDestJid($conversation);
+        // `participant` must be the quoted message's AUTHOR JID exactly as
+        // the phone stored it, or tapping the quote shows "Couldn't find
+        // message". Own sends in groups are authored under our LID — not the
+        // phone-number JID — and incoming group messages carry the sender's
+        // own JID (a ≥15-digit `from` is a LID, not a phone number).
+        $isGroup = str_ends_with((string) $conversation->contact_jid, '@g.us');
+        if ($quoted->direction === 'outgoing') {
+            $ownPn = preg_replace('/\D/', '', (string) $session->phone_number);
+            $ownLid = $isGroup
+                ? \Illuminate\Support\Facades\DB::table('whatsapp_lid_mappings')
+                    ->where('pn', $ownPn . '@s.whatsapp.net')->value('lid')
+                : null;
+            $participant = $ownLid ?: $ownPn . '@s.whatsapp.net';
+        } else {
+            $digits = preg_replace('/\D/', '', (string) $quoted->from);
+            $participant = $digits
+                ? $digits . (strlen($digits) >= 15 ? '@lid' : '@s.whatsapp.net')
+                : $this->resolveDestJid($conversation);
+        }
 
         $text = (string) ($quoted->message ?? '');
         $quotedMessage = match ($quoted->message_type) {

@@ -732,6 +732,37 @@ user ONLY — it must render byte-for-byte like a real avatar (owner's rule:
   all convs in ONE `setConversations` pass + parallel `Promise.all`
   service calls; selection clears after each bulk action.
 
+## WhatsApp message edits → `edited_at` (2026-12-16)
+
+Phone-side edits arrive as `protocolMessage{key, editedMessage}` inside the
+`message` stanza. Engine `WaClient.ts` peels `deviceSentMessage`/ephemeral/
+view-once/`editedMessage` wrappers (PROTO_PEEL loop) to find it — own-phone
+edits come wrapped, so a top-level-only lookup loses the stanza's target
+key. `unwrapMessage` cannot be used for this (it consumes the edit payload
+into `edited=true` but drops the protocolMessage node). Emit carries
+`edited` + `editTargetId = protocol.key.id` → `message-received` →
+`messageReceived` updates the ORIGINAL row's `message`/`edited_at` in place
+(`message_id = editTargetId`), falling back to a stamped insert only when
+the target row is unknown. Without `editTargetId` the same stanza becomes
+a DUPLICATE bubble (rows 326106/305851 are that footprint). A stanza that
+decrypts but never logs 'edit stanza received' died at decrypt — check
+`!pt` path. History-sync re-delivers edited rows with the new body (upsert
+overwrites `message`) and now also stamps `edited_at`.
+
+## Reply-quote `participant` must be the author's stored JID (2026-12-16)
+
+Tapping a CRM-sent quote on the phone said "Couldn't find message":
+`CrmController::buildReplyTo` sent `participant` = `<pn>@s.whatsapp.net`
+(own quotes) or the conversation JID (incoming quotes). The phone resolves
+quotes by stanzaId+participant+remoteJid, and in GROUPS own sends are
+authored under our **LID** (`whatsapp_lid_mappings` reverse-lookup on
+`<pn>@s.whatsapp.net` → `215998300987565@lid` shape) while incoming group
+authors are the sender's own JID (`from` digits ≥15 chars ⇒ `@lid`, else
+`@s.whatsapp.net`). 1:1 outgoing quotes still use the PN JID. `remoteJid`
+stays `contact_jid` (the group). `message` rows have no `sender_lid`
+column — `from` is digits only; the ≥15-digit length test is how LID
+senders are detected.
+
 ## Resolved-chat reopen + orphan adoption (2026-11-30)
 
 The "مكتمل" auto-reopen contract exists in THREE webhook paths — keep them

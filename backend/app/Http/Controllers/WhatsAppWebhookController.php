@@ -2040,6 +2040,13 @@ public function messageRevoked(Request $request)
                         'timestamp' => $ts,
                     ];
 
+                    // Re-synced rows already carry the edited body (the
+                    // upsert overwrites `message`) — stamp the flag so the
+                    // UI shows the "Edited" badge too.
+                    if (!empty($m['edited'])) {
+                        $values['edited_at'] = $ts;
+                    }
+
                     // Status only moves forward — a stale chunk must not
                     // downgrade a row that live receipts already advanced.
                     $stored = $storedStatuses[$m['id']] ?? null;
