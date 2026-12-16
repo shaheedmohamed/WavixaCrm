@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+/* eslint-disable react-hooks/immutability --
+   Reanimated shared values (shake/btnScale) are driven inside callbacks. */
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,11 +9,26 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
+  Image,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Application from 'expo-application';
+import ReAnimated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useAuth } from '../context/AuthContext';
-import { CareBotLogo } from '../components/CareBotLogo';
 import { KeyboardSafeView } from '../components/KeyboardSafeView';
 import { SupportModal } from '../components/SupportModal';
 import { Colors } from '../constants/theme';
@@ -19,6 +36,23 @@ import { Colors } from '../constants/theme';
 interface LoginScreenProps {
   onLoginSuccess: () => void;
 }
+
+/** Staggered fade-up driven by the single `intro` shared value — `at` is the
+ *  element's start point on the 0→1 timeline. */
+const Reveal: React.FC<{
+  progress: SharedValue<number>;
+  at: number;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}> = ({ progress, at, style, children }) => {
+  const anim = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [at, at + 0.34], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      { translateY: interpolate(progress.value, [at, at + 0.48], [22, 0], Extrapolation.CLAMP) },
+    ],
+  }));
+  return <ReAnimated.View style={[anim, style]}>{children}</ReAnimated.View>;
+};
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const insets = useSafeAreaInsets();
@@ -28,11 +62,41 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [focused, setFocused] = useState<'email' | 'password' | null>(null);
   const [supportVisible, setSupportVisible] = useState(false);
+
+  const intro = useSharedValue(0);
+  const shake = useSharedValue(0);
+  const btnScale = useSharedValue(1);
+
+  useEffect(() => {
+    intro.value = withTiming(1, { duration: 750, easing: Easing.out(Easing.cubic) });
+  }, [intro]);
+
+  const triggerShake = useCallback(() => {
+    shake.value = 0;
+    shake.value = withSequence(
+      withTiming(-10, { duration: 55 }),
+      withTiming(10, { duration: 55 }),
+      withTiming(-7, { duration: 50 }),
+      withTiming(7, { duration: 50 }),
+      withTiming(-3, { duration: 45 }),
+      withTiming(0, { duration: 40 })
+    );
+  }, [shake]);
+
+  const shakeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shake.value }],
+  }));
+
+  const btnAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: btnScale.value }],
+  }));
 
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
       setError('يرجى إدخال البريد الإلكتروني وكلمة المرور');
+      triggerShake();
       return;
     }
 
@@ -46,8 +110,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       onLoginSuccess();
     } else {
       setError(res.message || 'بيانات الدخول غير صحيحة');
+      triggerShake();
     }
   };
+
+  const canSubmit = email.trim().length > 0 && password.length > 0;
+  const appVersion = Application.nativeApplicationVersion;
 
   return (
     <View style={styles.safeArea}>
@@ -55,95 +123,145 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom + 20, 30) }]}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {/* Brand Card Header with Safe Status Bar padding */}
-          <View style={[styles.topCard, { paddingTop: Math.max(insets.top + 16, 36) }]}>
-            <CareBotLogo size="large" lightText />
-            <Text style={styles.tagline}>بوابة الموظفين وخدمة العملاء</Text>
-          </View>
+          {/* Brand header — diagonal brand gradient + soft decorative circles */}
+          <LinearGradient
+            colors={[Colors.primaryMuted, Colors.headerBg, Colors.headerBgDark]}
+            start={{ x: 0.1, y: 0 }}
+            end={{ x: 0.9, y: 1 }}
+            style={[styles.topCard, { paddingTop: Math.max(insets.top + 16, 40) }]}
+          >
+            <View style={styles.circleA} pointerEvents="none" />
+            <View style={styles.circleB} pointerEvents="none" />
+            <View style={styles.ring} pointerEvents="none" />
+
+            <Reveal progress={intro} at={0} style={styles.logoWrap}>
+              <View style={styles.logoTile}>
+                <Image source={require('../../assets/logo.png')} style={styles.logoImg} />
+              </View>
+              <Text style={styles.brandName}>CareBot</Text>
+              <Text style={styles.tagline}>منصة خدمة عملاء واتساب</Text>
+            </Reveal>
+          </LinearGradient>
 
           {/* Form */}
           <View style={styles.formContainer}>
-            <Text style={styles.welcomeTitle}>تسجيل الدخول</Text>
-            <Text style={styles.welcomeSub}>
-              أدخل بيانات حسابك المسجل للمتابعة إلى المحادثات
-            </Text>
+            <Reveal progress={intro} at={0.16}>
+              <Text style={styles.welcomeTitle}>مرحباً بك</Text>
+              <Text style={styles.welcomeSub}>سجّل دخولك لمتابعة محادثات عملائك</Text>
+            </Reveal>
 
-            {error ? (
-              <View style={styles.errorBox}>
-                <Ionicons name="alert-circle" size={18} color="#EF4444" />
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            ) : null}
+            <ReAnimated.View style={shakeStyle}>
+              {error ? (
+                <View style={styles.errorBox}>
+                  <Ionicons name="alert-circle" size={18} color="#EF4444" />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              ) : null}
 
-            {/* Email field */}
-            <Text style={styles.label}>البريد الإلكتروني:</Text>
-            <View style={styles.inputWrap}>
-              <Ionicons name="mail-outline" size={19} color="#8696A0" style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="name@carebot.com"
-                placeholderTextColor="#8696A0"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                value={email}
-                onChangeText={setEmail}
-                textAlign="right"
-              />
-            </View>
+              {/* Email field */}
+              <Reveal progress={intro} at={0.26}>
+                <Text style={styles.label}>البريد الإلكتروني</Text>
+                <View style={[styles.inputWrap, focused === 'email' && styles.inputWrapFocused]}>
+                  <Ionicons
+                    name="mail-outline"
+                    size={19}
+                    color={focused === 'email' ? Colors.primary : '#8696A0'}
+                    style={styles.inputIcon}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="name@carebot.com"
+                    placeholderTextColor="#A7B3BA"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    value={email}
+                    onChangeText={setEmail}
+                    onFocus={() => setFocused('email')}
+                    onBlur={() => setFocused(null)}
+                    textAlign="right"
+                  />
+                </View>
+              </Reveal>
 
-            {/* Password field */}
-            <Text style={styles.label}>كلمة المرور:</Text>
-            <View style={styles.inputWrap}>
+              {/* Password field */}
+              <Reveal progress={intro} at={0.34}>
+                <Text style={styles.label}>كلمة المرور</Text>
+                <View style={[styles.inputWrap, focused === 'password' && styles.inputWrapFocused]}>
+                  <Ionicons
+                    name="lock-closed-outline"
+                    size={19}
+                    color={focused === 'password' ? Colors.primary : '#8696A0'}
+                    style={styles.inputIcon}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="••••••••"
+                    placeholderTextColor="#A7B3BA"
+                    secureTextEntry={!showPassword}
+                    value={password}
+                    onChangeText={setPassword}
+                    onFocus={() => setFocused('password')}
+                    onBlur={() => setFocused(null)}
+                    onSubmitEditing={handleSubmit}
+                    textAlign="right"
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    style={styles.eyeBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={19}
+                      color="#8696A0"
+                    />
+                  </TouchableOpacity>
+                </View>
+              </Reveal>
+
+              {/* Submit button */}
+              <Reveal progress={intro} at={0.44}>
+                <ReAnimated.View style={btnAnimStyle}>
+                  <TouchableOpacity
+                    style={[styles.submitButton, !canSubmit && styles.submitButtonDim, loading && styles.submitButtonDisabled]}
+                    onPress={handleSubmit}
+                    onPressIn={() => {
+                      btnScale.value = withSpring(0.965, { damping: 15, stiffness: 320 });
+                    }}
+                    onPressOut={() => {
+                      btnScale.value = withSpring(1, { damping: 15, stiffness: 320 });
+                    }}
+                    disabled={loading}
+                    activeOpacity={0.85}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                    ) : (
+                      <Text style={styles.submitText}>تسجيل الدخول</Text>
+                    )}
+                  </TouchableOpacity>
+                </ReAnimated.View>
+              </Reveal>
+            </ReAnimated.View>
+
+            <Reveal progress={intro} at={0.54}>
               <TouchableOpacity
-                onPress={() => setShowPassword(!showPassword)}
-                style={styles.eyeBtn}
+                style={styles.supportRow}
+                onPress={() => setSupportVisible(true)}
+                activeOpacity={0.7}
               >
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={19}
-                  color="#8696A0"
-                />
+                <Ionicons name="headset-outline" size={16} color={Colors.secondary} />
+                <Text style={styles.supportText}>مش قادر تدخل؟ تواصل مع دعم التطبيق</Text>
               </TouchableOpacity>
-              <TextInput
-                style={styles.input}
-                placeholder="••••••••"
-                placeholderTextColor="#8696A0"
-                secureTextEntry={!showPassword}
-                value={password}
-                onChangeText={setPassword}
-                textAlign="right"
-              />
-              <Ionicons name="lock-closed-outline" size={19} color="#8696A0" style={styles.inputIcon} />
-            </View>
+            </Reveal>
 
-            {/* Submit button */}
-            <TouchableOpacity
-              style={[styles.submitButton, loading && styles.submitButtonDisabled]}
-              onPress={handleSubmit}
-              disabled={loading}
-              activeOpacity={0.8}
-            >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.submitText}>دخول للنظام</Text>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.supportRow}
-              onPress={() => setSupportVisible(true)}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="headset-outline" size={16} color="#25D366" />
-              <Text style={styles.supportText}>مش قادر تدخل؟ تواصل مع دعم التطبيق</Text>
-            </TouchableOpacity>
-
-            <View style={styles.footerInfo}>
-              <Ionicons name="shield-checkmark" size={16} color={Colors.primary} />
-              <Text style={styles.footerText}>اتصال آمن ومباشر مع CareBot</Text>
-            </View>
+            {appVersion ? (
+              <Reveal progress={intro} at={0.62}>
+                <Text style={styles.versionText}>CareBot · v{appVersion}</Text>
+              </Reveal>
+            ) : null}
           </View>
         </ScrollView>
       </KeyboardSafeView>
@@ -166,28 +284,85 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   topCard: {
-    backgroundColor: Colors.headerBg,
-    paddingTop: 36,
-    paddingBottom: 40,
+    paddingTop: 40,
+    paddingBottom: 42,
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    overflow: 'hidden',
+  },
+  circleA: {
+    position: 'absolute',
+    top: -70,
+    right: -60,
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+  },
+  circleB: {
+    position: 'absolute',
+    bottom: -50,
+    left: -40,
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  ring: {
+    position: 'absolute',
+    bottom: 24,
+    right: -34,
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    borderWidth: 14,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  logoWrap: {
+    alignItems: 'center',
+  },
+  logoTile: {
+    width: 88,
+    height: 88,
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#02281E',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.35,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  logoImg: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    resizeMode: 'contain',
+  },
+  brandName: {
+    color: '#FFFFFF',
+    fontSize: 25,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    marginTop: 14,
   },
   tagline: {
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: 'rgba(255, 255, 255, 0.72)',
     fontSize: 13,
     fontWeight: '600',
-    marginTop: 8,
+    marginTop: 3,
   },
   formContainer: {
     flex: 1,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 24,
-    paddingTop: 28,
+    paddingTop: 30,
   },
   welcomeTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: '#111B21',
     textAlign: 'right',
@@ -198,7 +373,7 @@ const styles = StyleSheet.create({
     color: '#667781',
     textAlign: 'right',
     lineHeight: 18,
-    marginBottom: 20,
+    marginBottom: 22,
   },
   errorBox: {
     flexDirection: 'row-reverse',
@@ -221,22 +396,31 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#54656F',
-    marginBottom: 6,
+    marginBottom: 7,
     textAlign: 'right',
   },
   inputWrap: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     backgroundColor: '#F8FAFB',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#E2E8F0',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 48,
-    marginBottom: 16,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    height: 50,
+    marginBottom: 15,
+  },
+  inputWrapFocused: {
+    borderColor: Colors.primary,
+    backgroundColor: '#FFFFFF',
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
+    elevation: 2,
   },
   inputIcon: {
-    marginLeft: 6,
+    marginLeft: 8,
   },
   eyeBtn: {
     padding: 6,
@@ -251,15 +435,18 @@ const styles = StyleSheet.create({
   submitButton: {
     backgroundColor: Colors.primary,
     borderRadius: 14,
-    height: 50,
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 10,
+    marginTop: 8,
     shadowColor: Colors.primaryDark,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 6,
     elevation: 4,
+  },
+  submitButtonDim: {
+    opacity: 0.55,
   },
   submitButtonDisabled: {
     opacity: 0.7,
@@ -273,7 +460,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 22,
+    marginTop: 24,
     gap: 6,
   },
   supportText: {
@@ -281,16 +468,11 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
   },
-  footerInfo: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 28,
-    gap: 6,
-  },
-  footerText: {
-    color: '#8696A0',
-    fontSize: 11.5,
-    fontWeight: '500',
+  versionText: {
+    color: '#B0BEC5',
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 30,
   },
 });
