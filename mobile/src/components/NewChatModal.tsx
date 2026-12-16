@@ -13,7 +13,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { SessionDevice } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface NewChatModalProps {
   visible: boolean;
@@ -26,6 +27,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   onClose,
   onChatStarted,
 }) => {
+  const dark = useDarkMode();
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [devices, setDevices] = useState<SessionDevice[]>([]);
@@ -80,23 +82,23 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
+        <View style={[styles.sheet, dark && dl.sheet]}>
+          <View style={[styles.header, dark && dl.header]}>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={22} color="#111B21" />
+              <Ionicons name="close" size={22} color={dark ? ChatDark.text : '#111B21'} />
             </TouchableOpacity>
-            <Text style={styles.title}>محادثة جديدة</Text>
+            <Text style={[styles.title, dark && dl.title]}>محادثة جديدة</Text>
             <View style={{ width: 32 }} />
           </View>
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {error ? <Text style={[styles.errorText, dark && dl.errorText]}>{error}</Text> : null}
 
           <ScrollView style={styles.content}>
-            <Text style={styles.label}>رقم هاتف العميل (مع مفتاح الدولة):</Text>
+            <Text style={[styles.label, dark && dl.label]}>رقم هاتف العميل (مع مفتاح الدولة):</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, dark && dl.input]}
               placeholder="مثال: +201012345678"
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               keyboardType="phone-pad"
               value={phone}
               onChangeText={setPhone}
@@ -105,17 +107,17 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
 
             {devices.length > 1 && (
               <View style={styles.section}>
-                <Text style={styles.label}>الإرسال عبر جهاز:</Text>
+                <Text style={[styles.label, dark && dl.label]}>الإرسال عبر جهاز:</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.deviceRow}>
                   {devices.map((d) => {
                     const isSelected = selectedSessionId === d.id;
                     return (
                       <TouchableOpacity
                         key={d.id}
-                        style={[styles.deviceChip, isSelected && styles.deviceChipActive]}
+                        style={[styles.deviceChip, dark && dl.deviceChip, isSelected && styles.deviceChipActive]}
                         onPress={() => setSelectedSessionId(d.id)}
                       >
-                        <Text style={[styles.deviceChipText, isSelected && styles.deviceChipTextActive]}>
+                        <Text style={[styles.deviceChipText, dark && dl.deviceChipText, isSelected && styles.deviceChipTextActive]}>
                           {d.device_name || `جهاز ${d.id}`}
                         </Text>
                       </TouchableOpacity>
@@ -125,11 +127,11 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               </View>
             )}
 
-            <Text style={styles.label}>الرسالة الأولى (اختياري):</Text>
+            <Text style={[styles.label, dark && dl.label]}>الرسالة الأولى (اختياري):</Text>
             <TextInput
-              style={[styles.input, styles.textArea]}
+              style={[styles.input, styles.textArea, dark && dl.input]}
               placeholder="اكتب رسالتك للعميل..."
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               multiline
               numberOfLines={3}
               value={message}
@@ -269,4 +271,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  header: { borderBottomColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  label: { color: ChatDark.textSub },
+  input: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline, color: ChatDark.text },
+  deviceChip: { backgroundColor: ChatDark.surfaceAlt },
+  deviceChipText: { color: ChatDark.textSub },
+  errorText: { backgroundColor: 'rgba(239,68,68,0.16)' },
 });

@@ -8,7 +8,8 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 import { SessionDevice } from '../types/crm';
 
 interface DeviceFilterSheetProps {
@@ -31,6 +32,7 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
   onSelect,
   onClose,
 }) => {
+  const dark = useDarkMode();
   const pick = (id: number | null) => {
     onSelect(id);
     onClose();
@@ -42,23 +44,23 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
     const connected = item?.status === 'connected';
     return (
       <TouchableOpacity
-        style={[styles.row, active && styles.rowActive]}
+        style={[styles.row, dark && active && dl.rowActive, !dark && active && styles.rowActive]}
         activeOpacity={0.7}
         onPress={() => pick(item?.id ?? null)}
       >
-        <View style={styles.rowIcon}>
+        <View style={[styles.rowIcon, dark && dl.rowIcon]}>
           <Ionicons
             name={isAll ? 'phone-portrait-outline' : 'phone-portrait-outline'}
             size={20}
-            color={active ? Colors.primary : '#667781'}
+            color={active ? Colors.primary : dark ? ChatDark.meta : '#667781'}
           />
         </View>
         <View style={styles.rowBody}>
-          <Text style={[styles.rowTitle, active && styles.rowTitleActive]} numberOfLines={1}>
+          <Text style={[styles.rowTitle, dark && dl.rowTitle, active && styles.rowTitleActive]} numberOfLines={1}>
             {isAll ? 'كل الأجهزة' : item!.device_name || `جهاز ${item!.id}`}
           </Text>
           {!isAll && item!.phone_number ? (
-            <Text style={styles.rowSub} numberOfLines={1}>
+            <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>
               +{item!.phone_number}
             </Text>
           ) : null}
@@ -79,9 +81,9 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose}>
-        <View style={styles.sheet}>
-          <View style={styles.grabber} />
-          <Text style={styles.title}>فلترة حسب الجهاز</Text>
+        <View style={[styles.sheet, dark && dl.sheet]}>
+          <View style={[styles.grabber, dark && dl.grabber]} />
+          <Text style={[styles.title, dark && dl.title]}>فلترة حسب الجهاز</Text>
           <FlatList
             data={[null, ...devices]}
             keyExtractor={(d) => String(d?.id ?? 'all')}
@@ -169,4 +171,16 @@ const styles = StyleSheet.create({
     height: 9,
     borderRadius: 5,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  grabber: { backgroundColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  rowActive: { backgroundColor: 'rgba(0,168,132,0.14)' },
+  rowIcon: { backgroundColor: ChatDark.surfaceAlt },
+  rowTitle: { color: ChatDark.text },
+  rowSub: { color: ChatDark.textSub },
 });

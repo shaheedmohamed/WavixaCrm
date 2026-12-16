@@ -12,7 +12,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 const KEY = 'wavixa_battery_prompted_v1';
 
@@ -44,6 +45,7 @@ const oemHint = (manufacturer: string): string => {
 };
 
 export const BatteryOptimizationPrompt: React.FC = () => {
+  const dark = useDarkMode();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -86,12 +88,12 @@ export const BatteryOptimizationPrompt: React.FC = () => {
   return (
     <Modal transparent animationType="fade" onRequestClose={done}>
       <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <View style={styles.iconWrap}>
+        <View style={[styles.card, dark && dl.card]}>
+          <View style={[styles.iconWrap, dark && dl.iconWrap]}>
             <Ionicons name="battery-half" size={30} color="#F59E0B" />
           </View>
-          <Text style={styles.title}>خلّي الإشعارات توصل دايماً</Text>
-          <Text style={styles.body}>
+          <Text style={[styles.title, dark && dl.title]}>خلّي الإشعارات توصل دايماً</Text>
+          <Text style={[styles.body, dark && dl.body]}>
             جهاز {Device.manufacturer || 'أندرويد'} بيوقّف التطبيقات في الخلفية
             للحفاظ على البطارية — وممكن يمنع رسايل العملاء من الوصول لساعات.
             {'\n\n'}
@@ -103,7 +105,7 @@ export const BatteryOptimizationPrompt: React.FC = () => {
             <Text style={styles.primaryBtnText}>استثناء من تحسين البطارية</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.skipBtn} onPress={done} activeOpacity={0.7}>
-            <Text style={styles.skipText}>لاحقاً</Text>
+            <Text style={[styles.skipText, dark && dl.skipText]}>لاحقاً</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -172,4 +174,14 @@ const styles = StyleSheet.create({
     color: '#8696A0',
     fontWeight: '600',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  iconWrap: { backgroundColor: 'rgba(245,158,11,0.16)' },
+  title: { color: ChatDark.text },
+  body: { color: ChatDark.textSub },
+  skipText: { color: ChatDark.meta },
 });

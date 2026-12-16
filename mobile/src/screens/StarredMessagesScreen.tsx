@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  BackHandler,
   FlatList,
   RefreshControl,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
+  Vibration,
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { chatService } from '../services/chatService';
 import { Conversation, StarredMessageItem } from '../types/crm';
@@ -176,6 +179,89 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
   const [items, setItems] = useState<StarredMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [unstarring, setUnstarring] = useState(false);
+
+  const exitSelection = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, []);
+
+  const toggleSelect = useCallback((item: StarredMessageItem) => {
+    const id = String(item.id);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      if (next.size === 0) setSelectionMode(false);
+      return next;
+    });
+  }, []);
+
+  const handleRowPress = useCallback(
+    (item: StarredMessageItem) => {
+      if (selectionMode) {
+        toggleSelect(item);
+        return;
+      }
+      const conv = item.conversation;
+      if (conv) onOpenMessage(conv, item.id);
+    },
+    [selectionMode, toggleSelect, onOpenMessage]
+  );
+
+  const handleRowLongPress = useCallback(
+    (item: StarredMessageItem) => {
+      try {
+        Vibration.vibrate(14);
+      } catch {}
+      if (!selectionMode) {
+        setSelectionMode(true);
+        setSelectedIds(new Set([String(item.id)]));
+      } else {
+        toggleSelect(item);
+      }
+    },
+    [selectionMode, toggleSelect]
+  );
+
+  const handleToggleSelectAll = useCallback(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === items.length && items.length > 0) {
+        setSelectionMode(false);
+        return new Set();
+      }
+      setSelectionMode(true);
+      return new Set(items.map((it) => String(it.id)));
+    });
+  }, [items]);
+
+  // The star endpoint is a toggle — every listed row is starred, so one call
+  // per id strips it. Rows drop out of the list as each request lands.
+  const handleUnstarSelected = useCallback(async () => {
+    if (unstarring || selectedIds.size === 0) return;
+    setUnstarring(true);
+    const targets = items.filter((it) => selectedIds.has(String(it.id)));
+    let failed = 0;
+    for (const it of targets) {
+      try {
+        const res = await chatService.toggleStar(Number(it.id));
+        if (res?.success) {
+          setItems((prev) => prev.filter((x) => String(x.id) !== String(it.id)));
+        } else {
+          failed += 1;
+        }
+      } catch {
+        failed += 1;
+      }
+    }
+    setUnstarring(false);
+    exitSelection();
+    if (failed > 0) {
+      Alert.alert('تنبيه', `تعذر إزالة التمييز من ${failed} رسالة — حاول مرة أخرى`);
+    }
+  }, [unstarring, selectedIds, items, exitSelection]);
 
   const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
     if (mode === 'refresh') setRefreshing(true);
@@ -196,11 +282,23 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
     Promise.resolve().then(() => load('initial'));
   }, [load]);
 
+  // Hardware Back cancels selection first — closing the whole screen on the
+  // first press feels like the app ate the user's multi-pick.
+  useEffect(() => {
+    if (!selectionMode) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      exitSelection();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectionMode, exitSelection]);
+
   const renderItem = useCallback(
     ({ item }: { item: StarredMessageItem }) => {
       const conv = item.conversation;
       const title = chatTitleOf(conv);
       const preview = previewText(item);
+      const isSelected = selectedIds.has(String(item.id));
       const senderLabel =
         item.direction === 'outgoing'
           ? 'أنت'
@@ -210,11 +308,19 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
 
       return (
         <TouchableOpacity
-          style={styles.row}
+          style={[styles.row, isSelected && styles.rowSelected]}
           activeOpacity={0.65}
-          onPress={() => conv && onOpenMessage(conv, item.id)}
+          onPress={() => handleRowPress(item)}
+          onLongPress={() => handleRowLongPress(item)}
+          delayLongPress={280}
         >
           <View style={styles.rowInner}>
+            {selectionMode && (
+              <View style={[styles.selectCircle, isSelected && styles.selectCircleActive]}>
+                {isSelected && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+              </View>
+            )}
+
             <ChatAvatar
               conversation={{
                 id: conv?.id ?? 0,
@@ -259,12 +365,14 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
 
             <StarredThumb item={item} token={token} />
 
-            <Ionicons name="chevron-back" size={17} color="#C2C9CE" />
+            {!selectionMode && (
+              <Ionicons name="chevron-back" size={17} color="#C2C9CE" />
+            )}
           </View>
         </TouchableOpacity>
       );
     },
-    [onOpenMessage, token]
+    [handleRowPress, handleRowLongPress, selectionMode, selectedIds, token]
   );
 
   return (
@@ -272,16 +380,45 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
       <StatusBar barStyle="light-content" />
 
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>الرسائل المميزة</Text>
-          <Text style={styles.headerSub}>
-            {items.length > 0 ? `${items.length} رسالة` : 'كل الرسائل المميزة بنجمة في النظام'}
-          </Text>
-        </View>
-        <Ionicons name="star" size={22} color="#FBBF24" style={styles.headerStar} />
+        {selectionMode ? (
+          <>
+            <TouchableOpacity onPress={exitSelection} style={styles.backBtn} hitSlop={8}>
+              <Ionicons name="close" size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.headerTitle}>{selectedIds.size} محددة</Text>
+              <Text style={styles.headerSub}>دوس على الرسايل لتحديدها أو إلغائها</Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleToggleSelectAll}
+              style={styles.selectAllBtn}
+              hitSlop={8}
+            >
+              <MaterialCommunityIcons
+                name={
+                  items.length > 0 && selectedIds.size === items.length
+                    ? 'checkbox-multiple-blank-outline'
+                    : 'checkbox-multiple-marked-outline'
+                }
+                size={22}
+                color="#FFFFFF"
+              />
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
+              <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+            <View style={styles.headerTitleWrap}>
+              <Text style={styles.headerTitle}>الرسائل المميزة</Text>
+              <Text style={styles.headerSub}>
+                {items.length > 0 ? `${items.length} رسالة` : 'كل الرسائل المميزة بنجمة في النظام'}
+              </Text>
+            </View>
+            <Ionicons name="star" size={22} color="#FBBF24" style={styles.headerStar} />
+          </>
+        )}
       </View>
 
       {loading ? (
@@ -317,6 +454,31 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
           initialNumToRender={18}
           windowSize={9}
         />
+      )}
+
+      {selectionMode && (
+        <View style={[styles.unstarBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <TouchableOpacity
+            style={[
+              styles.unstarBtn,
+              (unstarring || selectedIds.size === 0) && styles.unstarBtnDisabled,
+            ]}
+            onPress={handleUnstarSelected}
+            disabled={unstarring || selectedIds.size === 0}
+            activeOpacity={0.85}
+          >
+            {unstarring ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <>
+                <MaterialCommunityIcons name="star-off" size={19} color="#FFFFFF" />
+                <Text style={styles.unstarBtnText}>
+                  إزالة التمييز ({selectedIds.size})
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
       )}
     </View>
   );
@@ -396,6 +558,60 @@ const styles = StyleSheet.create({
   },
   row: {
     backgroundColor: '#FFFFFF',
+  },
+  rowSelected: {
+    backgroundColor: '#E8F8F5',
+  },
+  selectCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: '#94A3B8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  selectCircleActive: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  selectAllBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  unstarBar: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+  },
+  unstarBtn: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.primary,
+    borderRadius: 14,
+    height: 48,
+  },
+  unstarBtnDisabled: {
+    opacity: 0.55,
+  },
+  unstarBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
   },
   rowInner: {
     flexDirection: 'row-reverse',

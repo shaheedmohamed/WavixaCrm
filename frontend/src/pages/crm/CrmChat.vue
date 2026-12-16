@@ -2862,6 +2862,12 @@ const docInfo = (m) => {
 // the merge can keep writing the DB value without the <img> retry loop.
 const brokenAvatars = new Set();
 const avatarSrc = (c) => {
+  // Per-user «تميّز بصورة» — the picked image serves through the same
+  // avatar resolver so it renders exactly like a real profile picture;
+  // the timestamped path doubles as the cache-buster on re-pick.
+  if (c?.custom_avatar) {
+    return `/api/crm/avatar/${c.id}?token=${encodeURIComponent(crm.getToken() || '')}&v=${encodeURIComponent(c.custom_avatar)}`;
+  }
   const url = c?.contact_avatar;
   if (!url || brokenAvatars.has(url)) return null;
   // Locally-stored avatars ride the token-query auth like /crm/media.
@@ -4905,12 +4911,16 @@ const mergeConversation = (conv) => {
     return;
   }
   if (idx === -1) conversations.value.unshift(conv);
-  // Match the backend ordering exactly (pinned first, then latest activity) —
-  // a different comparator makes the list flip-flop between poll and push.
+  // Match the backend ordering exactly (pinned first by pin time — a fresh
+  // message must not move a pinned row — then latest activity); a different
+  // comparator makes the list flip-flop between poll and push.
+  const pinMs = (c) => Date.parse(c.pinned_at || '') || Date.parse(c.created_at || '') || 0;
   const sorted = [...conversations.value].sort(
     (a, b) =>
       (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0) ||
-      new Date(b.last_message_at) - new Date(a.last_message_at),
+      (a.is_pinned && b.is_pinned
+        ? pinMs(b) - pinMs(a) || b.id - a.id
+        : new Date(b.last_message_at) - new Date(a.last_message_at) || b.id - a.id),
   );
   if (sorted.some((c, i) => c !== conversations.value[i])) conversations.value = sorted;
 };
@@ -5246,7 +5256,8 @@ const pinConv = async (c, pinned) => {
   if (!c) return;
   await crm.pinConversation(c.id, pinned).catch(() => {});
   c.is_pinned = !!pinned;
-  // Server sorts is_pinned desc — mirror it locally without a refetch.
+  c.pinned_at = pinned ? new Date().toISOString() : null;
+  // Server sorts pinned block by pinned_at desc — a fresh pin lands on top.
   const i = conversations.value.findIndex((x) => x.id === c.id);
   if (i !== -1) {
     const [row] = conversations.value.splice(i, 1);

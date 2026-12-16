@@ -66,6 +66,20 @@ class WhatsAppLidResolver
             DB::table('crm_conversation_mutes')->where('conversation_id', $twin->id)
                 ->update(['conversation_id' => $keep->id]);
         }
+        if (\Schema::hasTable('crm_conversation_custom_avatars')) {
+            // Same twin-collision handling as mutes — when both rows carry a
+            // user's «تميّز بصورة», the survivor's pick wins.
+            $existingAvatars = DB::table('crm_conversation_custom_avatars')
+                ->where('conversation_id', $keep->id)->pluck('user_id')->all();
+            if ($existingAvatars) {
+                DB::table('crm_conversation_custom_avatars')
+                    ->where('conversation_id', $twin->id)
+                    ->whereIn('user_id', $existingAvatars)
+                    ->delete();
+            }
+            DB::table('crm_conversation_custom_avatars')->where('conversation_id', $twin->id)
+                ->update(['conversation_id' => $keep->id]);
+        }
 
         $keepPlaceholder = !$keep->contact_name || preg_match('/^\+?\d+$/', (string) $keep->contact_name);
         $twinPlaceholder = !$twin->contact_name || preg_match('/^\+?\d+$/', (string) $twin->contact_name);
@@ -94,6 +108,9 @@ class WhatsAppLidResolver
         // bug: the pinned row was the deleted twin).
         if ($twin->is_pinned) {
             $keep->is_pinned = true;
+            // Inherit the twin's pin time so the merged row keeps the slot
+            // the deleted twin held in the pinned block.
+            $keep->pinned_at ??= $twin->pinned_at;
         }
         $keep->archived_at ??= $twin->archived_at;
         $keep->pinned_message_id ??= $twin->pinned_message_id;

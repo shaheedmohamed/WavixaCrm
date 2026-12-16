@@ -9,7 +9,8 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons, Ionicons, Feather } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ThreeDotMenuProps {
   visible: boolean;
@@ -49,6 +50,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
   onOpenSupport,
 }) => {
   const { user, logout, isAgent } = useAuth();
+  const dark = useDarkMode();
+  const itemIcon = dark ? ChatDark.text : '#111B21';
 
   const handleAction = (callback?: () => void) => {
     onClose();
@@ -67,13 +70,13 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.overlay}>
           <TouchableWithoutFeedback>
-            <View style={styles.menuContainer}>
+            <View style={[styles.menuContainer, dark && dl.menuContainer]}>
               {/* User Header */}
-              <View style={styles.userSection}>
-                <Text style={styles.userName} numberOfLines={1}>
+              <View style={[styles.userSection, dark && dl.userSection]}>
+                <Text style={[styles.userName, dark && dl.userName]} numberOfLines={1}>
                   {user?.name || 'موظف خدمة العملاء'}
                 </Text>
-                <Text style={styles.userRole}>
+                <Text style={[styles.userRole, dark && dl.userRole]}>
                   {isAgent ? 'موظف خدمة عملاء' : 'مدير النظام'}
                   {user?.group_name ? ` • ${user.group_name}` : ''}
                 </Text>
@@ -84,7 +87,7 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                 ) : null}
               </View>
 
-              <View style={styles.divider} />
+              <View style={[styles.divider, dark && dl.divider]} />
 
               {/* Menu items */}
               {onOpenNewChat && (
@@ -92,8 +95,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenNewChat)}
                 >
-                  <MaterialCommunityIcons name="chat-plus-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>محادثة جديدة</Text>
+                  <MaterialCommunityIcons name="chat-plus-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>محادثة جديدة</Text>
                 </TouchableOpacity>
               )}
 
@@ -103,7 +106,7 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   onPress={() => handleAction(onOpenManager)}
                 >
                   <MaterialCommunityIcons name="briefcase-outline" size={20} color="#B45309" />
-                  <Text style={[styles.menuItemText, { color: '#B45309', fontWeight: '700' }]}>لوحة المدير</Text>
+                  <Text style={[styles.menuItemText, { color: dark ? '#E5A04C' : '#B45309', fontWeight: '700' }]}>لوحة المدير</Text>
                 </TouchableOpacity>
               )}
 
@@ -112,8 +115,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenWaitingRoom)}
                 >
-                  <Ionicons name="hourglass-outline" size={20} color="#B91C1C" />
-                  <Text style={styles.menuItemText}>المحادثات المستنية</Text>
+                  <Ionicons name="hourglass-outline" size={20} color={dark ? '#F87171' : '#B91C1C'} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>المحادثات المستنية</Text>
                 </TouchableOpacity>
               )}
 
@@ -122,8 +125,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenDevices)}
                 >
-                  <MaterialCommunityIcons name="cellphone-link" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>أجهزة الواتساب المتصلة</Text>
+                  <MaterialCommunityIcons name="cellphone-link" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>أجهزة الواتساب المتصلة</Text>
                 </TouchableOpacity>
               )}
 
@@ -132,8 +135,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenQuickReplies)}
                 >
-                  <MaterialCommunityIcons name="flash-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>الردود السريعة</Text>
+                  <MaterialCommunityIcons name="flash-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>الردود السريعة</Text>
                 </TouchableOpacity>
               )}
 
@@ -142,8 +145,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenStarred)}
                 >
-                  <Ionicons name="star-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>الرسائل المميزة</Text>
+                  <Ionicons name="star-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>الرسائل المميزة</Text>
                 </TouchableOpacity>
               )}
 
@@ -152,8 +155,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenScheduled)}
                 >
-                  <Ionicons name="alarm-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>الرسائل المجدولة</Text>
+                  <Ionicons name="alarm-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>الرسائل المجدولة</Text>
                 </TouchableOpacity>
               )}
 
@@ -163,7 +166,7 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   onPress={() => handleAction(onOpenSellerBot)}
                 >
                   <MaterialCommunityIcons name="robot-happy-outline" size={20} color="#00A884" />
-                  <Text style={[styles.menuItemText, { color: '#008069', fontWeight: '700' }]}>البياع</Text>
+                  <Text style={[styles.menuItemText, { color: dark ? ChatDark.link : '#008069', fontWeight: '700' }]}>البياع</Text>
                 </TouchableOpacity>
               )}
 
@@ -172,8 +175,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenMediaLibrary)}
                 >
-                  <MaterialCommunityIcons name="image-multiple-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>مكتبة الوسائط</Text>
+                  <MaterialCommunityIcons name="image-multiple-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>مكتبة الوسائط</Text>
                 </TouchableOpacity>
               )}
 
@@ -182,8 +185,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenWaRegister)}
                 >
-                  <MaterialCommunityIcons name="cellphone-check" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>تسجيل رقم واتساب</Text>
+                  <MaterialCommunityIcons name="cellphone-check" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>تسجيل رقم واتساب</Text>
                 </TouchableOpacity>
               )}
 
@@ -192,8 +195,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenStats)}
                 >
-                  <Ionicons name="bar-chart-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>الإحصائيات</Text>
+                  <Ionicons name="bar-chart-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>الإحصائيات</Text>
                 </TouchableOpacity>
               )}
 
@@ -202,8 +205,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenArchived)}
                 >
-                  <Feather name="archive" size={19} color="#111B21" />
-                  <Text style={styles.menuItemText}>المحادثات المؤرشفة</Text>
+                  <Feather name="archive" size={19} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>المحادثات المؤرشفة</Text>
                 </TouchableOpacity>
               )}
 
@@ -212,8 +215,8 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   style={styles.menuItem}
                   onPress={() => handleAction(onOpenProfile)}
                 >
-                  <Ionicons name="person-outline" size={20} color="#111B21" />
-                  <Text style={styles.menuItemText}>الملف الشخصي</Text>
+                  <Ionicons name="person-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>الملف الشخصي</Text>
                 </TouchableOpacity>
               )}
 
@@ -223,11 +226,11 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   onPress={() => handleAction(onOpenSupport)}
                 >
                   <Ionicons name="headset-outline" size={20} color="#25D366" />
-                  <Text style={styles.menuItemText}>دعم التطبيق</Text>
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>دعم التطبيق</Text>
                 </TouchableOpacity>
               )}
 
-              <View style={styles.divider} />
+              <View style={[styles.divider, dark && dl.divider]} />
 
               {/* Logout */}
               <TouchableOpacity
@@ -320,4 +323,16 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'right',
   },
+});
+
+
+// «الوضع الداكن» — the dropdown lifts to ChatDark.surface; borders/dividers
+// take the hairline so the menu reads as one continuous dark panel.
+const dl = StyleSheet.create({
+  menuContainer: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  userSection: { backgroundColor: ChatDark.surfaceAlt },
+  userName: { color: ChatDark.text },
+  userRole: { color: ChatDark.textSub },
+  divider: { backgroundColor: ChatDark.hairline },
+  menuItemText: { color: ChatDark.text },
 });

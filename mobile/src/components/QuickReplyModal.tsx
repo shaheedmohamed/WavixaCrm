@@ -15,7 +15,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { QuickReply } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface QuickReplyModalProps {
   visible: boolean;
@@ -46,6 +47,7 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
   onClose,
   onSelectReply,
 }) => {
+  const dark = useDarkMode();
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -141,11 +143,11 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
 
   const renderForm = () => (
     <View style={styles.formWrap}>
-      <View style={styles.formHeader}>
+      <View style={[styles.formHeader, dark && dl.formHeader]}>
         <TouchableOpacity onPress={() => setForm(HIDDEN_FORM)} hitSlop={8}>
-          <Ionicons name="arrow-forward" size={20} color="#111B21" />
+          <Ionicons name="arrow-forward" size={20} color={dark ? ChatDark.text : '#111B21'} />
         </TouchableOpacity>
-        <Text style={styles.formTitle}>
+        <Text style={[styles.formTitle, dark && dl.formTitle]}>
           {form.mode === 'edit' ? 'تعديل الرد السريع' : 'رد سريع جديد'}
         </Text>
         <View style={{ width: 20 }} />
@@ -155,24 +157,24 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.fieldLabel}>الاختصار</Text>
-        <View style={styles.shortcutRow}>
+        <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الاختصار</Text>
+        <View style={[styles.shortcutRow, dark && dl.shortcutRow]}>
           <Text style={styles.slashPrefix}>/</Text>
           <TextInput
-            style={styles.shortcutInput}
+            style={[styles.shortcutInput, dark && dl.shortcutInput]}
             placeholder="مثال: ترحيب"
-            placeholderTextColor="#8696A0"
+            placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
             value={form.shortcut}
             onChangeText={(t) => setForm((f) => ({ ...f, shortcut: t }))}
             textAlign="right"
           />
         </View>
 
-        <Text style={styles.fieldLabel}>نص الرد</Text>
+        <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>نص الرد</Text>
         <TextInput
-          style={styles.bodyInput}
+          style={[styles.bodyInput, dark && dl.bodyInput]}
           placeholder="اكتب الرسالة التي سترسل للعميل..."
-          placeholderTextColor="#8696A0"
+          placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
           value={form.body}
           onChangeText={(t) => setForm((f) => ({ ...f, body: t }))}
           multiline
@@ -181,21 +183,22 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
           autoFocus={form.mode === 'add'}
         />
 
-        <Text style={styles.fieldLabel}>من يقدر يشوف الرد ده؟</Text>
+        <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>من يقدر يشوف الرد ده؟</Text>
         <View style={styles.visibilityRow}>
           <TouchableOpacity
-            style={[styles.visibilityOption, !form.isShared && styles.visibilityOptionActive]}
+            style={[styles.visibilityOption, dark && dl.visibilityOption, !form.isShared && styles.visibilityOptionActive]}
             onPress={() => setForm((f) => ({ ...f, isShared: false }))}
             activeOpacity={0.8}
           >
             <Ionicons
               name={!form.isShared ? 'lock-closed' : 'lock-closed-outline'}
               size={18}
-              color={!form.isShared ? '#FFFFFF' : Colors.primary}
+              color={!form.isShared ? '#FFFFFF' : dark ? '#00A884' : Colors.primary}
             />
             <Text
               style={[
                 styles.visibilityLabel,
+                dark && dl.visibilityLabel,
                 !form.isShared && styles.visibilityLabelActive,
               ]}
             >
@@ -204,6 +207,7 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
             <Text
               style={[
                 styles.visibilitySub,
+                dark && dl.visibilitySub,
                 !form.isShared && styles.visibilitySubActive,
               ]}
             >
@@ -212,18 +216,19 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.visibilityOption, form.isShared && styles.visibilityOptionActive]}
+            style={[styles.visibilityOption, dark && dl.visibilityOption, form.isShared && styles.visibilityOptionActive]}
             onPress={() => setForm((f) => ({ ...f, isShared: true }))}
             activeOpacity={0.8}
           >
             <Ionicons
               name={form.isShared ? 'people' : 'people-outline'}
               size={18}
-              color={form.isShared ? '#FFFFFF' : Colors.primary}
+              color={form.isShared ? '#FFFFFF' : dark ? '#00A884' : Colors.primary}
             />
             <Text
               style={[
                 styles.visibilityLabel,
+                dark && dl.visibilityLabel,
                 form.isShared && styles.visibilityLabelActive,
               ]}
             >
@@ -232,6 +237,7 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
             <Text
               style={[
                 styles.visibilitySub,
+                dark && dl.visibilitySub,
                 form.isShared && styles.visibilitySubActive,
               ]}
             >
@@ -261,12 +267,12 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
+        <View style={[styles.sheet, dark && dl.sheet]}>
+          <View style={[styles.header, dark && dl.header]}>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={22} color="#111B21" />
+              <Ionicons name="close" size={22} color={dark ? ChatDark.text : '#111B21'} />
             </TouchableOpacity>
-            <Text style={styles.title}>الردود السريعة</Text>
+            <Text style={[styles.title, dark && dl.title]}>الردود السريعة</Text>
             {form.mode === 'hidden' ? (
               <TouchableOpacity onPress={openAddForm} style={styles.addBtn} hitSlop={8}>
                 <Ionicons name="add" size={24} color={Colors.primary} />
@@ -280,12 +286,12 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
             renderForm()
           ) : (
             <>
-              <View style={styles.searchBox}>
-                <Ionicons name="search" size={16} color="#8696A0" style={{ marginLeft: 6 }} />
+              <View style={[styles.searchBox, dark && dl.searchBox]}>
+                <Ionicons name="search" size={16} color={dark ? ChatDark.meta : '#8696A0'} style={{ marginLeft: 6 }} />
                 <TextInput
-                  style={styles.searchInput}
+                  style={[styles.searchInput, dark && dl.searchInput]}
                   placeholder="ابحث في الردود أو الاختصارات..."
-                  placeholderTextColor="#8696A0"
+                  placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
                   value={search}
                   onChangeText={setSearch}
                   textAlign="right"
@@ -298,8 +304,8 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
                 </View>
               ) : filtered.length === 0 ? (
                 <View style={styles.emptyWrap}>
-                  <MaterialCommunityIcons name="flash-off" size={36} color="#8696A0" />
-                  <Text style={styles.emptyText}>لا توجد ردود سريعة مضافة</Text>
+                  <MaterialCommunityIcons name="flash-off" size={36} color={dark ? ChatDark.meta : '#8696A0'} />
+                  <Text style={[styles.emptyText, dark && dl.emptyText]}>لا توجد ردود سريعة مضافة</Text>
                   <TouchableOpacity style={styles.emptyAddBtn} onPress={openAddForm}>
                     <Ionicons name="add" size={18} color="#FFF" />
                     <Text style={styles.emptyAddText}>أضف رد سريع</Text>
@@ -312,7 +318,7 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
                   contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
                   renderItem={({ item }) => (
                     <TouchableOpacity
-                      style={styles.itemCard}
+                      style={[styles.itemCard, dark && dl.itemCard]}
                       onPress={() => {
                         onSelectReply(item.message);
                         onClose();
@@ -321,14 +327,14 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
                     >
                       <View style={styles.itemTopRow}>
                         {Boolean(item.shortcut) && (
-                          <View style={styles.shortcutTag}>
-                            <Text style={styles.shortcutText}>/{item.shortcut}</Text>
+                          <View style={[styles.shortcutTag, dark && dl.shortcutTag]}>
+                            <Text style={[styles.shortcutText, dark && dl.shortcutText]}>/{item.shortcut}</Text>
                           </View>
                         )}
                         {item.is_shared ? (
-                          <View style={styles.sharedTag}>
-                            <Ionicons name="people" size={10} color="#2563EB" />
-                            <Text style={styles.sharedTagText}>
+                          <View style={[styles.sharedTag, dark && dl.sharedTag]}>
+                            <Ionicons name="people" size={10} color={dark ? '#7BA7F0' : '#2563EB'} />
+                            <Text style={[styles.sharedTagText, dark && dl.sharedTagText]}>
                               {item.mine ? 'للجميع' : `من ${item.owner_name || 'زميل'}`}
                             </Text>
                           </View>
@@ -341,7 +347,7 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
                               hitSlop={8}
                               style={styles.itemAction}
                             >
-                              <Ionicons name="create-outline" size={16} color="#667781" />
+                              <Ionicons name="create-outline" size={16} color={dark ? ChatDark.meta : '#667781'} />
                             </TouchableOpacity>
                             <TouchableOpacity
                               onPress={() => handleDelete(item)}
@@ -353,7 +359,7 @@ export const QuickReplyModal: React.FC<QuickReplyModalProps> = ({
                           </>
                         )}
                       </View>
-                      <Text style={styles.messageText} numberOfLines={2}>
+                      <Text style={[styles.messageText, dark && dl.messageText]} numberOfLines={2}>
                         {item.message}
                       </Text>
                     </TouchableOpacity>
@@ -600,4 +606,30 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: '800',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  header: { borderBottomColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  searchBox: { backgroundColor: ChatDark.surfaceAlt },
+  searchInput: { color: ChatDark.text },
+  emptyText: { color: ChatDark.meta },
+  itemCard: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  shortcutTag: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  shortcutText: { color: '#00A884' },
+  sharedTag: { backgroundColor: 'rgba(37,99,235,0.18)' },
+  sharedTagText: { color: '#7BA7F0' },
+  messageText: { color: ChatDark.text },
+  formHeader: { borderBottomColor: ChatDark.hairline },
+  formTitle: { color: ChatDark.text },
+  fieldLabel: { color: ChatDark.textSub },
+  shortcutRow: { backgroundColor: ChatDark.surfaceAlt },
+  shortcutInput: { color: ChatDark.text },
+  bodyInput: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text },
+  visibilityOption: { borderColor: ChatDark.hairline, backgroundColor: ChatDark.insetBg },
+  visibilityLabel: { color: ChatDark.text },
+  visibilitySub: { color: ChatDark.textSub },
 });

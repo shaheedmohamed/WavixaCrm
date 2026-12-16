@@ -190,6 +190,10 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/conversations/{id}/mark-unread', [\App\Http\Controllers\Api\CrmController::class, 'markConversationUnread']);
         Route::post('/conversations/unread-marks/sync', [\App\Http\Controllers\Api\CrmController::class, 'syncUnreadMarks']);
         Route::post('/conversations/{id}/pin-chat', [\App\Http\Controllers\Api\CrmController::class, 'pinConversation']);
+        Route::post('/conversations/{id}/custom-avatar', [\App\Http\Controllers\Api\CrmController::class, 'setConversationAvatar']);
+        Route::delete('/conversations/{id}/custom-avatar', [\App\Http\Controllers\Api\CrmController::class, 'removeConversationAvatar']);
+        Route::post('/conversations/custom-avatar', [\App\Http\Controllers\Api\CrmController::class, 'setConversationsAvatarBulk']);
+        Route::post('/conversations/custom-avatar/remove', [\App\Http\Controllers\Api\CrmController::class, 'removeConversationsAvatarBulk']);
         Route::get('/me', [\App\Http\Controllers\Api\CrmController::class, 'me']);
         Route::post('/push-token', [\App\Http\Controllers\Api\CrmController::class, 'savePushToken']);
         Route::delete('/push-token', [\App\Http\Controllers\Api\CrmController::class, 'deletePushToken']);

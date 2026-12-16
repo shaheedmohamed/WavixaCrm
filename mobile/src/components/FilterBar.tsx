@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { ScrollView, TouchableOpacity, Text, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 import { ChatList, FilterScope } from '../types/crm';
 import { FAVORITES_LIST_NAME } from '../services/chatPrefs';
 
@@ -17,6 +17,7 @@ interface FilterBarProps {
   onLongPressCustomList?: (list: ChatList) => void;
   // Long-press on a non-custom chip (e.g. "محادثاتي" opens the my-chats sheet).
   onLongPressScope?: (scope: FilterScope) => void;
+  dark?: boolean;
 }
 
 export interface FilterItem {
@@ -111,6 +112,7 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
   onPressCreateList,
   onLongPressCustomList,
   onLongPressScope,
+  dark = false,
 }) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const userScrolledRef = useRef(false);
@@ -124,7 +126,7 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
   });
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, dark && dl.wrapper]}>
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -149,7 +151,7 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
           return (
             <TouchableOpacity
               key={item.id}
-              style={[styles.chip, isActive && styles.chipActive]}
+              style={[styles.chip, dark && dl.chip, isActive && styles.chipActive]}
               onPress={() => onSelectScope(item.id)}
               onLongPress={
                 item.customList && onLongPressCustomList
@@ -173,12 +175,12 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
                   <MaterialCommunityIcons
                     name={item.icon as any}
                     size={14}
-                    color={isActive ? '#FFFFFF' : '#667781'}
+                    color={isActive ? '#FFFFFF' : dark ? ChatDark.meta : '#667781'}
                   />
                 )
               )}
 
-              <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
+              <Text style={[styles.chipText, dark && dl.chipText, isActive && styles.chipTextActive]}>
                 {item.label}
               </Text>
 
@@ -195,12 +197,12 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
 
         {onPressCreateList && (
           <TouchableOpacity
-            style={styles.addListChip}
+            style={[styles.addListChip, dark && dl.addListChip]}
             onPress={onPressCreateList}
             activeOpacity={0.75}
           >
-            <Ionicons name="add" size={16} color={Colors.primaryDark} />
-            <Text style={styles.addListText}>قائمة</Text>
+            <Ionicons name="add" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
+            <Text style={[styles.addListText, dark && dl.addListText]}>قائمة</Text>
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -288,4 +290,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.primaryDark,
   },
+});
+
+// «الوضع الداكن» — the row rides on the ChatDark canvas; inactive chips lift
+// to surface, the selected chip keeps the brand green so the active state
+// reads exactly like the light theme.
+const dl = StyleSheet.create({
+  wrapper: { backgroundColor: ChatDark.bg, borderBottomColor: ChatDark.hairline },
+  chip: { backgroundColor: ChatDark.surface },
+  chipText: { color: ChatDark.textSub },
+  addListChip: {
+    backgroundColor: 'rgba(0,168,132,0.14)',
+    borderColor: 'rgba(0,168,132,0.35)',
+  },
+  addListText: { color: '#00A884' },
 });

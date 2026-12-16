@@ -1220,7 +1220,8 @@ class WhatsAppWebhookController extends Controller
         }
         $conv = $this->findConversationByJid($session, $data['jid']);
         if ($conv) {
-            $conv->update(['is_pinned' => (bool) ($data['pinned'] ?? true)]);
+            $pinned = (bool) ($data['pinned'] ?? true);
+            $conv->update(['is_pinned' => $pinned, 'pinned_at' => $pinned ? now() : null]);
         }
         return response()->json(['success' => true]);
     }
@@ -1931,6 +1932,11 @@ public function messageRevoked(Request $request)
                 // arrives as a pinAction app-state mutation via chatPinned.
                 if (!empty($conv['pinned'])) {
                     $convUpdates['is_pinned'] = true;
+                    // First time we learn of the pin — anchor its slot in
+                    // the pinned block (replayed chunks must not re-stamp).
+                    if (empty($conversation->pinned_at)) {
+                        $convUpdates['pinned_at'] = now();
+                    }
                 }
                 if ($convUpdates) {
                     $unreadChanged = array_key_exists('unread_count', $convUpdates);

@@ -16,6 +16,8 @@ import { useAuth } from '../context/AuthContext';
 import { Colors } from '../constants/theme';
 import { Config } from '../constants/config';
 import { chatPrefs } from '../services/chatPrefs';
+import { wallpaperPrefs } from '../services/wallpaperPrefs';
+import { useDarkMode } from '../hooks/useDarkMode';
 import { SupportModal } from '../components/SupportModal';
 import type { ManagerRoute } from './manager/ManagerHubScreen';
 
@@ -33,6 +35,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   const [groupsInChats, setGroupsInChats] = useState(() => chatPrefs.isGroupsInChats());
   const [appBadge, setAppBadge] = useState(() => chatPrefs.isAppBadgeEnabled());
   const [waitingBanner, setWaitingBanner] = useState(() => chatPrefs.isWaitingBannerEnabled());
+  // Live «الوضع الداكن» pref — flipping the switch notifies every subscribed
+  // surface (chat room, chat list, sheets) so they restyle without remounting.
+  const waDarkWallpaper = useDarkMode();
   const [supportVisible, setSupportVisible] = useState(false);
 
   const handleLogout = () => {
@@ -175,7 +180,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
               hint: 'عدد الرسايل الغير مقروءة يظهر على أيقونة التطبيق من بره',
               value: appBadge,
               onChange: (v) => { setAppBadge(v); chatPrefs.setAppBadge(v); },
-              last: isAgent,
             })}
             {!isAgent && renderPrefRow({
               icon: 'hourglass-outline',
@@ -183,6 +187,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
               hint: 'شريط أحمر فوق قايمة الشاتات يعد المحادثات اللي مستنية رد',
               value: waitingBanner,
               onChange: (v) => { setWaitingBanner(v); chatPrefs.setWaitingBanner(v); },
+            })}
+            {renderPrefRow({
+              icon: 'moon-outline',
+              label: 'الوضع الداكن',
+              hint: 'الشاتات والقايمة الرئيسية وكل القوائم تبقى بألوان واتساب الداكنة — اقفليها لترجع الألوان العادية',
+              value: waDarkWallpaper,
+              onChange: (v) => {
+                wallpaperPrefs.setMode(user?.id, v ? 'waDark' : 'default');
+              },
               last: true,
             })}
           </View>

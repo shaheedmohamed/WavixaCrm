@@ -14,6 +14,7 @@ import {
   Share,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -27,7 +28,8 @@ import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { useAuth } from '../context/AuthContext';
 import { avatarSrc, mediaSrc } from '../services/media';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ContactInfoModalProps {
   visible: boolean;
@@ -47,6 +49,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
   onContactRenamed,
 }) => {
   const { token } = useAuth();
+  const dark = useDarkMode();
   const insets = useSafeAreaInsets();
   const [mediaItems, setMediaItems] = useState<Message[]>([]);
   const [loadingMedia, setLoadingMedia] = useState(false);
@@ -205,21 +208,27 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <KeyboardSafeView style={styles.container}>
-        <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}>
+      <KeyboardSafeView style={[styles.container, dark && dl.container]}>
+        <LinearGradient
+          colors={[Colors.primaryMuted, Colors.headerBg, Colors.headerBgDark]}
+          start={{ x: 0.15, y: 0 }}
+          end={{ x: 0.9, y: 1 }}
+          style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}
+        >
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={10}>
-            <Ionicons name="arrow-forward" size={24} color="#E9EDEF" />
+            <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>معلومات جهة الاتصال</Text>
           <View style={{ width: 32 }} />
-        </View>
+        </LinearGradient>
 
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.avatarSection}>
+          {/* ── Hero card: avatar + name + phone + device ── */}
+          <View style={[styles.card, dark && dl.card, styles.heroCard]}>
             <TouchableOpacity
               style={styles.avatarTouchWrap}
               onPress={handleOpenAvatar}
@@ -229,29 +238,26 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 <ChatAvatar
                   conversation={conversation}
                   title={displayName}
-                  size={116}
+                  size={88}
+                  dark={dark}
                 />
               </View>
               {fullAvatarUri ? (
-                <View style={styles.zoomHintBadge}>
-                  <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
+                <View style={[styles.zoomHintBadge, dark && dl.zoomHintBadge]}>
+                  <Ionicons name="expand-outline" size={11} color="#FFFFFF" />
                 </View>
               ) : null}
             </TouchableOpacity>
 
-            {fullAvatarUri ? (
-              <Text style={styles.tapToZoomHint}>اضغط على الصورة لتكبيرها أو حفظها</Text>
-            ) : null}
-
             {isEditingName ? (
               <View style={styles.nameEditRow}>
                 <TextInput
-                  style={styles.nameInput}
+                  style={[styles.nameInput, dark && dl.nameInput]}
                   value={editNameText}
                   onChangeText={setEditNameText}
                   autoFocus
                   placeholder="اسم جهة الاتصال"
-                  placeholderTextColor="#8696A0"
+                  placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
                 />
                 <TouchableOpacity
                   onPress={handleSaveName}
@@ -261,14 +267,14 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   {savingName ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
-                    <Ionicons name="checkmark" size={20} color="#FFFFFF" />
+                    <Ionicons name="checkmark" size={17} color="#FFFFFF" />
                   )}
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => setIsEditingName(false)}
-                  style={styles.cancelNameBtn}
+                  style={[styles.cancelNameBtn, dark && dl.cancelNameBtn]}
                 >
-                  <Ionicons name="close" size={20} color="#8696A0" />
+                  <Ionicons name="close" size={17} color={dark ? ChatDark.meta : '#667781'} />
                 </TouchableOpacity>
               </View>
             ) : (
@@ -277,8 +283,8 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 onPress={() => setIsEditingName(true)}
                 activeOpacity={0.7}
               >
-                <Text style={styles.contactName}>{displayName}</Text>
-                <MaterialCommunityIcons name="pencil-outline" size={18} color="#8696A0" />
+                <Text style={[styles.contactName, dark && dl.contactName]} numberOfLines={1}>{displayName}</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={15} color={dark ? ChatDark.meta : '#8696A0'} />
               </TouchableOpacity>
             )}
 
@@ -290,64 +296,44 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   activeOpacity={0.7}
                   hitSlop={6}
                 >
-                  <Text style={styles.contactPhone}>{displayPhone}</Text>
+                  <Text style={[styles.contactPhone, dark && dl.contactPhone]}>{displayPhone}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={copyPhone} hitSlop={10} style={styles.copyPhoneBtn}>
-                  <Ionicons name="copy-outline" size={15} color="#8696A0" />
+                  <Ionicons name="copy-outline" size={12} color={dark ? '#00A884' : '#008069'} />
                 </TouchableOpacity>
               </View>
             ) : null}
 
-            <View style={styles.sessionBadge}>
-              <Text style={styles.sessionText}>عبر: {sessionLabel}</Text>
+            <View style={[styles.sessionBadge, dark && dl.sessionBadge]}>
+              <Ionicons name="phone-portrait-outline" size={11} color={dark ? '#00A884' : '#008069'} />
+              <Text style={[styles.sessionText, dark && dl.sessionText]}>عبر: {sessionLabel}</Text>
             </View>
+
+            {fullAvatarUri ? (
+              <Text style={[styles.tapToZoomHint, dark && dl.tapToZoomHint]}>اضغط على الصورة لتكبيرها أو حفظها</Text>
+            ) : null}
           </View>
 
-          <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>خلفية المحادثة</Text>
-            <View style={styles.wallpaperActionsRow}>
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={() => handlePickWallpaper(false)}
-                activeOpacity={0.7}
-              >
-                <MaterialCommunityIcons name="image-plus" size={18} color="#00A884" />
-                <Text style={styles.actionBtnText}>لهذا الشات</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={() => handlePickWallpaper(true)}
-                activeOpacity={0.7}
-              >
-                <MaterialCommunityIcons name="image-multiple" size={18} color="#00A884" />
-                <Text style={styles.actionBtnText}>لكل الشاتات</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.actionBtn, styles.actionBtnDanger]}
-                onPress={handleResetWallpaper}
-                activeOpacity={0.7}
-              >
-                <MaterialCommunityIcons name="restore" size={18} color="#EF4444" />
-                <Text style={[styles.actionBtnText, { color: '#EF4444' }]}>الافتراضية</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={styles.sectionCard}>
-            <View style={styles.mediaHeaderRow}>
-              <Text style={styles.sectionTitle}>الوسائط والمستندات المشتركة</Text>
-              <Text style={styles.mediaCountBadge}>
-                {mediaTab === 'media' ? mediaItems.length : linkItems.length}
-              </Text>
+          <View style={[styles.card, dark && dl.card]}>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardTitleWrap}>
+                <View style={styles.cardTitleIcon}>
+                  <Ionicons name="images-outline" size={13} color={dark ? '#00A884' : '#008069'} />
+                </View>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>الوسائط واللينكات</Text>
+              </View>
+              <View style={[styles.countPill, dark && dl.countPill]}>
+                <Text style={[styles.countPillText, dark && dl.countPillText]}>
+                  {mediaTab === 'media' ? mediaItems.length : linkItems.length}
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.mediaTabRow}>
+            <View style={[styles.segTrack, dark && dl.segTrack]}>
               {(['media', 'links'] as const).map((t) => (
                 <TouchableOpacity
                   key={t}
-                  style={[styles.mediaTabBtn, mediaTab === t && styles.mediaTabBtnActive]}
+                  style={[styles.segBtn, mediaTab === t && (dark ? dl.segBtnActive : styles.segBtnActive)]}
                   onPress={() => {
                     setMediaTab(t);
                     if (t === 'links' && !linksLoadedRef.current) {
@@ -357,7 +343,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   }}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.mediaTabText, mediaTab === t && styles.mediaTabTextActive]}>
+                  <Text style={[styles.segText, dark && dl.segText, mediaTab === t && (dark ? dl.segTextActive : styles.segTextActive)]}>
                     {t === 'media' ? 'وسائط' : 'لينكات'}
                   </Text>
                 </TouchableOpacity>
@@ -368,10 +354,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               loadingLinks ? (
                 <View style={styles.mediaLoadingWrap}>
                   <ActivityIndicator size="small" color="#00A884" />
-                  <Text style={styles.mediaLoadingText}>جاري تحميل اللينكات...</Text>
+                  <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>جاري تحميل اللينكات...</Text>
                 </View>
               ) : linkItems.length === 0 ? (
-                <Text style={styles.noMediaText}>لا توجد لينكات مشاركة في هذه المحادثة</Text>
+                <Text style={[styles.noMediaText, dark && dl.noMediaText]}>لا توجد لينكات مشاركة في هذه المحادثة</Text>
               ) : (
                 <View>
                   {linkItems.map((m, idx) => {
@@ -379,16 +365,18 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                     return (
                       <TouchableOpacity
                         key={`link-${m.id}-${idx}`}
-                        style={styles.linkRow}
+                        style={[styles.linkRow, dark && dl.linkRow]}
                         onPress={() => url && Linking.openURL(url).catch(() => {})}
                         activeOpacity={0.7}
                       >
-                        <Ionicons name="link-outline" size={18} color="#0EA5E9" />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.linkUrl} numberOfLines={1}>{url}</Text>
-                          <Text style={styles.linkBody} numberOfLines={1}>{m.message}</Text>
+                        <View style={[styles.linkIconWrap, dark && dl.linkIconWrap]}>
+                          <Ionicons name="link-outline" size={13} color="#0EA5E9" />
                         </View>
-                        <Ionicons name="open-outline" size={14} color="#8696A0" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.linkUrl, dark && dl.linkUrl]} numberOfLines={1}>{url}</Text>
+                          <Text style={[styles.linkBody, dark && dl.linkBody]} numberOfLines={1}>{m.message}</Text>
+                        </View>
+                        <Ionicons name="open-outline" size={12} color={dark ? ChatDark.meta : '#9AA7AD'} />
                       </TouchableOpacity>
                     );
                   })}
@@ -397,10 +385,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
             ) : loadingMedia ? (
               <View style={styles.mediaLoadingWrap}>
                 <ActivityIndicator size="small" color="#00A884" />
-                <Text style={styles.mediaLoadingText}>جاري تحميل الوسائط...</Text>
+                <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>جاري تحميل الوسائط...</Text>
               </View>
             ) : mediaItems.length === 0 ? (
-              <Text style={styles.noMediaText}>لا توجد وسائط مشاركة في هذه المحادثة</Text>
+              <Text style={[styles.noMediaText, dark && dl.noMediaText]}>لا توجد وسائط مشاركة في هذه المحادثة</Text>
             ) : (
               <View style={styles.mediaGrid}>
                 {mediaItems.map((m, idx) => {
@@ -419,19 +407,19 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                       {isImg && mUri ? (
                         <Image source={{ uri: mUri }} style={styles.cellImage} contentFit="cover" />
                       ) : isVid ? (
-                        <View style={[styles.cellPlaceholder, { backgroundColor: '#202C33' }]}>
-                          <Ionicons name="videocam" size={24} color="#00A884" />
-                          <Text style={styles.cellDocLabel}>فيديو</Text>
+                        <View style={[styles.cellPlaceholder, { backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }]}>
+                          <Ionicons name="videocam" size={20} color="#00A884" />
+                          <Text style={[styles.cellDocLabel, dark && dl.cellDocLabel]}>فيديو</Text>
                         </View>
                       ) : isAud ? (
-                        <View style={[styles.cellPlaceholder, { backgroundColor: '#202C33' }]}>
-                          <Ionicons name="musical-notes" size={24} color="#A78BFA" />
-                          <Text style={styles.cellAudioLabel}>صوت</Text>
+                        <View style={[styles.cellPlaceholder, { backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }]}>
+                          <Ionicons name="musical-notes" size={20} color="#A78BFA" />
+                          <Text style={[styles.cellAudioLabel, dark && dl.cellAudioLabel]}>صوت</Text>
                         </View>
                       ) : (
-                        <View style={[styles.cellPlaceholder, { backgroundColor: '#202C33' }]}>
-                          <FontAwesome5 name="file-alt" size={22} color="#00A884" />
-                          <Text style={styles.cellDocLabel} numberOfLines={1}>
+                        <View style={[styles.cellPlaceholder, { backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }]}>
+                          <FontAwesome5 name="file-alt" size={18} color="#00A884" />
+                          <Text style={[styles.cellDocLabel, dark && dl.cellDocLabel]} numberOfLines={1}>
                             {m.media_mime_type?.split('/')[1]?.toUpperCase() || 'ملف'}
                           </Text>
                         </View>
@@ -444,21 +432,28 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           </View>
 
           {isGroup ? (
-            <View style={styles.sectionCard}>
-              <View style={styles.mediaHeaderRow}>
-                <Text style={styles.sectionTitle}>أعضاء الجروب</Text>
-                <Text style={styles.mediaCountBadge}>
-                  {groupInfo?.members?.length ?? (loadingMembers ? '…' : 0)}
-                </Text>
+            <View style={[styles.card, dark && dl.card]}>
+              <View style={styles.cardHeader}>
+                <View style={styles.cardTitleWrap}>
+                  <View style={styles.cardTitleIcon}>
+                    <Ionicons name="people-outline" size={13} color={dark ? '#00A884' : '#008069'} />
+                  </View>
+                  <Text style={[styles.cardTitle, dark && dl.cardTitle]}>أعضاء الجروب</Text>
+                </View>
+                <View style={[styles.countPill, dark && dl.countPill]}>
+                  <Text style={[styles.countPillText, dark && dl.countPillText]}>
+                    {groupInfo?.members?.length ?? (loadingMembers ? '…' : 0)}
+                  </Text>
+                </View>
               </View>
 
               {loadingMembers ? (
                 <View style={styles.mediaLoadingWrap}>
                   <ActivityIndicator size="small" color="#00A884" />
-                  <Text style={styles.mediaLoadingText}>جاري تحميل الأعضاء...</Text>
+                  <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>جاري تحميل الأعضاء...</Text>
                 </View>
               ) : !groupInfo || groupInfo.members.length === 0 ? (
-                <Text style={styles.noMediaText}>تعذر تحميل قائمة الأعضاء</Text>
+                <Text style={[styles.noMediaText, dark && dl.noMediaText]}>تعذر تحميل قائمة الأعضاء</Text>
               ) : (
                 <View>
                   {groupInfo.members.map((m, idx) => (
@@ -467,11 +462,12 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                       member={m}
                       sessionId={conversation.session_id}
                       token={token}
+                      dark={dark}
                       isLast={idx === groupInfo.members.length - 1}
                     />
                   ))}
                   {groupInfo.past?.length ? (
-                    <Text style={styles.pastMembersLine}>
+                    <Text style={[styles.pastMembersLine, dark && dl.pastMembersLine]}>
                       {groupInfo.past.length} غادر أو أُزيل من الجروب
                     </Text>
                   ) : null}
@@ -479,6 +475,52 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               )}
             </View>
           ) : null}
+
+          <View style={[styles.card, dark && dl.card]}>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardTitleWrap}>
+                <View style={styles.cardTitleIcon}>
+                  <Ionicons name="color-palette-outline" size={13} color={dark ? '#00A884' : '#008069'} />
+                </View>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>خلفية المحادثة</Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.prefRow, styles.prefRowBorder, dark && dl.prefRowBorder]}
+              onPress={() => handlePickWallpaper(false)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.prefIconWrap}>
+                <MaterialCommunityIcons name="image-plus" size={15} color={dark ? '#00A884' : '#008069'} />
+              </View>
+              <Text style={[styles.prefText, dark && dl.prefText]}>خلفية لهذا الشات فقط</Text>
+              <Ionicons name="chevron-back" size={14} color={dark ? ChatDark.meta : '#9AA7AD'} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.prefRow, styles.prefRowBorder, dark && dl.prefRowBorder]}
+              onPress={() => handlePickWallpaper(true)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.prefIconWrap}>
+                <MaterialCommunityIcons name="image-multiple" size={15} color={dark ? '#00A884' : '#008069'} />
+              </View>
+              <Text style={[styles.prefText, dark && dl.prefText]}>خلفية لكل المحادثات</Text>
+              <Ionicons name="chevron-back" size={16} color={dark ? ChatDark.meta : '#9AA7AD'} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.prefRow}
+              onPress={handleResetWallpaper}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.prefIconWrap, styles.prefIconWrapDanger]}>
+                <MaterialCommunityIcons name="restore" size={15} color="#EF4444" />
+              </View>
+              <Text style={[styles.prefText, { color: '#EF4444' }]}>استعادة الخلفية الافتراضية</Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
 
         <Modal
@@ -543,8 +585,9 @@ const MemberRow: React.FC<{
   member: GroupMember;
   sessionId: number | string | undefined;
   token?: string | null;
+  dark?: boolean;
   isLast?: boolean;
-}> = ({ member, sessionId, token, isLast }) => {
+}> = ({ member, sessionId, token, dark, isLast }) => {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const avatarUri =
     member.jid && sessionId && token
@@ -557,7 +600,7 @@ const MemberRow: React.FC<{
         MEMBER_COLORS.length
     ];
   return (
-    <View style={[styles.memberRow, !isLast && styles.memberRowBorder]}>
+    <View style={[styles.memberRow, !isLast && (dark ? dl.memberRowBorder : styles.memberRowBorder)]}>
       <View style={[styles.memberAvatar, { backgroundColor: color }]}>
         <Text style={styles.memberAvatarText}>{(label || 'ع').slice(0, 1).toUpperCase()}</Text>
         {avatarUri && !avatarFailed ? (
@@ -569,18 +612,18 @@ const MemberRow: React.FC<{
         ) : null}
       </View>
       <View style={styles.memberTextWrap}>
-        <Text style={styles.memberName} numberOfLines={1}>
+        <Text style={[styles.memberName, dark && dl.memberName]} numberOfLines={1}>
           {label}
         </Text>
         {member.name && member.phone ? (
-          <Text style={styles.memberPhone} numberOfLines={1}>
+          <Text style={[styles.memberPhone, dark && dl.memberPhone]} numberOfLines={1}>
             +{member.phone}
           </Text>
         ) : null}
       </View>
       {member.superadmin || member.admin ? (
-        <View style={styles.adminBadge}>
-          <Text style={styles.adminBadgeText}>مسؤول</Text>
+        <View style={[styles.adminBadge, dark && dl.adminBadge]}>
+          <Text style={[styles.adminBadgeText, dark && dl.adminBadgeText]}>مسؤول</Text>
         </View>
       ) : null}
     </View>
@@ -588,12 +631,12 @@ const MemberRow: React.FC<{
 };
 
 const { width } = Dimensions.get('window');
-const cellWidth = (width - 32 - 16) / 3;
+const cellWidth = (width - 24 - 24 - 16) / 3;
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#111B21',
+    backgroundColor: '#F0F2F5',
   },
   header: {
     flexDirection: 'row-reverse',
@@ -601,236 +644,303 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#202C33',
   },
   closeBtn: {
     padding: 4,
   },
   headerTitle: {
-    color: '#E9EDEF',
-    fontSize: 16,
-    fontWeight: '700',
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
   },
   scrollContent: {
     paddingBottom: 30,
   },
-  avatarSection: {
+
+  // ── Unified card system ──────────────────────────────────────────
+  card: {
+    marginTop: 10,
+    marginHorizontal: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    elevation: 1,
+    shadowColor: '#0B1B15',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.07,
+    shadowRadius: 3,
+  },
+  cardHeader: {
+    flexDirection: 'row-reverse',
     alignItems: 'center',
-    paddingVertical: 22,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#202C33',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  cardTitleWrap: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cardTitleIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    backgroundColor: 'rgba(0, 168, 132, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: {
+    color: '#111B21',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  countPill: {
+    minWidth: 22,
+    height: 19,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    backgroundColor: '#EEF2F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countPillText: {
+    color: '#667781',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+
+  // ── Hero ─────────────────────────────────────────────────────────
+  heroCard: {
+    alignItems: 'center',
+    paddingVertical: 16,
   },
   avatarTouchWrap: {
     position: 'relative',
-    marginBottom: 8,
+    marginBottom: 9,
   },
   avatarWrap: {
-    borderRadius: 62,
-    borderWidth: 3,
-    borderColor: '#00A884',
+    borderRadius: 46,
+    borderWidth: 2.5,
+    borderColor: Colors.primary,
     overflow: 'hidden',
   },
   zoomHintBadge: {
     position: 'absolute',
-    bottom: 2,
-    left: 2,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    bottom: 0,
+    left: 0,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: Colors.primary,
     borderWidth: 2,
-    borderColor: '#111B21',
+    borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   tapToZoomHint: {
-    color: '#8696A0',
-    fontSize: 11,
-    marginBottom: 10,
+    color: '#8A9AA3',
+    fontSize: 10.5,
+    marginTop: 7,
   },
   nameRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    maxWidth: '92%',
     marginBottom: 4,
   },
   contactName: {
-    color: '#E9EDEF',
-    fontSize: 20,
-    fontWeight: '700',
+    color: '#111B21',
+    fontSize: 17,
+    fontWeight: '800',
   },
   nameEditRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     gap: 8,
-    marginHorizontal: 24,
-    marginBottom: 6,
+    alignSelf: 'stretch',
+    marginHorizontal: 14,
+    marginBottom: 8,
   },
   nameInput: {
     flex: 1,
-    backgroundColor: '#202C33',
-    color: '#E9EDEF',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    fontSize: 15.5,
+    backgroundColor: '#F6F8FA',
+    color: '#111B21',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 13.5,
     textAlign: 'right',
   },
   saveNameBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#00A884',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cancelNameBtn: {
-    padding: 6,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#EEF2F5',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   phoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 10,
+    marginBottom: 9,
   },
   copyPhoneBtn: {
-    padding: 2,
-  },
-  contactPhone: {
-    color: '#8696A0',
-    fontSize: 14,
-    letterSpacing: 0.5,
-  },
-  sessionBadge: {
-    backgroundColor: '#202C33',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#2A3942',
-  },
-  sessionText: {
-    color: '#00A884',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  sectionCard: {
-    marginTop: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: '#111B21',
-  },
-  sectionTitle: {
-    color: '#8696A0',
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 10,
-    textAlign: 'right',
-  },
-  wallpaperActionsRow: {
-    flexDirection: 'row-reverse',
-    gap: 8,
-  },
-  actionBtn: {
-    flex: 1,
-    flexDirection: 'row-reverse',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0, 168, 132, 0.10)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#202C33',
-    paddingVertical: 10,
-    borderRadius: 8,
-    gap: 6,
   },
-  actionBtnDanger: {
-    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+  contactPhone: {
+    color: '#667781',
+    fontSize: 12.5,
+    letterSpacing: 0.4,
   },
-  actionBtnText: {
-    color: '#E9EDEF',
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  mediaHeaderRow: {
+  sessionBadge: {
     flexDirection: 'row-reverse',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    gap: 4,
+    backgroundColor: 'rgba(0, 168, 132, 0.10)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 168, 132, 0.22)',
   },
-  mediaCountBadge: {
-    color: '#8696A0',
-    fontSize: 13,
+  sessionText: {
+    color: '#008069',
+    fontSize: 11,
     fontWeight: '700',
   },
-  mediaTabRow: {
+
+  // ── Segmented tabs ───────────────────────────────────────────────
+  segTrack: {
     flexDirection: 'row-reverse',
-    gap: 8,
-    marginTop: 8,
-    marginBottom: 6,
+    backgroundColor: '#EEF2F5',
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 8,
   },
-  mediaTabBtn: {
-    paddingHorizontal: 14,
+  segBtn: {
+    flex: 1,
     paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#F1F5F9',
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  mediaTabBtnActive: {
-    backgroundColor: '#D1FAE5',
+  segBtnActive: {
+    backgroundColor: '#FFFFFF',
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
   },
-  mediaTabText: {
-    fontSize: 12.5,
-    color: '#54656F',
+  segText: {
+    fontSize: 11,
+    color: '#667781',
     fontWeight: '600',
   },
-  mediaTabTextActive: {
+  segTextActive: {
     color: '#008069',
+    fontWeight: '700',
   },
+
+  // ── Preference rows (wallpaper) ──────────────────────────────────
+  prefRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 9,
+  },
+  prefRowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#EEF2F5',
+  },
+  prefIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0, 168, 132, 0.10)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prefIconWrapDanger: {
+    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+  },
+  prefText: {
+    flex: 1,
+    textAlign: 'right',
+    color: '#111B21',
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+
+  // ── Links ────────────────────────────────────────────────────────
   linkRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 9,
+    gap: 9,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: '#EEF2F5',
+  },
+  linkIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: 'rgba(14, 165, 233, 0.10)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   linkUrl: {
-    fontSize: 12.5,
+    fontSize: 11.5,
     color: '#0EA5E9',
     textAlign: 'right',
   },
   linkBody: {
     fontSize: 11.5,
-    color: '#8696A0',
+    color: '#667781',
     textAlign: 'right',
     marginTop: 2,
   },
-  mediaLoadingWrap: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 20,
-  },
+
+  // ── Members ──────────────────────────────────────────────────────
   memberRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 9,
+    gap: 9,
+    paddingVertical: 8,
   },
   memberRowBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#202C33',
+    borderBottomColor: '#EEF2F5',
   },
   memberAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   memberAvatarText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
   },
   memberTextWrap: {
@@ -838,43 +948,52 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   memberName: {
-    color: '#E9EDEF',
-    fontSize: 14,
+    color: '#111B21',
+    fontSize: 13,
     fontWeight: '600',
     textAlign: 'right',
   },
   memberPhone: {
-    color: '#8696A0',
-    fontSize: 12,
+    color: '#667781',
+    fontSize: 11,
     marginTop: 1,
     textAlign: 'right',
   },
   adminBadge: {
-    backgroundColor: 'rgba(0,168,132,0.15)',
-    borderRadius: 4,
+    backgroundColor: 'rgba(0, 168, 132, 0.12)',
+    borderRadius: 5,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
   adminBadgeText: {
-    color: '#00A884',
-    fontSize: 10,
+    color: '#008069',
+    fontSize: 9.5,
     fontWeight: '700',
   },
   pastMembersLine: {
-    color: '#8696A0',
-    fontSize: 11,
+    color: '#8A9AA3',
+    fontSize: 10.5,
     textAlign: 'right',
     marginTop: 8,
   },
+
+  // ── Media grid ───────────────────────────────────────────────────
+  mediaLoadingWrap: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 16,
+  },
   mediaLoadingText: {
-    color: '#8696A0',
+    color: '#667781',
     fontSize: 12,
   },
   noMediaText: {
-    color: '#8696A0',
-    fontSize: 12,
+    color: '#8A9AA3',
+    fontSize: 11.5,
     textAlign: 'center',
-    paddingVertical: 16,
+    paddingVertical: 14,
   },
   mediaGrid: {
     flexDirection: 'row-reverse',
@@ -886,7 +1005,7 @@ const styles = StyleSheet.create({
     height: cellWidth,
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: '#202C33',
+    backgroundColor: '#EEF2F5',
   },
   cellImage: {
     width: '100%',
@@ -899,16 +1018,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cellAudioLabel: {
-    color: '#8696A0',
-    fontSize: 10,
-    marginTop: 4,
+    color: '#667781',
+    fontSize: 9,
+    marginTop: 3,
   },
   cellDocLabel: {
-    color: '#00A884',
-    fontSize: 10,
+    color: '#008069',
+    fontSize: 9,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 3,
   },
+
+  // ── Fullscreen avatar viewer (stays dark) ────────────────────────
   viewerRoot: {
     flex: 1,
     backgroundColor: '#000000',
@@ -973,4 +1094,42 @@ const styles = StyleSheet.create({
   viewerStage: {
     flex: 1,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  container: { backgroundColor: ChatDark.bg },
+  card: { backgroundColor: ChatDark.surface },
+  cardTitle: { color: ChatDark.text },
+  countPill: { backgroundColor: ChatDark.surfaceAlt },
+  countPillText: { color: ChatDark.textSub },
+  zoomHintBadge: { borderColor: ChatDark.surface },
+  nameInput: { backgroundColor: ChatDark.insetBg, color: ChatDark.text, borderColor: ChatDark.hairline },
+  cancelNameBtn: { backgroundColor: ChatDark.surfaceAlt },
+  contactName: { color: ChatDark.text },
+  contactPhone: { color: ChatDark.textSub },
+  sessionBadge: { backgroundColor: 'rgba(0,168,132,0.12)', borderColor: 'rgba(0,168,132,0.30)' },
+  sessionText: { color: '#00A884' },
+  tapToZoomHint: { color: ChatDark.meta },
+  segTrack: { backgroundColor: ChatDark.surfaceAlt },
+  segBtnActive: { backgroundColor: ChatDark.surface },
+  segText: { color: ChatDark.textSub },
+  segTextActive: { color: '#00A884' },
+  mediaLoadingText: { color: ChatDark.textSub },
+  noMediaText: { color: ChatDark.meta },
+  linkRow: { borderBottomColor: ChatDark.hairline },
+  linkIconWrap: { backgroundColor: 'rgba(14,165,233,0.16)' },
+  linkUrl: { color: '#53BDEB' },
+  linkBody: { color: ChatDark.textSub },
+  cellDocLabel: { color: '#00A884' },
+  cellAudioLabel: { color: ChatDark.textSub },
+  prefRowBorder: { borderBottomColor: ChatDark.hairline },
+  prefText: { color: ChatDark.text },
+  memberRowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: ChatDark.hairline },
+  memberName: { color: ChatDark.text },
+  memberPhone: { color: ChatDark.textSub },
+  adminBadge: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  adminBadgeText: { color: '#00A884' },
+  pastMembersLine: { color: ChatDark.meta },
 });

@@ -1662,6 +1662,15 @@ class CrmController extends Controller
                     ->whereColumn('umc.contact_jid', 'whatsapp_conversations.contact_jid')
                     ->where('um.user_id', $user->id)
                     ->limit(1),
+                // Per-user «تميّز بصورة» — picked image path; streamAvatar
+                // serves it in place of contact_avatar for this user only.
+                // Same contact_jid join so the flag lands on every twin row.
+                'custom_avatar' => \DB::table('crm_conversation_custom_avatars as ca')
+                    ->join('whatsapp_conversations as cac', 'cac.id', '=', 'ca.conversation_id')
+                    ->select('ca.image_path')
+                    ->whereColumn('cac.contact_jid', 'whatsapp_conversations.contact_jid')
+                    ->where('ca.user_id', $user->id)
+                    ->limit(1),
             ])
             ->whereIn('session_id', $allowedSessionIds);
 
@@ -1826,8 +1835,13 @@ class CrmController extends Controller
         $conversations = $query
             ->when($scope === 'waiting', fn ($q) => $q->orderBy('last_message_at', 'asc'))
             ->when($scope !== 'waiting', fn ($q) => $q->orderBy('is_pinned', 'desc'))
-            ->when($scope === 'snoozed', fn ($q) => $q->orderBy('snoozed_until', 'asc'))
-            ->when($scope !== 'waiting', fn ($q) => $q->orderBy('last_message_at', 'desc'))
+            // Pinned chats hold their PIN order, not activity order — a new
+            // message must never move a pinned row from its slot (owner
+            // request 2026-12-16). created_at covers legacy NULL pinned_at.
+            ->when($scope !== 'waiting' && $scope !== 'snoozed', fn ($q) => $q->orderByRaw(
+                'CASE WHEN is_pinned = 1 THEN COALESCE(pinned_at, created_at) ELSE last_message_at END DESC'
+            )->orderBy('id', 'desc'))
+            ->when($scope === 'snoozed', fn ($q) => $q->orderBy('snoozed_until', 'asc')->orderBy('last_message_at', 'desc'))
             ->paginate($request->input('per_page', 40));
 
         // Live "يكتب الآن…" flags for the mobile pollers.
@@ -1879,6 +1893,17 @@ class CrmController extends Controller
         // the viewer back to the list with the holder's name).
         if ($caller && ($locker = $this->conversationLocker($conversation, $caller))) {
             return $this->lockedResponse($locker);
+        }
+
+        // Same per-user «تميّز بصورة» marker the list payload carries — the
+        // room header's avatar hash needs it or the picked picture would
+        // stay behind a stale ?v= cache entry.
+        if ($caller) {
+            $conversation->custom_avatar = \DB::table('crm_conversation_custom_avatars as ca')
+                ->join('whatsapp_conversations as cac', 'cac.id', '=', 'ca.conversation_id')
+                ->where('ca.user_id', $caller->id)
+                ->where('cac.contact_jid', $conversation->contact_jid)
+                ->value('ca.image_path');
         }
 
         if (!$peek && $caller && $caller->crm_role === 'agent') {
@@ -5261,6 +5286,197 @@ class CrmController extends Controller
     }
 
     /**
+     * Per-user «تميّز بصورة» — upload an image that replaces the contact's
+     * profile picture for THIS user only (colleagues keep the real avatar).
+     * The pick is normalized to a 320² jpeg exactly like a WhatsApp profile
+     * pic, written on every session/LID twin row like mutes, and served
+     * through streamAvatar so every avatar render shows it with no marker.
+     */
+    public function setConversationAvatar(Request $request, int $id)
+    {
+        $request->validate([
+            'avatar' => 'required|image|mimes:jpeg,png,jpg,webp,gif|max:8192',
+        ]);
+
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $conversation = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('id', $id)
+            ->firstOrFail();
+        if (!$conversation->contact_jid) {
+            return response()->json(['success' => false, 'message' => 'No contact on this chat'], 422);
+        }
+
+        $src = @imagecreatefromstring((string) file_get_contents($request->file('avatar')->getRealPath()));
+        if (!$src) {
+            return response()->json(['success' => false, 'message' => 'Invalid image'], 422);
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $side = max(1, min($w, $h));
+        $dst = imagecreatetruecolor(320, 320);
+        imagecopyresampled($dst, $src, 0, 0, (int) (($w - $side) / 2), (int) (($h - $side) / 2), 320, 320, $side, $side);
+
+        // Timestamped filename — re-picking the same image must still bust
+        // the client image cache (the marker hashes image_path).
+        $path = "avatars/custom/{$user->id}/" . sha1((string) $conversation->contact_jid) . '-' . time() . '.jpg';
+        $abs = storage_path('app/' . $path);
+        if (!is_dir(dirname($abs))) {
+            mkdir(dirname($abs), 0755, true);
+        }
+        imagejpeg($dst, $abs, 88);
+        imagedestroy($dst);
+        imagedestroy($src);
+
+        $now = now();
+        // Same chat can exist as several rows (session/LID twins) — the mark
+        // covers every sibling, mirroring the mute fan-out.
+        $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('contact_jid', $conversation->contact_jid)
+            ->pluck('id');
+        foreach ($sibIds as $cid) {
+            \DB::table('crm_conversation_custom_avatars')->updateOrInsert(
+                ['conversation_id' => $cid, 'user_id' => $user->id],
+                ['image_path' => $path, 'created_at' => $now, 'updated_at' => $now]
+            );
+        }
+        $this->gcCustomAvatarFiles($user->id);
+
+        return response()->json(['success' => true, 'custom_avatar' => $path]);
+    }
+
+    /**
+     * Remove the per-user «تميّز بصورة» — the contact's real WhatsApp
+     * profile picture comes back for this user.
+     */
+    public function removeConversationAvatar(Request $request, int $id)
+    {
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $conversation = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('id', $id)
+            ->firstOrFail();
+
+        $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('contact_jid', $conversation->contact_jid)
+            ->pluck('id');
+        $this->deleteCustomAvatarRows($user->id, $sibIds);
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Bulk «تميّز بصورة» — one picked image applied to every selected chat
+     * for this user. A single upload is normalized once, stored as one
+     * shared file, and every conversation's twin rows point at it (identical
+     * image everywhere — exactly like one profile picture on all of them).
+     */
+    public function setConversationsAvatarBulk(Request $request)
+    {
+        $request->validate([
+            'avatar' => 'required|image|mimes:jpeg,png,jpg,webp,gif|max:8192',
+            'conversation_ids' => 'required|array|min:1|max:200',
+            'conversation_ids.*' => 'integer',
+        ]);
+
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $convs = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->whereIn('id', $request->input('conversation_ids'))
+            ->get();
+        if ($convs->isEmpty()) {
+            return response()->json(['success' => false, 'message' => 'No conversations'], 404);
+        }
+
+        $src = @imagecreatefromstring((string) file_get_contents($request->file('avatar')->getRealPath()));
+        if (!$src) {
+            return response()->json(['success' => false, 'message' => 'Invalid image'], 422);
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $side = max(1, min($w, $h));
+        $dst = imagecreatetruecolor(320, 320);
+        imagecopyresampled($dst, $src, 0, 0, (int) (($w - $side) / 2), (int) (($h - $side) / 2), 320, 320, $side, $side);
+
+        $path = "avatars/custom/{$user->id}/bulk-" . time() . '-' . bin2hex(random_bytes(4)) . '.jpg';
+        $abs = storage_path('app/' . $path);
+        if (!is_dir(dirname($abs))) {
+            mkdir(dirname($abs), 0755, true);
+        }
+        imagejpeg($dst, $abs, 88);
+        imagedestroy($dst);
+        imagedestroy($src);
+
+        $now = now();
+        foreach ($convs as $conv) {
+            if (!$conv->contact_jid) continue;
+            $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+                ->where('contact_jid', $conv->contact_jid)
+                ->pluck('id');
+            foreach ($sibIds as $cid) {
+                \DB::table('crm_conversation_custom_avatars')->updateOrInsert(
+                    ['conversation_id' => $cid, 'user_id' => $user->id],
+                    ['image_path' => $path, 'created_at' => $now, 'updated_at' => $now]
+                );
+            }
+        }
+        // Clean files no row still points at (a bulk path may be shared by
+        // several chats — never unlink a path other rows still reference).
+        $this->gcCustomAvatarFiles($user->id);
+
+        return response()->json(['success' => true, 'custom_avatar' => $path]);
+    }
+
+    /** Bulk removal — the selected chats return to their real avatars. */
+    public function removeConversationsAvatarBulk(Request $request)
+    {
+        $request->validate([
+            'conversation_ids' => 'required|array|min:1|max:500',
+            'conversation_ids.*' => 'integer',
+        ]);
+
+        $user = $request->user();
+        $allowed = $this->getAllowedSessionIds();
+        $convs = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->whereIn('id', $request->input('conversation_ids'))
+            ->pluck('contact_jid');
+        $sibIds = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->whereIn('contact_jid', $convs)
+            ->pluck('id');
+        $this->deleteCustomAvatarRows($user->id, $sibIds);
+
+        return response()->json(['success' => true]);
+    }
+
+    /** Delete this user's avatar rows on the given conv ids, then GC files. */
+    private function deleteCustomAvatarRows(int $userId, $convIds): void
+    {
+        \DB::table('crm_conversation_custom_avatars')
+            ->whereIn('conversation_id', $convIds)
+            ->where('user_id', $userId)
+            ->delete();
+        $this->gcCustomAvatarFiles($userId);
+    }
+
+    /** Unlink custom-avatar files no remaining row of this user references. */
+    private function gcCustomAvatarFiles(int $userId): void
+    {
+        $referenced = \DB::table('crm_conversation_custom_avatars as ca')
+            ->join('whatsapp_conversations as c', 'c.id', '=', 'ca.conversation_id')
+            ->where('ca.user_id', $userId)
+            ->pluck('ca.image_path')
+            ->unique();
+        $dir = storage_path("app/avatars/custom/{$userId}");
+        if (!is_dir($dir)) return;
+        foreach (glob($dir . '/*.jpg') ?: [] as $f) {
+            $rel = "avatars/custom/{$userId}/" . basename($f);
+            if (!$referenced->contains($rel)) {
+                @unlink($f);
+            }
+        }
+    }
+
+    /**
      * Bulk mute upload — the app ships its pre-server local mutes (and any
      * made while offline) once per auth. Additive only: a mute is never
      * removed here so another device's unmute can't be clobbered by a stale
@@ -5520,6 +5736,32 @@ class CrmController extends Controller
         }
         $file = storage_path("app/avatars/{$conversation->id}.jpg");
         $wantsDownload = $request->boolean('download');
+
+        // Per-user «تميّز بصورة» — the picked image replaces the contact's
+        // real avatar for this user only; matched by contact_jid so every
+        // session/LID twin row serves the same file. Byte-identical serving
+        // to a normal avatar — no marker anywhere.
+        $customPath = \DB::table('crm_conversation_custom_avatars as ca')
+            ->join('whatsapp_conversations as cac', 'cac.id', '=', 'ca.conversation_id')
+            ->where('ca.user_id', $user->id)
+            ->where('cac.contact_jid', $conversation->contact_jid)
+            ->value('ca.image_path');
+        if ($customPath) {
+            $customFile = storage_path('app/' . ltrim($customPath, '/'));
+            if (is_file($customFile)) {
+                $customMime = mime_content_type($customFile) ?: 'image/jpeg';
+                if ($wantsDownload) {
+                    return response()->download($customFile, "avatar_{$conversation->id}.jpg", [
+                        'Content-Type' => $customMime,
+                    ]);
+                }
+                return response()->file($customFile, [
+                    'Content-Type' => $customMime,
+                    'Cache-Control' => 'private, max-age=86400',
+                ]);
+            }
+        }
+
         if (is_file($file)) {
             if ($wantsDownload) {
                 return response()->download($file, "avatar_{$conversation->id}.jpg", [
@@ -7346,8 +7588,11 @@ class CrmController extends Controller
     {
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::where('id', $id)->whereIn('session_id', $allowed)->firstOrFail();
-        $conv->update(['is_pinned' => $request->boolean('pinned', true)]);
-        return response()->json(['success' => true, 'pinned' => (bool) $conv->is_pinned]);
+        $pinned = $request->boolean('pinned', true);
+        // pinned_at anchors the chat's slot inside the pinned block — the
+        // list orders pins by it so fresh messages can't reshuffle them.
+        $conv->update(['is_pinned' => $pinned, 'pinned_at' => $pinned ? now() : null]);
+        return response()->json(['success' => true, 'pinned' => (bool) $conv->is_pinned, 'pinned_at' => $conv->pinned_at]);
     }
 
     // ------------------------------------------------------------------

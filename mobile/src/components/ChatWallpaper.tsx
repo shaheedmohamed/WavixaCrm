@@ -1,11 +1,21 @@
 import React from 'react';
 import { View, StyleSheet, Dimensions } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
+import { ChatDark } from '../constants/theme';
 
 interface ChatWallpaperProps {
   customUri?: string | null;
+  mode?: 'default' | 'waDark';
 }
+
+// Bundled WhatsApp dark doodle tile (491x518, opaque dark bg) — the exact
+// pattern from the WhatsApp dark-theme wallpaper. Tiled at ~0.65 of its
+// pixel size, which matches the density WhatsApp renders it at on phones.
+const WA_DOODLE = require('../../assets/whatsapp-doodle.png');
+const DOODLE_TILE_W = 320;
+const DOODLE_TILE_H = Math.round((DOODLE_TILE_W * 518) / 491); // keep 491:518 aspect
 
 type MotifSpec = {
   lib: 'mci' | 'ion';
@@ -116,7 +126,7 @@ const getWallpaperNodes = (width: number, height: number): WallpaperNode[] => {
   return nodes;
 };
 
-const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri }) => {
+const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri, mode }) => {
   if (customUri) {
     return (
       <Image
@@ -128,6 +138,47 @@ const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri }) => 
   }
 
   const { width, height } = Dimensions.get('window');
+
+  if (mode === 'waDark') {
+    const cols = Math.ceil(width / DOODLE_TILE_W);
+    const rows = Math.ceil(height / DOODLE_TILE_H);
+    const tiles: React.ReactNode[] = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        tiles.push(
+          <Image
+            key={`t-${r}-${c}`}
+            source={WA_DOODLE}
+            style={{
+              position: 'absolute',
+              left: c * DOODLE_TILE_W,
+              top: r * DOODLE_TILE_H,
+              width: DOODLE_TILE_W,
+              height: DOODLE_TILE_H,
+            }}
+            contentFit="fill"
+          />
+        );
+      }
+    }
+    return (
+      <View style={styles.darkCanvas} pointerEvents="none">
+        {tiles}
+        {/* The header above is a deep-green gradient — fade the wallpaper's
+            top edge out of it so the canvas slides out of the bar instead of
+            butting a flat dark field against it. Bottom fade eases the
+            canvas into the composer strip. */}
+        <LinearGradient
+          colors={['rgba(9,60,46,0.95)', 'rgba(10,37,30,0.55)', 'rgba(11,27,22,0)']}
+          style={styles.topFade}
+        />
+        <LinearGradient
+          colors={['rgba(11,27,22,0)', 'rgba(8,45,34,0.6)']}
+          style={styles.bottomFade}
+        />
+      </View>
+    );
+  }
   const nodes = getWallpaperNodes(width, height);
 
   return (
@@ -175,6 +226,25 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     backgroundColor: '#ECE5DD',
     overflow: 'hidden',
+  },
+  darkCanvas: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: ChatDark.bg,
+    overflow: 'hidden',
+  },
+  topFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 170,
+  },
+  bottomFade: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 110,
   },
 });
 

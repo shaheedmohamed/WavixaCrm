@@ -16,6 +16,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -33,6 +34,8 @@ import { MessageBubble } from '../components/MessageBubble';
 import { SwipeableMessageRow } from '../components/SwipeableMessageRow';
 import { ChatAvatar } from '../components/ChatAvatar';
 import { ChatWallpaper } from '../components/ChatWallpaper';
+import { type ChatWallpaperMode } from '../services/wallpaperPrefs';
+import { useDarkMode } from '../hooks/useDarkMode';
 import { LazyEmojiPanel } from '../components/EmojiPanel';
 import { ChatKeyboardSyncContainer } from '../components/ChatKeyboardSyncContainer';
 import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
@@ -73,7 +76,7 @@ import {
   MessageReaction,
   PinnedPreview,
 } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 
 interface ChatRoomScreenProps {
   conversation: Conversation;
@@ -356,6 +359,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const [newBelowCount, setNewBelowCount] = useState(0);
   const [hasNewerTail, setHasNewerTail] = useState(false);
   const [customWallpaperUri, setCustomWallpaperUri] = useState<string | null>(null);
+  // «الوضع الداكن» — live from the pref store (sync-seeded from the cache so
+  // the first frame is already dark; flips restyle the open chat in place).
+  // Bubbles, composer and in-thread chrome all follow together; the header
+  // stays branded.
+  const darkChat = useDarkMode();
+  const wallpaperMode: ChatWallpaperMode = darkChat ? 'waDark' : 'default';
   const [contactInfoVisible, setContactInfoVisible] = useState(false);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
 
@@ -766,10 +775,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       const convWp = await AsyncStorage.getItem(`chat_wallpaper_${initialConv.id}`);
       if (convWp) {
         setCustomWallpaperUri(convWp);
-        return;
+      } else {
+        const globalWp = await AsyncStorage.getItem('default_chat_wallpaper');
+        setCustomWallpaperUri(globalWp || null);
       }
-      const globalWp = await AsyncStorage.getItem('default_chat_wallpaper');
-      setCustomWallpaperUri(globalWp || null);
     } catch {}
   }, [initialConv.id]);
 
@@ -2844,19 +2853,19 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         <View ref={regRow} collapsable={false}>
           {isFirstOfDay && (
             <View style={styles.daySeparatorWrap}>
-              <View style={styles.dayPill}>
-                <Text style={styles.dayPillText}>{dayLabel(item.timestamp)}</Text>
+              <View style={[styles.dayPill, darkChat && d.dayPill]}>
+                <Text style={[styles.dayPillText, darkChat && d.dayPillText]}>{dayLabel(item.timestamp)}</Text>
               </View>
             </View>
           )}
 
           {isUnreadAnchor && (
             <View style={styles.unreadSeparatorWrap}>
-              <View style={styles.unreadSeparatorLine} />
-              <View style={styles.unreadPill}>
-                <Text style={styles.unreadPillText}>رسائل غير مقروءة</Text>
+              <View style={[styles.unreadSeparatorLine, darkChat && d.unreadSeparatorLine]} />
+              <View style={[styles.unreadPill, darkChat && d.unreadPill]}>
+                <Text style={[styles.unreadPillText, darkChat && d.unreadPillText]}>رسائل غير مقروءة</Text>
               </View>
-              <View style={styles.unreadSeparatorLine} />
+              <View style={[styles.unreadSeparatorLine, darkChat && d.unreadSeparatorLine]} />
             </View>
           )}
 
@@ -2865,6 +2874,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             disabled={selectionMode}
             onSwipeReply={handleSwipeReply}
             highlighted={highlightedMsgKey !== null && highlightedMsgKey === rowKey}
+            dark={darkChat}
           >
             <MessageBubble
               message={item}
@@ -2892,26 +2902,27 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               selectionMode={selectionMode}
               isSelected={selectedIds.has(rowKey)}
               onToggleSelect={toggleSelect}
+              dark={darkChat}
             />
           </SwipeableMessageRow>
           {item.internal_note ? (
-            <View style={styles.internalNoteChip}>
+            <View style={[styles.internalNoteChip, darkChat && d.internalNoteChip]}>
               <Ionicons name="document-text-outline" size={12} color="#8B5CF6" />
-              <Text style={styles.internalNoteText} numberOfLines={3}>
+              <Text style={[styles.internalNoteText, darkChat && d.internalNoteText]} numberOfLines={3}>
                 {item.internal_note}
                 {item.internal_note_by ? ` — ${item.internal_note_by}` : ''}
               </Text>
             </View>
           ) : null}
           {translatingKey === rowKey ? (
-            <View style={styles.translationChip}>
+            <View style={[styles.translationChip, darkChat && d.translationChip]}>
               <ActivityIndicator size="small" color="#0EA5E9" />
-              <Text style={styles.translationText}>جاري الترجمة...</Text>
+              <Text style={[styles.translationText, darkChat && d.translationText]}>جاري الترجمة...</Text>
             </View>
           ) : translations[rowKey] ? (
-            <View style={styles.translationChip}>
+            <View style={[styles.translationChip, darkChat && d.translationChip]}>
               <Ionicons name="language-outline" size={12} color="#0EA5E9" />
-              <Text style={styles.translationText} numberOfLines={4}>
+              <Text style={[styles.translationText, darkChat && d.translationText]} numberOfLines={4}>
                 {translations[rowKey]}
               </Text>
             </View>
@@ -2944,21 +2955,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       translations,
       translatingKey,
       getRowRef,
+      darkChat,
     ]
   );
 
   const handleToggleEmoji = useCallback(() => {
-    setEmojiOpen((prev) => {
-      if (prev) {
-        // Switching Emoji → Keyboard: keep emojiOpen true until keyboard finishes
-        // opening so the bottom dock stays locked without collapsing & bouncing.
-        composerRef.current?.focus();
-        return HAS_KEYBOARD_SYNC ? true : false;
-      }
+    if (emojiOpen) {
+      // Switching Emoji → Keyboard: on the sync path keep emojiOpen true until
+      // the keyboard's onEnd hands the dock back (onKeyboardTookOverEmoji) so
+      // it never collapses & bounces. focus()/dismiss() must NOT live inside a
+      // setState updater — React can double-invoke updaters (StrictMode).
+      composerRef.current?.focus();
+      if (!HAS_KEYBOARD_SYNC) setEmojiOpen(false);
+    } else {
       Keyboard.dismiss();
-      return true;
-    });
-  }, []);
+      setEmojiOpen(true);
+    }
+  }, [emojiOpen]);
 
   const handleInputFocus = useCallback(() => {
     if (!HAS_KEYBOARD_SYNC && emojiOpen) {
@@ -2992,7 +3005,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     <View style={styles.safeArea}>
       <StatusBar style="light" />
 
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
+      <LinearGradient
+        colors={[Colors.primaryMuted, Colors.headerBg, Colors.headerBgDark]}
+        start={{ x: 0.15, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+        style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}
+      >
         {selectionMode ? (
         <>
         <View style={styles.headerRight}>
@@ -3126,20 +3144,14 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         </View>
 
         <View style={styles.headerActions}>
+          {/* ⋮ stays at the screen edge (WhatsApp convention); resolve ✓ —
+              the most-used agent action — sits innermost nearest the thumb. */}
           <TouchableOpacity
             onPress={() => setHeaderMenuVisible(true)}
             style={styles.actionIconBtn}
             hitSlop={8}
           >
             <MaterialCommunityIcons name="dots-vertical" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setResolveVisible(true)}
-            style={styles.actionIconBtn}
-            hitSlop={8}
-          >
-            <MaterialCommunityIcons name="check-circle-outline" size={22} color="#FFFFFF" />
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -3150,15 +3162,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             <MaterialCommunityIcons name="note-text-outline" size={22} color="#FFFFFF" />
             {notesCount > 0 && <View style={styles.notesDot} />}
           </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => setResolveVisible(true)}
+            style={styles.actionIconBtn}
+            hitSlop={8}
+          >
+            <MaterialCommunityIcons name="check-circle-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
         </>
       )}
-      </View>
+      </LinearGradient>
 
       {searchMode ? (
-        <View style={styles.searchBar}>
+        <View style={[styles.searchBar, darkChat && d.searchBar]}>
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, darkChat && d.searchInput]}
             value={searchQuery}
             onChangeText={onSearchChange}
             placeholder="ابحث في المحادثة..."
@@ -3169,7 +3189,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           {searchBusy ? (
             <ActivityIndicator size="small" color="#00A884" />
           ) : (
-            <Text style={styles.searchCount}>
+            <Text style={[styles.searchCount, darkChat && d.searchCount]}>
               {searchQuery.trim() ? `${searchMatches.length ? searchIdx + 1 : 0}/${searchMatches.length}` : ''}
             </Text>
           )}
@@ -3198,13 +3218,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             />
           </TouchableOpacity>
           <TouchableOpacity onPress={closeSearch} style={styles.searchNavBtn} hitSlop={8}>
-            <Ionicons name="close" size={20} color="#54656F" />
+            <Ionicons name="close" size={20} color={darkChat ? ChatDark.meta : '#54656F'} />
           </TouchableOpacity>
         </View>
       ) : null}
 
       {pinnedMsg && (
-        <View style={styles.pinnedBanner}>
+        <View style={[styles.pinnedBanner, darkChat && d.pinnedBanner]}>
           <TouchableOpacity
             style={styles.pinnedContent}
             onPress={jumpToPinned}
@@ -3218,7 +3238,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             />
             <View style={styles.pinnedTextWrap}>
               <Text style={styles.pinnedTitle}>رسالة مثبتة</Text>
-              <Text style={styles.pinnedText} numberOfLines={1}>
+              <Text style={[styles.pinnedText, darkChat && d.pinnedText]} numberOfLines={1}>
                 {msgLabel(pinnedMsg)}
               </Text>
             </View>
@@ -3231,22 +3251,22 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       )}
 
       {conversation.transferred_by ? (
-        <View style={styles.transferBanner}>
-          <Ionicons name="information-circle" size={15} color="#008069" />
-          <Text style={styles.transferBannerText}>تم تحويل هذه المحادثة إليك</Text>
+        <View style={[styles.transferBanner, darkChat && d.transferBanner]}>
+          <Ionicons name="information-circle" size={15} color={darkChat ? '#00A884' : '#008069'} />
+          <Text style={[styles.transferBannerText, darkChat && d.transferBannerText]}>تم تحويل هذه المحادثة إليك</Text>
         </View>
       ) : null}
 
-      <View style={styles.chatBackground}>
-        <ChatWallpaper customUri={customWallpaperUri} />
+      <View style={[styles.chatBackground, darkChat && d.chatBackground]}>
+        <ChatWallpaper customUri={customWallpaperUri} mode={wallpaperMode} />
 
         {(() => {
           const roomInner = (
             <>
               {initialLoading && invertedMessages.length === 0 ? (
-                <View style={styles.topSyncPill}>
+                <View style={[styles.topSyncPill, darkChat && d.topSyncPill]}>
                   <ActivityIndicator color={Colors.primary} size="small" />
-                  <Text style={styles.topSyncText}>جاري مزامنة المحادثة...</Text>
+                  <Text style={[styles.topSyncText, darkChat && d.topSyncText]}>جاري مزامنة المحادثة...</Text>
                 </View>
               ) : null}
 
@@ -3329,19 +3349,19 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
 
               {typing && (
                 <View style={styles.typingRow} pointerEvents="none">
-                  <View style={styles.typingBubble}>
-                    <TypingDots />
+                  <View style={[styles.typingBubble, darkChat && d.typingBubble]}>
+                    <TypingDots dark={darkChat} />
                   </View>
                 </View>
               )}
 
               {showScrollBottom && (
                 <TouchableOpacity
-                  style={styles.scrollBottomBtn}
+                  style={[styles.scrollBottomBtn, darkChat && d.scrollBottomBtn]}
                   onPress={() => scrollToLatest(true)}
                   activeOpacity={0.85}
                 >
-                  <Ionicons name="chevron-down" size={22} color="#54656F" />
+                  <Ionicons name="chevron-down" size={22} color={darkChat ? ChatDark.text : '#54656F'} />
                   {newBelowCount > 0 && (
                     <View style={styles.scrollBottomBadge}>
                       <Text style={styles.scrollBottomBadgeText}>
@@ -3369,13 +3389,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                         ? 'document'
                         : null;
                   return (
-                    <View style={styles.replyPreviewBar}>
+                    <View style={[styles.replyPreviewBar, darkChat && d.replyPreviewBar]}>
                       <View style={[styles.replyStrip, { backgroundColor: rColor }]} />
                       {thumbUri ? (
-                        <Image source={{ uri: thumbUri }} style={styles.replyThumb} />
+                        <Image source={{ uri: thumbUri }} style={[styles.replyThumb, darkChat && d.replyThumb]} />
                       ) : chipIcon ? (
-                        <View style={styles.replyIconChip}>
-                          <Ionicons name={`${chipIcon}-outline` as never} size={18} color="#54656F" />
+                        <View style={[styles.replyIconChip, darkChat && d.replyIconChip]}>
+                          <Ionicons name={`${chipIcon}-outline` as never} size={18} color={darkChat ? ChatDark.meta : '#54656F'} />
                         </View>
                       ) : null}
                       <View style={styles.replyPreviewContent}>
@@ -3387,7 +3407,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                             ? 'أنت'
                             : replyTarget.sender_name || contactTitle}
                         </Text>
-                        <Text style={styles.replyMessageText} numberOfLines={1}>
+                        <Text style={[styles.replyMessageText, darkChat && d.replyMessageText]} numberOfLines={1}>
                           {msgLabel(replyTarget)}
                         </Text>
                       </View>
@@ -3396,23 +3416,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                         style={styles.closeReplyBtn}
                         hitSlop={8}
                       >
-                        <Ionicons name="close" size={20} color="#54656F" />
+                        <Ionicons name="close" size={20} color={darkChat ? ChatDark.meta : '#54656F'} />
                       </TouchableOpacity>
                     </View>
                   );
                 })()}
 
               {editingMsg ? (
-                <View style={styles.replyPreviewBar}>
+                <View style={[styles.replyPreviewBar, darkChat && d.replyPreviewBar]}>
                   <View style={[styles.replyStrip, { backgroundColor: '#F59E0B' }]} />
-                  <View style={styles.replyIconChip}>
-                    <Ionicons name="create-outline" size={18} color="#54656F" />
+                  <View style={[styles.replyIconChip, darkChat && d.replyIconChip]}>
+                    <Ionicons name="create-outline" size={18} color={darkChat ? ChatDark.meta : '#54656F'} />
                   </View>
                   <View style={styles.replyPreviewContent}>
                     <Text style={[styles.replySenderName, { color: '#F59E0B' }]} numberOfLines={1}>
                       تعديل الرسالة
                     </Text>
-                    <Text style={styles.replyMessageText} numberOfLines={1}>
+                    <Text style={[styles.replyMessageText, darkChat && d.replyMessageText]} numberOfLines={1}>
                       {editingMsg.message}
                     </Text>
                   </View>
@@ -3424,7 +3444,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                     style={styles.closeReplyBtn}
                     hitSlop={8}
                   >
-                    <Ionicons name="close" size={20} color="#54656F" />
+                    <Ionicons name="close" size={20} color={darkChat ? ChatDark.meta : '#54656F'} />
                   </TouchableOpacity>
                 </View>
               ) : null}
@@ -3447,6 +3467,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 onSchedule={openSchedule}
                 conversationId={initialConv.id}
                 mentionMembers={isGroup ? groupMembers : undefined}
+                dark={darkChat}
               />
             </>
           );
@@ -3458,6 +3479,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 bottomInset={insets.bottom}
                 onKeyboardTookOverEmoji={handleKeyboardTookOverEmoji}
                 onPickEmoji={handlePickEmoji}
+                dark={darkChat}
               >
                 {roomInner}
               </ChatKeyboardSyncContainer>
@@ -3474,7 +3496,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 open={emojiOpen}
                 height={280}
                 onPick={handlePickEmoji}
-                style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: '#F0F2F5' }}
+                dark={darkChat}
+                style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: darkChat ? ChatDark.bg : '#F0F2F5' }}
               />
             </KeyboardSafeView>
           );
@@ -4394,4 +4417,40 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     marginTop: 2,
   },
+});
+
+// WhatsApp dark-theme overrides — applied over the light styles when the
+// waDark wallpaper is on (see ChatDark in constants/theme). Header untouched.
+const d = StyleSheet.create({
+  chatBackground: { backgroundColor: ChatDark.bg },
+  searchBar: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.surfaceAlt },
+  searchInput: { color: ChatDark.text },
+  searchCount: { color: ChatDark.meta },
+  pinnedBanner: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.surfaceAlt },
+  pinnedText: { color: ChatDark.textSub },
+  transferBanner: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.surfaceAlt },
+  transferBannerText: { color: ChatDark.meta },
+  topSyncPill: { backgroundColor: ChatDark.surface },
+  topSyncText: { color: '#00A884' },
+  typingBubble: { backgroundColor: ChatDark.bubbleIn },
+  dayPill: { backgroundColor: ChatDark.insetBg },
+  dayPillText: { color: ChatDark.meta },
+  unreadSeparatorLine: { backgroundColor: ChatDark.surfaceAlt },
+  unreadPill: { backgroundColor: ChatDark.insetBg },
+  unreadPillText: { color: ChatDark.text },
+  scrollBottomBtn: { backgroundColor: ChatDark.surface },
+  replyPreviewBar: { backgroundColor: ChatDark.surface },
+  replyIconChip: { backgroundColor: ChatDark.surfaceAlt },
+  replyThumb: { backgroundColor: ChatDark.surfaceAlt },
+  replyMessageText: { color: ChatDark.meta },
+  internalNoteChip: {
+    backgroundColor: 'rgba(139,92,246,0.16)',
+    borderColor: 'rgba(139,92,246,0.35)',
+  },
+  internalNoteText: { color: '#C4B5FD' },
+  translationChip: {
+    backgroundColor: 'rgba(14,165,233,0.14)',
+    borderColor: 'rgba(14,165,233,0.3)',
+  },
+  translationText: { color: '#7DD3FC' },
 });

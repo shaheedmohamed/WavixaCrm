@@ -21,7 +21,13 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpe
   const { user, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
 
-  const userInitial = user?.name ? user.name.trim().charAt(0).toUpperCase() : 'C';
+  // First letter of the account email (per user request) — falls back to
+  // the display name, then 'C', so the bubble never renders empty.
+  const userInitial = (
+    user?.email?.trim().charAt(0) ||
+    user?.name?.trim().charAt(0) ||
+    'C'
+  ).toUpperCase();
   const topPad = Math.max(insets.top + 8, 16);
 
   return (

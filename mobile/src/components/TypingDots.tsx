@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
+import { ChatDark } from '../constants/theme';
 
 /** Three pulsing dots — WhatsApp's "typing…" bubble animation. */
-const TypingDotsComponent: React.FC = () => {
+const TypingDotsComponent: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
   const [dots] = useState(() => [0, 1, 2].map(() => new Animated.Value(0.35)));
 
   useEffect(() => {
@@ -23,7 +24,7 @@ const TypingDotsComponent: React.FC = () => {
   return (
     <View style={styles.row}>
       {dots.map((opacity, i) => (
-        <Animated.View key={i} style={[styles.dot, { opacity }]} />
+        <Animated.View key={i} style={[styles.dot, dark && styles.dotDark, { opacity }]} />
       ))}
     </View>
   );
@@ -42,6 +43,9 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 3.5,
     backgroundColor: '#8696A0',
+  },
+  dotDark: {
+    backgroundColor: ChatDark.meta,
   },
 });
 

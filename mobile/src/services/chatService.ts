@@ -379,6 +379,66 @@ export const chatService = {
     return response.data;
   },
 
+  // Per-user «تميّز بصورة» — picked image replaces the contact's avatar for
+  // me only; the backend normalizes it to a square jpeg and serves it
+  // through the regular avatar endpoint, so it renders exactly like a real
+  // profile picture everywhere.
+  async setConversationAvatar(
+    conversationId: number,
+    file: { uri: string; name?: string; mimeType?: string }
+  ) {
+    const formData = new FormData();
+    const filename = file.name || file.uri.split('/').pop() || 'avatar.jpg';
+    let mime = file.mimeType;
+    if (!mime || mime === 'application/octet-stream') {
+      const ext = filename.split('.').pop()?.toLowerCase();
+      mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    }
+    // @ts-ignore React Native file object
+    formData.append('avatar', { uri: file.uri, name: filename, type: mime });
+    const response = await apiClient.post(
+      `/crm/conversations/${conversationId}/custom-avatar`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 }
+    );
+    return response.data as { success: boolean; custom_avatar?: string };
+  },
+
+  async removeConversationAvatar(conversationId: number) {
+    const response = await apiClient.delete(`/crm/conversations/${conversationId}/custom-avatar`);
+    return response.data;
+  },
+
+  // Bulk «تميّز بصورة» — one upload applies the same image to every
+  // selected chat; the backend normalizes once and shares the file.
+  async setConversationsAvatar(
+    conversationIds: number[],
+    file: { uri: string; name?: string; mimeType?: string }
+  ) {
+    const formData = new FormData();
+    for (const id of conversationIds) formData.append('conversation_ids[]', String(id));
+    const filename = file.name || file.uri.split('/').pop() || 'avatar.jpg';
+    let mime = file.mimeType;
+    if (!mime || mime === 'application/octet-stream') {
+      const ext = filename.split('.').pop()?.toLowerCase();
+      mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    }
+    // @ts-ignore React Native file object
+    formData.append('avatar', { uri: file.uri, name: filename, type: mime });
+    const response = await apiClient.post('/crm/conversations/custom-avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+    return response.data as { success: boolean; custom_avatar?: string };
+  },
+
+  async removeConversationsAvatar(conversationIds: number[]) {
+    const response = await apiClient.post('/crm/conversations/custom-avatar/remove', {
+      conversation_ids: conversationIds,
+    });
+    return response.data;
+  },
+
   async muteConversation(conversationId: number, muted: boolean, until: string | null = null) {
     const response = await apiClient.post(`/crm/conversations/${conversationId}/mute`, {
       muted,

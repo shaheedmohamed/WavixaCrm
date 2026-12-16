@@ -13,6 +13,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { avatarSrc } from '../services/media';
 import { Conversation } from '../types/crm';
+import { ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface AvatarPeekModalProps {
   conversation: Conversation | null;
@@ -37,6 +39,7 @@ export const AvatarPeekModal: React.FC<AvatarPeekModalProps> = ({
   onOpenInfo,
 }) => {
   const { token } = useAuth();
+  const dark = useDarkMode();
   if (!conversation) return null;
 
   const uri = avatarSrc(conversation, token);
@@ -53,7 +56,7 @@ export const AvatarPeekModal: React.FC<AvatarPeekModalProps> = ({
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.scrim}>
           <TouchableWithoutFeedback>
-            <View style={styles.card}>
+            <View style={[styles.card, dark && dl.card]}>
               {/* Photo — tap expands to the full-screen viewer */}
               <TouchableOpacity
                 activeOpacity={0.92}
@@ -83,8 +86,8 @@ export const AvatarPeekModal: React.FC<AvatarPeekModalProps> = ({
                 )}
 
                 {/* Name strip over the photo, like WhatsApp */}
-                <View style={styles.nameStrip}>
-                  <Text style={styles.nameText} numberOfLines={1}>
+                <View style={[styles.nameStrip, dark && dl.nameStrip]}>
+                  <Text style={[styles.nameText, dark && dl.nameText]} numberOfLines={1}>
                     {title}
                   </Text>
                 </View>
@@ -167,4 +170,12 @@ const styles = StyleSheet.create({
   actionBtn: {
     padding: 8,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  nameStrip: { backgroundColor: 'rgba(23,50,42,0.92)' },
+  nameText: { color: ChatDark.text },
 });

@@ -1,4 +1,5 @@
 import { apiClient, setAuthToken, setStoredUser, getStoredToken, getStoredUser } from './api';
+import { chatCache } from './chatCache';
 import { User } from '../types/crm';
 
 export interface LoginResponse {
@@ -33,6 +34,9 @@ export const authService = {
   async logout(): Promise<void> {
     await setAuthToken(null);
     await setStoredUser(null);
+    // Drop the cached chat snapshot — a different account logging in on
+    // this device must not see the previous user's conversations.
+    await chatCache.clear();
   },
 
   getStoredToken,

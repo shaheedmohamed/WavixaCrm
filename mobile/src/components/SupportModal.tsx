@@ -13,7 +13,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as Application from 'expo-application';
 import { useAuth } from '../context/AuthContext';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 /** App support entry-point — the single place every "تواصل مع الدعم" affordance
  *  opens. WhatsApp first (this IS a WhatsApp product), direct call second,
@@ -29,6 +30,7 @@ interface SupportModalProps {
 
 export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) => {
   const { user } = useAuth();
+  const dark = useDarkMode();
   const [copied, setCopied] = useState(false);
 
   const openWhatsApp = useCallback(() => {
@@ -64,14 +66,14 @@ export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) 
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.overlay}>
           <TouchableWithoutFeedback>
-            <View style={styles.sheet}>
-              <View style={styles.grabber} />
+            <View style={[styles.sheet, dark && dl.sheet]}>
+              <View style={[styles.grabber, dark && dl.grabber]} />
 
-              <View style={styles.logoWrap}>
+              <View style={[styles.logoWrap, dark && dl.logoWrap]}>
                 <Image source={require('../../assets/logo.png')} style={styles.logo} />
               </View>
-              <Text style={styles.title}>دعم CareBot</Text>
-              <Text style={styles.sub}>
+              <Text style={[styles.title, dark && dl.title]}>دعم CareBot</Text>
+              <Text style={[styles.sub, dark && dl.sub]}>
                 فريق الدعم جاهز يساعدك — ابعتلنا وهنرد عليك في أقرب وقت
               </Text>
 
@@ -85,20 +87,20 @@ export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) 
               </TouchableOpacity>
 
               <View style={styles.secondaryRow}>
-                <TouchableOpacity style={styles.secondaryBtn} activeOpacity={0.75} onPress={callSupport}>
-                  <Ionicons name="call" size={18} color={Colors.primaryDark} />
-                  <Text style={styles.secondaryBtnText}>اتصال مباشر</Text>
+                <TouchableOpacity style={[styles.secondaryBtn, dark && dl.secondaryBtn]} activeOpacity={0.75} onPress={callSupport}>
+                  <Ionicons name="call" size={18} color={dark ? '#00A884' : Colors.primaryDark} />
+                  <Text style={[styles.secondaryBtnText, dark && dl.secondaryBtnText]}>اتصال مباشر</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.secondaryBtn} activeOpacity={0.75} onPress={copyNumber}>
-                  <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={18} color={copied ? '#059669' : Colors.primaryDark} />
-                  <Text style={[styles.secondaryBtnText, copied && { color: '#059669' }]}>
+                <TouchableOpacity style={[styles.secondaryBtn, dark && dl.secondaryBtn]} activeOpacity={0.75} onPress={copyNumber}>
+                  <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={18} color={copied ? '#059669' : dark ? '#00A884' : Colors.primaryDark} />
+                  <Text style={[styles.secondaryBtnText, dark && dl.secondaryBtnText, copied && { color: '#059669' }]}>
                     {copied ? 'اتنسخ' : 'نسخ الرقم'}
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.phoneLine}>
-                رقم الدعم: <Text style={styles.phoneNumber}>0102 452 0482</Text>
+              <Text style={[styles.phoneLine, dark && dl.phoneLine]}>
+                رقم الدعم: <Text style={[styles.phoneNumber, dark && dl.phoneNumber]}>0102 452 0482</Text>
               </Text>
             </View>
           </TouchableWithoutFeedback>
@@ -182,4 +184,18 @@ const styles = StyleSheet.create({
   secondaryBtnText: { fontSize: 13.5, fontWeight: '700', color: Colors.primaryDark },
   phoneLine: { fontSize: 12, color: '#8696A0', marginTop: 6 },
   phoneNumber: { fontWeight: '800', color: '#111B21', letterSpacing: 0.5 },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  grabber: { backgroundColor: ChatDark.hairline },
+  logoWrap: { backgroundColor: ChatDark.surfaceAlt },
+  title: { color: ChatDark.text },
+  sub: { color: ChatDark.textSub },
+  secondaryBtn: { backgroundColor: 'rgba(0,168,132,0.14)' },
+  secondaryBtnText: { color: '#00A884' },
+  phoneLine: { color: ChatDark.meta },
+  phoneNumber: { color: ChatDark.text },
 });

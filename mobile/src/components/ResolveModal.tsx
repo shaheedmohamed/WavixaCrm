@@ -11,6 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
+import { ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ResolveModalProps {
   visible: boolean;
@@ -25,6 +27,7 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
   onClose,
   onResolved,
 }) => {
+  const dark = useDarkMode();
   const [rating, setRating] = useState<number>(5);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -52,16 +55,16 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.overlay}>
-        <View style={styles.card}>
-          <Text style={styles.title}>إنهاء وتوثيق المحادثة</Text>
-          <Text style={styles.subTitle}>
+        <View style={[styles.card, dark && dl.card]}>
+          <Text style={[styles.title, dark && dl.title]}>إنهاء وتوثيق المحادثة</Text>
+          <Text style={[styles.subTitle, dark && dl.subTitle]}>
             هل تم حل استفسار أو طلب العميل بنجاح؟ يمكنك تقييم التجربة وتوثيق النتيجة.
           </Text>
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {error ? <Text style={[styles.errorText, dark && dl.errorText]}>{error}</Text> : null}
 
           {/* Star Rating */}
-          <Text style={styles.label}>تقييم المحادثة:</Text>
+          <Text style={[styles.label, dark && dl.label]}>تقييم المحادثة:</Text>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) => (
               <TouchableOpacity
@@ -73,18 +76,18 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
                 <Ionicons
                   name={star <= rating ? 'star' : 'star-outline'}
                   size={32}
-                  color={star <= rating ? '#F59E0B' : '#8696A0'}
+                  color={star <= rating ? '#F59E0B' : dark ? ChatDark.meta : '#8696A0'}
                 />
               </TouchableOpacity>
             ))}
           </View>
 
           {/* Rating note */}
-          <Text style={styles.label}>ملاحظة أو ملخص (اختياري):</Text>
+          <Text style={[styles.label, dark && dl.label]}>ملاحظة أو ملخص (اختياري):</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, dark && dl.input]}
             placeholder="مثال: تم إرسال الطلبية وتأكيد الدفع مع العميل..."
-            placeholderTextColor="#8696A0"
+            placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
             multiline
             numberOfLines={2}
             value={note}
@@ -95,11 +98,11 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
           {/* Actions */}
           <View style={styles.actions}>
             <TouchableOpacity
-              style={styles.cancelBtn}
+              style={[styles.cancelBtn, dark && dl.cancelBtn]}
               onPress={onClose}
               disabled={submitting}
             >
-              <Text style={styles.cancelText}>إلغاء</Text>
+              <Text style={[styles.cancelText, dark && dl.cancelText]}>إلغاء</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -222,4 +225,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 14,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  title: { color: ChatDark.text },
+  subTitle: { color: ChatDark.textSub },
+  label: { color: ChatDark.textSub },
+  input: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline, color: ChatDark.text },
+  errorText: { backgroundColor: 'rgba(239,68,68,0.16)' },
+  cancelBtn: { backgroundColor: ChatDark.surfaceAlt },
+  cancelText: { color: ChatDark.textSub },
 });

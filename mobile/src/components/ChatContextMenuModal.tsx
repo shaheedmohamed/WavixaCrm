@@ -12,10 +12,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatAvatar } from './ChatAvatar';
 import { useNow } from '../hooks/useNow';
 import { Conversation } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ChatContextMenuModalProps {
-  conversation: Conversation | null;
+  conversations: Conversation[];
   isMuted: boolean;
   isFavorite: boolean;
   isMarkedUnread: boolean;
@@ -23,12 +24,14 @@ interface ChatContextMenuModalProps {
   currentUserId?: number;
   isAgent?: boolean;
   onClose: () => void;
-  onTogglePin: (conv: Conversation) => void;
-  onToggleArchive: (conv: Conversation) => void;
-  onMute: (conv: Conversation, duration: number | 'forever' | null) => void;
-  onToggleFavorite: (conv: Conversation) => void;
-  onToggleUnread: (conv: Conversation) => void;
-  onOpenAddToList: (conv: Conversation) => void;
+  onTogglePin: (convs: Conversation[]) => void;
+  onPickCustomAvatar: (convs: Conversation[]) => void;
+  onRemoveCustomAvatar: (convs: Conversation[]) => void;
+  onToggleArchive: (convs: Conversation[]) => void;
+  onMute: (convs: Conversation[], duration: number | 'forever' | null) => void;
+  onToggleFavorite: (convs: Conversation[]) => void;
+  onToggleUnread: (convs: Conversation[]) => void;
+  onOpenAddToList: (convs: Conversation[]) => void;
   onEnterSelectMode: (conv: Conversation) => void;
   onClaim?: (conv: Conversation) => void;
   onTransfer?: (conv: Conversation) => void;
@@ -38,13 +41,15 @@ interface ChatContextMenuModalProps {
 }
 
 export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
-  conversation,
+  conversations,
   isMuted,
   isFavorite,
   isMarkedUnread,
   canArchive,
   onClose,
   onTogglePin,
+  onPickCustomAvatar,
+  onRemoveCustomAvatar,
   onToggleArchive,
   onMute,
   onToggleFavorite,
@@ -60,37 +65,47 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   isAgent,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [showMuteStep, setShowMuteStep] = useState(false);
-  const now = useNow(30_000, !!conversation);
+  const count = conversations.length;
+  const single = count === 1 ? conversations[0] : null;
+  const now = useNow(30_000, count > 0);
 
   useEffect(() => {
-    if (!conversation) {
+    if (count === 0) {
       Promise.resolve().then(() => setShowMuteStep(false));
     }
-  }, [conversation]);
+  }, [count]);
 
-  if (!conversation) return null;
+  if (count === 0) return null;
 
-  const title =
-    conversation.contact_name ||
-    (conversation.contact_username ? `@${conversation.contact_username}` : null) ||
-    (conversation.contact_phone ? `+${conversation.contact_phone}` : 'عميل واتساب');
+  const title = single
+    ? single.contact_name ||
+      (single.contact_username ? `@${single.contact_username}` : null) ||
+      (single.contact_phone ? `+${single.contact_phone}` : 'عميل واتساب')
+    : `${count} محادثة محددة`;
 
-  const isArchived = Boolean(conversation.archived_at);
-  const isPinned = Boolean(conversation.is_pinned);
-  const hasUnread = (conversation.unread_count || 0) > 0 || isMarkedUnread;
+  // Multi-select semantics: a toggle acts on every selected chat — when the
+  // flag differs inside the set, the action sets it for all (WhatsApp rule).
+  const isArchived = conversations.every((c) => Boolean(c.archived_at));
+  const isPinned = conversations.every((c) => Boolean(c.is_pinned));
+  const anyCustomAvatar = conversations.some((c) => Boolean(c.custom_avatar));
+  const allReadAndUnmarked = conversations.every(
+    (c) => (c.unread_count || 0) === 0 && !c.marked_unread
+  );
+  const hasUnread = !allReadAndUnmarked || isMarkedUnread;
   const isSnoozed =
-    !!conversation.snoozed_until &&
-    new Date(conversation.snoozed_until).getTime() > now;
+    !!single?.snoozed_until &&
+    new Date(single.snoozed_until).getTime() > now;
 
   // Distribution actions — same rules as the web desk: groups are never
   // exclusively held; agents claim unassigned work and can only act on the
-  // chats they hold, while owners can manage anything.
-  const isGroup = Boolean(conversation.is_group);
-  const heldByMe = Boolean(currentUserId && conversation.assigned_agent_id === currentUserId);
-  const canClaim = Boolean(isAgent && !conversation.assigned_agent_id && !isGroup && onClaim);
-  const canTransfer = Boolean(!isGroup && onTransfer && (!isAgent || heldByMe));
-  const canResolve = Boolean(!isGroup && onResolve && (!isAgent || heldByMe));
+  // chats they hold, while owners can manage anything. Single chat only.
+  const isGroup = Boolean(single?.is_group);
+  const heldByMe = Boolean(currentUserId && single?.assigned_agent_id === currentUserId);
+  const canClaim = Boolean(single && isAgent && !single.assigned_agent_id && !isGroup && onClaim);
+  const canTransfer = Boolean(single && !isGroup && onTransfer && (!isAgent || heldByMe));
+  const canResolve = Boolean(single && !isGroup && onResolve && (!isAgent || heldByMe));
 
   const muteDurations: { label: string; sub: string; value: number | 'forever' }[] = [
     { label: '٨ ساعات', sub: 'كتم الإشعارات مؤقتاً خلال الدوام', value: 8 * 3600 * 1000 },
@@ -102,24 +117,38 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}
+          style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}
           onPress={(e) => e.stopPropagation()}
         >
-          <View style={styles.handle} />
+          <View style={[styles.handle, dark && dl.handle]} />
 
-          <View style={styles.convHeader}>
-            <ChatAvatar conversation={conversation} title={title} size={46} badge />
+          <View style={[styles.convHeader, dark && dl.convHeader]}>
+            {single ? (
+              <ChatAvatar conversation={single} title={title} size={46} badge dark={dark} />
+            ) : (
+              <View style={styles.stackWrap}>
+                {conversations.slice(0, 3).map((c, i) => (
+                  <View
+                    key={c.id}
+                    style={[styles.stackItem, dark && dl.stackItem, i > 0 && { marginRight: -14 }]}
+                  >
+                    <ChatAvatar conversation={c} title={c.contact_name || ' '} size={34} dark={dark} />
+                  </View>
+                ))}
+              </View>
+            )}
             <View style={styles.convInfo}>
-              <Text style={styles.convTitle} numberOfLines={1}>
+              <Text style={[styles.convTitle, dark && dl.convTitle]} numberOfLines={1}>
                 {title}
               </Text>
-              <Text style={styles.convSub} numberOfLines={1}>
-                {conversation.contact_phone ? `+${conversation.contact_phone}` : 'محادثة واتساب'}
-                {conversation.session?.device_name ? ` • ${conversation.session.device_name}` : ''}
+              <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>
+                {single
+                  ? `${single.contact_phone ? `+${single.contact_phone}` : 'محادثة واتساب'}${single.session?.device_name ? ` • ${single.session.device_name}` : ''}`
+                  : 'إجراءات جماعية على كل المحدد'}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-              <Ionicons name="close" size={20} color="#667781" />
+            <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
+              <Ionicons name="close" size={20} color={dark ? ChatDark.meta : '#667781'} />
             </TouchableOpacity>
           </View>
 
@@ -131,134 +160,182 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                   style={styles.backSubBtn}
                   hitSlop={8}
                 >
-                  <Ionicons name="arrow-forward" size={20} color="#111B21" />
+                  <Ionicons name="arrow-forward" size={20} color={dark ? ChatDark.text : '#111B21'} />
                 </TouchableOpacity>
-                <Text style={styles.muteTitle}>كتم إشعارات هذه المحادثة لمدة...</Text>
+                <Text style={[styles.muteTitle, dark && dl.muteTitle]}>كتم إشعارات هذه المحادثة لمدة...</Text>
               </View>
 
               {muteDurations.map((opt) => (
                 <TouchableOpacity
                   key={opt.label}
-                  style={styles.muteOption}
+                  style={[styles.muteOption, dark && dl.muteOption]}
                   onPress={() => {
-                    onMute(conversation, opt.value);
+                    onMute(conversations, opt.value);
                     setShowMuteStep(false);
                     onClose();
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={styles.muteOptIcon}>
+                  <View style={[styles.muteOptIcon, dark && dl.muteOptIcon]}>
                     <MaterialCommunityIcons name="bell-off-outline" size={20} color={Colors.primary} />
                   </View>
                   <View style={styles.muteOptTextWrap}>
-                    <Text style={styles.muteOptLabel}>{opt.label}</Text>
-                    <Text style={styles.muteOptSub}>{opt.sub}</Text>
+                    <Text style={[styles.muteOptLabel, dark && dl.muteOptLabel]}>{opt.label}</Text>
+                    <Text style={[styles.muteOptSub, dark && dl.muteOptSub]}>{opt.sub}</Text>
                   </View>
                 </TouchableOpacity>
               ))}
             </View>
           ) : (
             <View style={styles.actionsList}>
-              {canClaim && (
+              {canClaim && single && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onClaim?.(conversation);
+                    onClaim?.(single);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#E8F8F5' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(0,168,132,0.16)' : '#E8F8F5' }]}>
                     <MaterialCommunityIcons
                       name="hand-back-right-outline"
                       size={20}
-                      color={Colors.primaryDark}
+                      color={dark ? '#00A884' : Colors.primaryDark}
                     />
                   </View>
-                  <Text style={styles.actionLabel}>استلام المحادثة</Text>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>استلام المحادثة</Text>
                 </TouchableOpacity>
               )}
 
-              {canTransfer && (
+              {canTransfer && single && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onTransfer?.(conversation);
+                    onTransfer?.(single);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#EEF2FF' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' }]}>
                     <MaterialCommunityIcons
                       name="account-switch-outline"
                       size={20}
                       color="#4F46E5"
                     />
                   </View>
-                  <Text style={styles.actionLabel}>تحويل لموظف</Text>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>تحويل لموظف</Text>
                 </TouchableOpacity>
               )}
 
-              {canResolve && (
+              {canResolve && single && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onResolve?.(conversation);
+                    onResolve?.(single);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#ECFDF5' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(5,150,105,0.16)' : '#ECFDF5' }]}>
                     <MaterialCommunityIcons
                       name="check-circle-outline"
                       size={20}
                       color="#059669"
                     />
                   </View>
-                  <Text style={styles.actionLabel}>إنهاء المحادثة (مكتمل)</Text>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>إنهاء المحادثة (مكتمل)</Text>
                 </TouchableOpacity>
               )}
 
-              {(canClaim || canTransfer || canResolve) && <View style={styles.divider} />}
+              {(canClaim || canTransfer || canResolve) && <View style={[styles.divider, dark && dl.divider]} />}
 
               <TouchableOpacity
                 style={styles.actionRow}
                 onPress={() => {
                   onClose();
-                  onTogglePin(conversation);
+                  onTogglePin(conversations);
                 }}
                 activeOpacity={0.7}
               >
-                <View style={[styles.iconBox, { backgroundColor: '#E8F8F5' }]}>
+                <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(0,168,132,0.16)' : '#E8F8F5' }]}>
                   <MaterialCommunityIcons
                     name={isPinned ? 'pin-off-outline' : 'pin-outline'}
                     size={20}
-                    color={Colors.primaryDark}
+                    color={dark ? '#00A884' : Colors.primaryDark}
                   />
                 </View>
-                <Text style={styles.actionLabel}>
-                  {isPinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة'}
+                <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                  {single
+                    ? isPinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة'
+                    : isPinned ? 'إلغاء تثبيت المحددة' : 'تثبيت المحددة'}
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.actionRow}
+                onPress={() => {
+                  onClose();
+                  onPickCustomAvatar(conversations);
+                }}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(8,145,178,0.18)' : '#ECFEFF' }]}>
+                  <MaterialCommunityIcons
+                    name={anyCustomAvatar ? 'image-edit-outline' : 'image-outline'}
+                    size={20}
+                    color="#0891B2"
+                  />
+                </View>
+                <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                  {anyCustomAvatar
+                    ? single ? 'تغيير صورة التمييز' : 'تغيير صورة التمييز للمحددة'
+                    : single ? 'تميّز بصورة' : 'تميّز المحددة بصورة واحدة'}
+                </Text>
+              </TouchableOpacity>
+
+              {anyCustomAvatar ? (
+                <TouchableOpacity
+                  style={styles.actionRow}
+                  onPress={() => {
+                    onClose();
+                    onRemoveCustomAvatar(conversations);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(225,29,72,0.16)' : '#FFF1F2' }]}>
+                    <MaterialCommunityIcons
+                      name="image-off-outline"
+                      size={20}
+                      color="#E11D48"
+                    />
+                  </View>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                    {single ? 'إزالة صورة التمييز' : 'إزالة صورة التمييز عن المحددة'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
 
               {canArchive && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onToggleArchive(conversation);
+                    onToggleArchive(conversations);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#EFF6FF' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(37,99,235,0.18)' : '#EFF6FF' }]}>
                     <MaterialCommunityIcons
                       name={isArchived ? 'archive-arrow-up-outline' : 'archive-arrow-down-outline'}
                       size={20}
                       color="#2563EB"
                     />
                   </View>
-                  <Text style={styles.actionLabel}>
-                    {isArchived ? 'إلغاء الأرشفة' : 'أرشفة المحادثة'}
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                    {isArchived
+                      ? single ? 'إلغاء الأرشفة' : 'إلغاء أرشفة المحددة'
+                      : single ? 'أرشفة المحادثة' : 'أرشفة المحددة'}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -268,25 +345,25 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 onPress={() => {
                   if (isMuted) {
                     onClose();
-                    onMute(conversation, null);
+                    onMute(conversations, null);
                   } else {
                     setShowMuteStep(true);
                   }
                 }}
                 activeOpacity={0.7}
               >
-                <View style={[styles.iconBox, { backgroundColor: '#FEF3C7' }]}>
+                <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(217,119,6,0.22)' : '#FEF3C7' }]}>
                   <MaterialCommunityIcons
                     name={isMuted ? 'bell-ring-outline' : 'bell-off-outline'}
                     size={20}
                     color="#D97706"
                   />
                 </View>
-                <Text style={styles.actionLabel}>
-                  {isMuted ? 'إلغاء كتم الإشعارات' : 'كتم الإشعارات'}
+                <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                  {isMuted ? 'إلغاء كتم الإشعارات' : single ? 'كتم الإشعارات' : 'كتم إشعارات المحددة'}
                 </Text>
                 {!isMuted && (
-                  <Ionicons name="chevron-back" size={18} color="#8696A0" />
+                  <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
                 )}
               </TouchableOpacity>
 
@@ -294,63 +371,65 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 style={styles.actionRow}
                 onPress={() => {
                   onClose();
-                  onToggleFavorite(conversation);
+                  onToggleFavorite(conversations);
                 }}
                 activeOpacity={0.7}
               >
-                <View style={[styles.iconBox, { backgroundColor: '#FFE4E6' }]}>
+                <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(225,29,72,0.16)' : '#FFE4E6' }]}>
                   <Ionicons
                     name={isFavorite ? 'heart-dislike-outline' : 'heart-outline'}
                     size={20}
                     color="#E11D48"
                   />
                 </View>
-                <Text style={styles.actionLabel}>
-                  {isFavorite ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}
+                <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                  {isFavorite
+                    ? single ? 'إزالة من المفضلة' : 'إزالة المحددة من المفضلة'
+                    : single ? 'إضافة إلى المفضلة' : 'إضافة المحددة إلى المفضلة'}
                 </Text>
               </TouchableOpacity>
 
-              {onSnooze && (
+              {single && onSnooze && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onSnooze(conversation);
+                    onSnooze(single);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#EEF2FF' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(99,102,241,0.18)' : '#EEF2FF' }]}>
                     <MaterialCommunityIcons
                       name={isSnoozed ? 'alarm-off' : 'alarm-snooze'}
                       size={20}
                       color="#6366F1"
                     />
                   </View>
-                  <Text style={styles.actionLabel}>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
                     {isSnoozed ? 'إدارة التأجيل / إلغاؤه' : 'ذكّرني لاحقاً (تأجيل)'}
                   </Text>
-                  <Ionicons name="chevron-back" size={18} color="#8696A0" />
+                  <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
                 </TouchableOpacity>
               )}
 
-              {onOpenNotes && (
+              {single && onOpenNotes && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onOpenNotes(conversation);
+                    onOpenNotes(single);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#FFFBEA' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(234,179,8,0.16)' : '#FFFBEA' }]}>
                     <MaterialCommunityIcons
                       name="note-text-outline"
                       size={20}
-                      color="#92700C"
+                      color={dark ? '#E3B94F' : '#92700C'}
                     />
                   </View>
-                  <Text style={styles.actionLabel}>ملاحظات داخلية</Text>
-                  <Ionicons name="chevron-back" size={18} color="#8696A0" />
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>ملاحظات داخلية</Text>
+                  <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
                 </TouchableOpacity>
               )}
 
@@ -358,62 +437,69 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 style={styles.actionRow}
                 onPress={() => {
                   onClose();
-                  onOpenAddToList(conversation);
+                  onOpenAddToList(conversations);
                 }}
                 activeOpacity={0.7}
               >
-                <View style={[styles.iconBox, { backgroundColor: '#F3E8FF' }]}>
+                <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(124,58,237,0.18)' : '#F3E8FF' }]}>
                   <MaterialCommunityIcons
                     name="playlist-plus"
                     size={22}
                     color="#7C3AED"
                   />
                 </View>
-                <Text style={styles.actionLabel}>إضافة إلى قائمة أو فلتر</Text>
-                <Ionicons name="chevron-back" size={18} color="#8696A0" />
+                <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                  {single ? 'إضافة إلى قائمة أو فلتر' : 'إضافة المحددة إلى قائمة أو فلتر'}
+                </Text>
+                <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
               </TouchableOpacity>
 
-              {(conversation.unread_count || 0) === 0 && (
+              {conversations.every((c) => (c.unread_count || 0) === 0) && (
                 <TouchableOpacity
                   style={styles.actionRow}
                   onPress={() => {
                     onClose();
-                    onToggleUnread(conversation);
+                    onToggleUnread(conversations);
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconBox, { backgroundColor: '#F0F2F5' }]}>
+                  <View style={[styles.iconBox, { backgroundColor: dark ? ChatDark.surfaceAlt : '#F0F2F5' }]}>
                     <MaterialCommunityIcons
                       name={hasUnread ? 'email-open-outline' : 'email-mark-as-unread'}
                       size={20}
-                      color="#54656F"
+                      color={dark ? ChatDark.meta : '#54656F'}
                     />
                   </View>
-                  <Text style={styles.actionLabel}>
-                    {hasUnread ? 'تمييز كمقروءة' : 'تمييز كغير مقروءة'}
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                    {hasUnread
+                      ? single ? 'تمييز كمقروءة' : 'تمييز المحددة كمقروءة'
+                      : single ? 'تمييز كغير مقروءة' : 'تمييز المحددة كغير مقروءة'}
                   </Text>
                 </TouchableOpacity>
               )}
 
-              <View style={styles.divider} />
-
-              <TouchableOpacity
-                style={styles.actionRow}
-                onPress={() => {
-                  onClose();
-                  onEnterSelectMode(conversation);
-                }}
-                activeOpacity={0.7}
-              >
-                <View style={[styles.iconBox, { backgroundColor: '#F0F2F5' }]}>
-                  <MaterialCommunityIcons
-                    name="checkbox-multiple-marked-outline"
-                    size={20}
-                    color="#111B21"
-                  />
-                </View>
-                <Text style={styles.actionLabel}>تحديد عدة محادثات</Text>
-              </TouchableOpacity>
+              {single && (
+                <>
+                  <View style={[styles.divider, dark && dl.divider]} />
+                  <TouchableOpacity
+                    style={styles.actionRow}
+                    onPress={() => {
+                      onClose();
+                      onEnterSelectMode(single);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.iconBox, { backgroundColor: dark ? ChatDark.surfaceAlt : '#F0F2F5' }]}>
+                      <MaterialCommunityIcons
+                        name="checkbox-multiple-marked-outline"
+                        size={20}
+                        color={dark ? ChatDark.text : '#111B21'}
+                      />
+                    </View>
+                    <Text style={[styles.actionLabel, dark && dl.actionLabel]}>تحديد عدة محادثات</Text>
+                  </TouchableOpacity>
+                </>
+              )}
             </View>
           )}
         </Pressable>
@@ -479,6 +565,17 @@ const styles = StyleSheet.create({
   },
   actionsList: {
     paddingVertical: 2,
+  },
+  stackWrap: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    width: 62,
+    justifyContent: 'center',
+  },
+  stackItem: {
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   actionRow: {
     flexDirection: 'row-reverse',
@@ -560,4 +657,24 @@ const styles = StyleSheet.create({
     color: '#667781',
     marginTop: 1,
   },
+});
+
+
+// «الوضع الداكن» — the sheet lifts to ChatDark.surface; pastel icon chips
+// become translucent accent tints so they still read on the dark panel.
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  handle: { backgroundColor: ChatDark.hairline },
+  convTitle: { color: ChatDark.text },
+  convSub: { color: ChatDark.textSub },
+  muteTitle: { color: ChatDark.text },
+  muteOptIcon: { backgroundColor: ChatDark.surfaceAlt },
+  muteOptLabel: { color: ChatDark.text },
+  muteOptSub: { color: ChatDark.textSub },
+  actionLabel: { color: ChatDark.text },
+  divider: { backgroundColor: ChatDark.hairline },
+  convHeader: { borderBottomColor: ChatDark.hairline },
+  closeBtn: { backgroundColor: ChatDark.surfaceAlt },
+  stackItem: { borderColor: ChatDark.surface },
+  muteOption: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
 });

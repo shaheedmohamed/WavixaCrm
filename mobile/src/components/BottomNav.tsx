@@ -12,7 +12,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 
 export type BottomTabType = 'chats' | 'statuses' | 'starred' | 'shortcuts' | 'settings';
 
@@ -93,6 +93,7 @@ interface BottomNavProps {
   // Shows the floating hint bubble over the shortcuts tab until the guide
   // screen has been opened at least once.
   guideHintVisible?: boolean;
+  dark?: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
@@ -103,12 +104,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   totalUnread = 0,
   showStatuses = false,
   guideHintVisible = false,
+  dark = false,
 }) => {
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 6);
+  const inactiveColor = dark ? ChatDark.meta : '#8696A0';
 
   return (
-    <View style={[styles.navBar, { paddingBottom: bottomInset, height: 58 + insets.bottom }]}>
+    <View style={[styles.navBar, dark && dl.navBar, { paddingBottom: bottomInset, height: 58 + insets.bottom }]}>
       {/* 1. Chats (Rightmost in RTL) */}
       <TouchableOpacity
         style={styles.tabItem}
@@ -121,7 +124,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <MaterialCommunityIcons
             name={activeTab === 'chats' ? 'chat' : 'chat-outline'}
             size={22}
-            color={activeTab === 'chats' ? Colors.primary : '#8696A0'}
+            color={activeTab === 'chats' ? Colors.primary : inactiveColor}
           />
           {totalUnread > 0 && (
             <View style={styles.tabBadge}>
@@ -134,6 +137,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <Text
           style={[
             styles.tabLabel,
+            dark && dl.tabLabel,
             activeTab === 'chats' && styles.tabLabelActive,
           ]}
         >
@@ -154,11 +158,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <MaterialCommunityIcons
           name={activeTab === 'statuses' ? 'circle-double' : 'circle-double'}
           size={21}
-          color={activeTab === 'statuses' ? Colors.primary : '#8696A0'}
+          color={activeTab === 'statuses' ? Colors.primary : inactiveColor}
         />
         <Text
           style={[
             styles.tabLabel,
+            dark && dl.tabLabel,
             activeTab === 'statuses' && styles.tabLabelActive,
           ]}
         >
@@ -179,11 +184,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <Ionicons
           name={activeTab === 'starred' ? 'star' : 'star-outline'}
           size={21}
-          color={activeTab === 'starred' ? Colors.primary : '#8696A0'}
+          color={activeTab === 'starred' ? Colors.primary : inactiveColor}
         />
         <Text
           style={[
             styles.tabLabel,
+            dark && dl.tabLabel,
             activeTab === 'starred' && styles.tabLabelActive,
           ]}
         >
@@ -195,7 +201,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       {/* 4. Center Floating Action Button (New Chat) */}
       <View style={styles.fabContainer}>
         <TouchableOpacity
-          style={styles.fab}
+          style={[styles.fab, dark && dl.fab]}
           onPress={onNewChatPress}
           activeOpacity={0.85}
         >
@@ -215,13 +221,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <MaterialCommunityIcons
             name="gesture-swipe"
             size={21}
-            color={activeTab === 'shortcuts' || guideHintVisible ? Colors.primary : '#8696A0'}
+            color={activeTab === 'shortcuts' || guideHintVisible ? Colors.primary : inactiveColor}
           />
           {guideHintVisible && <GuideHintRing />}
         </View>
         <Text
           style={[
             styles.tabLabel,
+            dark && dl.tabLabel,
             activeTab === 'shortcuts' && styles.tabLabelActive,
           ]}
         >
@@ -244,11 +251,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         <Ionicons
           name={activeTab === 'settings' ? 'settings-sharp' : 'settings-outline'}
           size={21}
-          color={activeTab === 'settings' ? Colors.primary : '#8696A0'}
+          color={activeTab === 'settings' ? Colors.primary : inactiveColor}
         />
         <Text
           style={[
             styles.tabLabel,
+            dark && dl.tabLabel,
             activeTab === 'settings' && styles.tabLabelActive,
           ]}
         >
@@ -411,4 +419,13 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.headerBg,
     marginTop: -1,
   },
+});
+
+// «الوضع الداكن» — the bar lifts to ChatDark.surface (same strip the chat
+// composer uses); the fab keeps the brand green, its ring now matches the
+// bar so the cutout illusion survives on dark.
+const dl = StyleSheet.create({
+  navBar: { backgroundColor: ChatDark.surface, borderTopColor: ChatDark.hairline },
+  tabLabel: { color: ChatDark.meta },
+  fab: { borderColor: ChatDark.surface },
 });

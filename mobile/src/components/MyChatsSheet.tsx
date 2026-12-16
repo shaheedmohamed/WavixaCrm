@@ -20,7 +20,8 @@ import {
 } from './SwipeableConversationRow';
 import { chatService } from '../services/chatService';
 import { Conversation } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface MyChatsSheetProps {
   visible: boolean;
@@ -47,6 +48,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
   snoozedConvId,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [items, setItems] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -180,18 +182,19 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
         <SwipeableConversationRow
           leftActions={leftActions}
           rightActions={rightActions}
+          dark={dark}
         >
           <TouchableOpacity
-            style={styles.row}
+            style={[styles.row, dark && dl.row]}
             activeOpacity={0.75}
             onPress={() => onOpenConversation(item)}
           >
-            <ChatAvatar conversation={item} title={convTitle(item)} size={38} />
+            <ChatAvatar conversation={item} title={convTitle(item)} size={38} dark={dark} />
             <View style={styles.rowText}>
-              <Text style={styles.rowName} numberOfLines={1}>
+              <Text style={[styles.rowName, dark && dl.rowName]} numberOfLines={1}>
                 {convTitle(item)}
               </Text>
-              <Text style={styles.rowMsg} numberOfLines={1}>
+              <Text style={[styles.rowMsg, dark && dl.rowMsg]} numberOfLines={1}>
                 {item.last_message || 'لا توجد رسائل'}
               </Text>
             </View>
@@ -221,7 +224,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
         </SwipeableConversationRow>
       );
     },
-    [resolvingIds, resolvingAll, onSnooze, onOpenConversation, handleResolveOne]
+    [resolvingIds, resolvingAll, onSnooze, onOpenConversation, handleResolveOne, dark]
   );
 
   return (
@@ -238,27 +241,27 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
           {/* Full-screen dismiss layer sits BEHIND the card as a sibling —
               taps on the card never reach it. */}
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-          <View style={[styles.card, { top: insets.top + 54 }]}>
-            <View style={styles.cardTail} />
+          <View style={[styles.card, dark && dl.card, { top: insets.top + 54 }]}>
+            <View style={[styles.cardTail, dark && dl.cardTail]} />
 
             <View style={styles.cardHeader}>
               <View style={styles.cardHeaderRight}>
                 <MaterialCommunityIcons
                   name="account-multiple-outline"
                   size={17}
-                  color={Colors.primaryDark}
+                  color={dark ? '#00A884' : Colors.primaryDark}
                 />
-                <Text style={styles.cardTitle}>محادثاتي</Text>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>محادثاتي</Text>
                 <View style={styles.countChip}>
                   <Text style={styles.countChipText}>{items.length}</Text>
                 </View>
               </View>
               <TouchableOpacity onPress={onClose} hitSlop={8} activeOpacity={0.7}>
-                <Ionicons name="close" size={19} color="#8696A0" />
+                <Ionicons name="close" size={19} color={dark ? ChatDark.meta : '#8696A0'} />
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.hintText}>
+            <Text style={[styles.hintText, dark && dl.hintText]}>
               اسحب شمال للإنهاء ويمين للتذكير — أو دوس على الشات تفتحه
             </Text>
 
@@ -268,7 +271,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
               </View>
             ) : loadError ? (
               <View style={styles.stateBox}>
-                <Text style={styles.stateText}>{loadError}</Text>
+                <Text style={[styles.stateText, dark && dl.stateText]}>{loadError}</Text>
               </View>
             ) : items.length === 0 ? (
               <View style={styles.stateBox}>
@@ -277,7 +280,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
                   size={26}
                   color="#00A884"
                 />
-                <Text style={styles.stateText}>
+                <Text style={[styles.stateText, dark && dl.stateText]}>
                   مفيش محادثات مفتوحة معاك دلوقتي
                 </Text>
               </View>
@@ -287,7 +290,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
                 keyExtractor={(c) => String(c.id)}
                 renderItem={renderRow}
                 style={styles.list}
-                ItemSeparatorComponent={() => <View style={styles.separator} />}
+                ItemSeparatorComponent={() => <View style={[styles.separator, dark && dl.separator]} />}
                 showsVerticalScrollIndicator={false}
               />
             )}
@@ -469,4 +472,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 14,
   },
+});
+
+
+// «الوضع الداكن» — the floating card lifts to ChatDark.surface with its
+// speech-bubble tail matching so it still reads attached to the header pill.
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.surface },
+  cardTail: { borderBottomColor: ChatDark.surface },
+  cardTitle: { color: ChatDark.text },
+  hintText: { color: ChatDark.meta },
+  separator: { backgroundColor: ChatDark.hairline },
+  row: { backgroundColor: ChatDark.surface },
+  rowName: { color: ChatDark.text },
+  rowMsg: { color: ChatDark.meta },
+  stateText: { color: ChatDark.meta },
 });

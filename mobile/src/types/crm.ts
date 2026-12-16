@@ -31,6 +31,10 @@ export interface Conversation {
   contact_avatar?: string | null;
   is_group?: boolean;
   is_pinned?: boolean;
+  // When the pin was placed — the pinned block orders by this (frozen), so
+  // new messages never move a pinned row out of its slot.
+  pinned_at?: string | null;
+  created_at?: string | null;
   pinned_message_id?: number | null;
   pin_expires_at?: string | null;
   archived_at?: string | null;
@@ -78,6 +82,9 @@ export interface Conversation {
   // Server-side "mark as unread" flag (1/0 subquery like is_muted) — makes
   // the manual mark show up in the unread filter and on other devices.
   marked_unread?: number | null;
+  // Per-user «تميّز بصورة» — storage path of the picked image that replaces
+  // this contact's avatar for me only (served through /crm/avatar/{id}).
+  custom_avatar?: string | null;
 }
 
 export interface ConversationNote {
@@ -228,11 +235,24 @@ export interface TextOverlayItem {
   fontSizeRatio: number;
 }
 
+export interface EmojiStickerItem {
+  id: string;
+  emoji: string;
+  /** Normalized center position (0..1) inside the displayed image. */
+  x: number;
+  y: number;
+  /** Sticker size relative to min(image width, height). */
+  sizeRatio: number;
+  /** Radians — same sign as RN rotateZ (clockwise positive). */
+  angle?: number;
+}
+
 export interface MediaEditSpec {
   rotation?: number;
   crop?: CropRect;
   strokes?: DrawStroke[];
   texts?: TextOverlayItem[];
+  emojis?: EmojiStickerItem[];
   trimStart?: number;
   trimEnd?: number;
   duration?: number;

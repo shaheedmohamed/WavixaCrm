@@ -539,17 +539,30 @@ module stays disabled (`expo.modules.updates.ENABLED=false` in the manifest).
 - Old builds without the gate (≤ vc6) ignore the system — the first gated
   build still ships manually once; every release after that self-installs.
 
-### Push sound gotcha (2026-11-30) — channel v3
+### Push sound gotcha (2026-11-30, updated 2026-12-16) — channel v4
 
 Android notification-channel sound is **immutable once created** and must
 reference a `res/raw/<name>` resource — `assets/` files are invisible to
 the OS. `wavixa_messages_v2` shipped pointing at `notify_tone` while only
 `notify_ding.wav`/`ringtone.wav` were in `res/raw` → silent channel locked
-on every install. Now on `wavixa_messages_v3` (CHANNEL_ID in
+on every install. Now on `wavixa_messages_v4` (CHANNEL_ID in
 `mobile/src/services/notifications.ts` MUST stay in sync with the two
 `channel_id` literals in `backend/app/Services/ExpoPushService.php`) with
-`res/raw/notify_tone.wav` present. Any future sound change needs a NEW
-channel id in both places — same trap as v1→v2.
+**no `sound` option** — maps to `Settings.System.DEFAULT_NOTIFICATION_URI`,
+the phone's normal tone. Any future sound change needs a NEW channel id
+in both places — same trap as v1→v2.
+
+2026-12-16 rework (owner request): `notify_tone.wav` is GONE — deleted from
+assets, `app.json` sounds, the in-app `notifySound.ts` player (now chat-
+only `chat_incoming.wav`), and the FCM payloads (Android `sound` removed,
+APNs `'default'`). The foreground `setNotificationHandler` no longer
+swallows message pushes — it posts the real tray banner (`shouldShowBanner
+/List/PlaySound: true`) so notifications arrive while the app is open;
+SILENT only for a stale-account `user_id` or the currently-open
+conversation (`setActiveConversationId` from index.tsx — the in-chat tone
+covers it). `callPush.ts handleMessagePushData` returns early when
+`AppState === 'active'` BEFORE `dropOsCopy` — the handler-posted banner
+must not be stripped (a Notifee card on top would double-notify).
 
 Also: `ExpoPushService::notifyIncoming` buffers expanded lines in the DB
 cache — that `cache` table deadlocks under webhook bursts; keep the buffer
@@ -638,6 +651,18 @@ After engine changes: `npm run build` there, then
   `resolved_at` — the row shows on top with its «✓ مكتمل» badge (agents
   keep the strict resolved exclusion: their pool is workflow-driven).
   Archive/snooze still hide pinned chats — an explicit hide beats the pin.
+- **Pin order is FROZEN (2026-12-16, owner request).** `pinned_at` (new
+  column, seeded `= last_message_at` so existing pins kept their order)
+  anchors a chat's slot in the pinned block; `getConversations` orders
+  `is_pinned DESC → CASE WHEN is_pinned THEN COALESCE(pinned_at,
+  created_at) ELSE last_message_at END DESC → id DESC` (waiting/snoozed
+  scopes untouched). Set it everywhere a pin can land:
+  `CrmController::pinConversation`, webhook `chatPinned` (pin/unpin),
+  historySync's set-only pin apply (only when `pinned_at` is still NULL —
+  replays must not re-stamp), and `WhatsAppLidResolver` twin merge
+  (survivor inherits the twin's pin time). The mobile
+  `sortConversations`/`handleTogglePin` and `CrmChat.vue` upsert/pinConv
+  comparators mirror it — never re-sort pinned rows by `last_message_at`.
 - `sendMessage`/`sendMedia`/`forwardToConversation` merge
   `humanSendReopenPatch()` into the conversation update: a CRM human send
   reopens a resolved chat AND re-pools it (`resolved_at/resolved_by/
@@ -647,6 +672,56 @@ After engine changes: `npm run build` there, then
   sends can reopen. Agents were already covered via `attemptClaim`
   (claim-as-mine); this mainly fixed owner sends, which used to leave the
   chat invisible in «الشاتات» forever.
+
+## Per-user «تميّز بصورة» — custom chat avatar (2026-12-16)
+
+A long-press menu pick replaces a contact's profile picture for the picking
+user ONLY — it must render byte-for-byte like a real avatar (owner's rule:
+«ما احس باى حاجه كانها صوره البروفايل» — no badge/marker ever).
+
+- `crm_conversation_custom_avatars (conversation_id, user_id, image_path)`
+  mirrors the `crm_conversation_mutes` shape — set/remove fans out to every
+  session/LID twin row; `WhatsAppLidResolver::mergeConversationInto`
+  re-points rows (survivor's pick wins on collision).
+- **Serving is the key trick:** `streamAvatar` (`/api/crm/avatar/{id}`)
+  looks up the user's custom path BY `contact_jid` and serves it before the
+  normal local/CDN fallback — so EVERY existing avatar render (mobile
+  `ChatAvatar`, chat header, peek modal, web `avatarSrc`) shows it with
+  zero rendering changes.
+- `setConversationAvatar` normalizes the pick through GD to a 320²
+  center-cropped jpeg at `storage/app/avatars/custom/{user_id}/{sha1(jid)}-{time()}.jpg`.
+  The timestamp makes the path itself the cache-buster: re-picking the same
+  image still changes the `custom_avatar` marker that mobile `avatarSrc`
+  hashes into `?v=` (and the web `<img>` `v=` param). Old files are
+  unlinked on re-pick/remove.
+- `getConversations` exposes `custom_avatar` via the same
+  contact_jid-join addSelect as `is_muted`. Mobile
+  `convRowChanged` must diff `custom_avatar` (and `contact_avatar`) or the
+  memoized row keeps the stale picture on poll.
+- Mobile: «تميّز بصورة»/«تغيير صورة التمييز» + «إزالة صورة التمييز» rows in
+  `ChatContextMenuModal`; `expo-image-picker` square crop; upload via
+  `chatService.setConversationAvatar` (multipart `avatar` field); removal
+  via `DELETE /crm/conversations/{id}/custom-avatar`. Needs an APK build
+  to reach devices.
+
+## Chat-list selection UX + bulk avatar (2026-12-16)
+
+- **Long-press enters selection directly** — the context menu moved to the
+  ⋮ overflow in the top selection bar (replaces `Header` while
+  `selectionMode`), same pattern as message multi-select. The menu is also
+  still reachable per-chat via the swipe «المزيد» action.
+- `ChatContextMenuModal` takes `conversations[]`; bulk semantics are
+  all-or-nothing (`every()` for pin/archive state; remove-avatar shows when
+  ANY selected row has `custom_avatar`). Single-only rows (claim/transfer/
+  resolve/snooze/notes/select-mode) hide in multi mode.
+- **Bulk «تميّز بصورة»**: `POST /crm/conversations/custom-avatar`
+  (`conversation_ids[]` + `avatar`) normalizes ONE file and points every
+  selected conv's twin rows at it; `POST .../custom-avatar/remove` clears
+  them. Files are refcount-GC'd (`gcCustomAvatarFiles` unlinks only paths
+  no row still references — bulk paths may be shared).
+- Performance contract: long-press is pure local state; bulk actions patch
+  all convs in ONE `setConversations` pass + parallel `Promise.all`
+  service calls; selection clears after each bulk action.
 
 ## Resolved-chat reopen + orphan adoption (2026-11-30)
 
@@ -773,3 +848,44 @@ everything lags. Four real causes, all fixed app-side (ship via next
   data — the signal we never had when users reported the self-closing.
 - Routes re-cached after adding the ping route (`php artisan route:cache`
   — routes are now cached going forward; re-run after route edits).
+
+## Media composer emoji stickers (2026-12-16)
+
+`MediaComposerModal` gained the WhatsApp-style 4-icon toolbar (crop/rotate,
+emoji, Aa text, pen) — the emoji tool was the missing piece. App-side:
+`edit_spec.emojis[] = {emoji, x, y, sizeRatio, angle}` — draggable/pinch/
+rotate stickers via RNGH (`runOnJS(true)` — no reanimated shared values in
+that file), drag-to-trash zone at top-center also covers text overlays.
+
+Server-side (`CrmMediaEditService`): there is NO emoji-capable font on the
+box and Imagick has no pango coder — annotateImage can't draw emoji.
+Instead `resolveEmojiPng()` composites a raster: codepoints (FE0F/FE0E
+stripped) → Noto `png/128/emoji_u{cp}_{cp}.png` first, Twemoji
+`72x72/{cp}-{cp}.png` fallback, both cached under
+`storage/app/emoji_png/` (309 curated picker emojis pre-warmed; unknown
+ones lazy-fetch from jsdelivr on first use and cache forever). Rotate =
+`rotateImage` in DEGREES (spec ships radians — convert first). If the CDN
+is unreachable the sticker silently skips but the image still sends.
+
+## Chat keyboard "يقفل ويفتح لوحده" — root causes + fixes (2026-12-16)
+
+Android only drops+reopens the IME when (a) a transient window steals
+focus (toast/dialog/modal — IME auto-restores after) or (b) a synchronous
+Fabric/Yoga commit lands MID-IME-transition and cancels it (documented in
+ChatKeyboardSyncContainer). Fixes shipped:
+
+- `ChatInputBar`: `Clipboard.hasImageAsync` reads are DEFERRED while the
+  composer input is focused (inputFocusedRef) — the A13/OEM "pasted from
+  clipboard" toast was dropping+restoring the keyboard on EVERY system
+  clipboard write (`addClipboardListener`). Pending checks flush on blur.
+- `ChatKeyboardSyncContainer`: `setEmojiDockHeight` setState now gated to
+  emojiOpen || delta>56dp — suggestion-strip jitters (~40-56dp) fired a
+  React relayout per toggle mid-typing (the 12dp guard was leftover).
+- `handleToggleEmoji`: `focus()`/`Keyboard.dismiss()` moved OUT of the
+  setEmojiOpen updater (double-invoke hazard).
+
+Known unfixable-app-side: OEM IME focus blips (AppState churn documented
+in fa525b5), Gboard/Samsung suggestion-window popups. Recurring-capable
+foci left: `typing` row mount (in-flow, not absolute), CallScreen modal,
+recMode≠off unmounts the TextInput (180ms hold on mic FAB is intentional
+WA hold-to-record). If it recurs: log keyboard events + correlate.

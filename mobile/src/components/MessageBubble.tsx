@@ -31,7 +31,7 @@ import {
   videoThumbSrc,
 } from '../services/media';
 import { Conversation, MentionRef, Message } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
 
 interface MessageBubbleProps {
@@ -74,6 +74,8 @@ interface MessageBubbleProps {
   onPressMention?: (m: MentionRef) => void;
   // Tap on a phone number in the body — opens that customer's chat.
   onPressPhone?: (phone: string) => void;
+  /** WhatsApp-dark palette — on when the waDark wallpaper is active. */
+  dark?: boolean;
 }
 
 const SENDER_COLORS = [
@@ -84,6 +86,19 @@ const SENDER_COLORS = [
   '#7C3AED',
   '#0D9488',
   '#EA580C',
+];
+
+// Same hue order, softened for the dark canvas — saturated name colors read
+// harsh on #1D2F29 bubbles, so dark mode swaps in pastel variants (what
+// WhatsApp does in its own dark theme).
+const SENDER_COLORS_DARK = [
+  '#5FD3B3',
+  '#6BA9E8',
+  '#E87FBB',
+  '#E5A04C',
+  '#9B7FE8',
+  '#4FC4B8',
+  '#E8875E',
 ];
 
 // Slide-in entry for messages that arrive while the chat is open — the bubble
@@ -168,6 +183,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
+  dark = false,
 }) => {
   const { token, user, isAgent } = useAuth();
   const lastTapRef = useRef(0);
@@ -223,14 +239,14 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const isGroupIncoming = isGroup && !isOutgoing;
   const showGroupSender = isGroupIncoming && isFirstInRun;
 
-  const senderColor =
-    SENDER_COLORS[
-      Math.abs(
-        (message.sender_name || message.from || '')
-          .split('')
-          .reduce((acc, c) => acc + c.charCodeAt(0), 0)
-      ) % SENDER_COLORS.length
-    ];
+  const senderIdx =
+    Math.abs(
+      (message.sender_name || message.from || '')
+        .split('')
+        .reduce((acc, c) => acc + c.charCodeAt(0), 0)
+    ) % SENDER_COLORS.length;
+  const senderColor = SENDER_COLORS[senderIdx];
+  const senderTextColor = dark ? SENDER_COLORS_DARK[senderIdx] : senderColor;
 
   const groupDigits = conversation?.contact_jid?.replace(/\D/g, '') || '';
   const senderDisplayName =
@@ -475,6 +491,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           style={[
             styles.bubble,
             isOutgoing ? styles.bubbleOutgoing : styles.bubbleIncoming,
+            dark && (isOutgoing ? d.bubbleOutgoing : d.bubbleIncoming),
             tightCorner,
             isFailed && styles.bubbleFailed,
           ]}
@@ -511,20 +528,20 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               disabled={!onPressSender}
               activeOpacity={0.7}
             >
-              <Text style={[styles.senderName, { color: senderColor }]}>{senderLabel}</Text>
+              <Text style={[styles.senderName, { color: senderTextColor }]}>{senderLabel}</Text>
             </TouchableOpacity>
           ) : null}
 
           {message.is_forwarded ? (
             <View style={styles.forwardedRow}>
               <Ionicons name="arrow-redo" size={11} color="#8696A0" />
-              <Text style={styles.forwardedText}>مُعاد توجيهها</Text>
+              <Text style={[styles.forwardedText, dark && d.forwardedText]}>مُعاد توجيهها</Text>
             </View>
           ) : null}
 
           {message.reply_to_id ? (
             <TouchableOpacity
-              style={styles.quoteBox}
+              style={[styles.quoteBox, dark && d.quoteBox]}
               onPress={() =>
                 message.reply_to_id && onPressQuoted?.(String(message.reply_to_id))
               }
@@ -537,20 +554,20 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                       ? 'أنت'
                       : quoted.sender_name || contactTitle || 'العميل'}
                   </Text>
-                  <Text style={styles.quoteText} numberOfLines={1}>
+                  <Text style={[styles.quoteText, dark && d.quoteText]} numberOfLines={1}>
                     {quotedLabel(quoted)}
                   </Text>
                 </>
               ) : (
-                <Text style={styles.quoteText}>رد على رسالة</Text>
+                <Text style={[styles.quoteText, dark && d.quoteText]}>رد على رسالة</Text>
               )}
             </TouchableOpacity>
           ) : null}
 
           {message.revoked_at ? (
-            <View style={styles.revokedBox}>
+            <View style={[styles.revokedBox, dark && d.revokedBox]}>
               <MaterialCommunityIcons name="cancel" size={14} color="#EF4444" />
-              <Text style={styles.revokedText}>
+              <Text style={[styles.revokedText, dark && d.revokedText]}>
                 {isOutgoing
                   ? 'حذفتَ هذه الرسالة لدى الجميع'
                   : 'العميل حذف هذه الرسالة — المحتوى محفوظ'}
@@ -575,11 +592,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 <Ionicons name="stats-chart" size={15} color={Colors.primary} />
                 <Text style={styles.pollHeaderText}>استطلاع رأي</Text>
               </View>
-              <Text style={styles.pollQuestion}>{pollData?.name || message.message || 'استطلاع رأي'}</Text>
+              <Text style={[styles.pollQuestion, dark && d.pollQuestion]}>{pollData?.name || message.message || 'استطلاع رأي'}</Text>
               {(pollData?.options || []).map((opt, i) => (
-                <View key={i} style={styles.pollOption}>
+                <View key={i} style={[styles.pollOption, dark && d.pollOption]}>
                   <View style={styles.pollOptionDot} />
-                  <Text style={styles.pollOptionText} numberOfLines={2}>{opt}</Text>
+                  <Text style={[styles.pollOptionText, dark && d.pollOptionText]} numberOfLines={2}>{opt}</Text>
                 </View>
               ))}
               {pollData && pollData.selectableCount > 1 ? (
@@ -596,14 +613,14 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   {eventData?.isCanceled ? 'حدث — أُلغي' : 'حدث'}
                 </Text>
               </View>
-              <Text style={[styles.pollQuestion, eventData?.isCanceled && { textDecorationLine: 'line-through' }]}>
+              <Text style={[styles.pollQuestion, dark && d.pollQuestion, eventData?.isCanceled && { textDecorationLine: 'line-through' }]}>
                 {eventData?.name || message.message || 'حدث'}
               </Text>
               {eventData?.description ? (
-                <Text style={styles.eventDesc}>{eventData.description}</Text>
+                <Text style={[styles.eventDesc, dark && d.eventDesc]}>{eventData.description}</Text>
               ) : null}
               {eventData?.startTime ? (
-                <Text style={styles.eventMeta}>
+                <Text style={[styles.eventMeta, dark && d.eventMeta]}>
                   📅 {new Date(eventData.startTime * 1000).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
                   {eventData.endTime
                     ? ` — ${new Date(eventData.endTime * 1000).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}`
@@ -611,7 +628,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 </Text>
               ) : null}
               {eventData?.locationName ? (
-                <Text style={styles.eventMeta}>📍 {eventData.locationName}</Text>
+                <Text style={[styles.eventMeta, dark && d.eventMeta]}>📍 {eventData.locationName}</Text>
               ) : null}
             </View>
           ) : null}
@@ -626,11 +643,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 <Ionicons name="people" size={15} color={Colors.primary} />
                 <Text style={styles.pollHeaderText}>دعوة مجموعة</Text>
               </View>
-              <Text style={styles.pollQuestion}>
+              <Text style={[styles.pollQuestion, dark && d.pollQuestion]}>
                 {inviteData?.groupName || message.message || 'دعوة مجموعة'}
               </Text>
-              {inviteData?.caption ? <Text style={styles.eventDesc}>{inviteData.caption}</Text> : null}
-              {inviteLink ? <Text style={styles.inviteLink}>اضغط لفتح الدعوة</Text> : null}
+              {inviteData?.caption ? <Text style={[styles.eventDesc, dark && d.eventDesc]}>{inviteData.caption}</Text> : null}
+              {inviteLink ? <Text style={[styles.inviteLink, dark && d.inviteLink]}>اضغط لفتح الدعوة</Text> : null}
             </TouchableOpacity>
           ) : null}
 
@@ -645,7 +662,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
 
           {isImage && displayImageUri ? (
             <TouchableOpacity
-              style={type === 'sticker' ? styles.stickerWrap : styles.imageWrap}
+              style={[
+                type === 'sticker' ? styles.stickerWrap : styles.imageWrap,
+                dark && type !== 'sticker' && d.imageWrap,
+              ]}
               onPress={() =>
                 selectionMode
                   ? onToggleSelect?.(message)
@@ -673,13 +693,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 onError={() => setImgState('error')}
               />
               {imgState === 'loading' && !isUploading && !isFailed ? (
-                <View style={styles.mediaStateOverlay} pointerEvents="none">
+                <View style={[styles.mediaStateOverlay, dark && d.mediaStateOverlay]} pointerEvents="none">
                   <ActivityIndicator size="small" color="#8696A0" />
                 </View>
               ) : null}
               {imgState === 'error' ? (
                 <TouchableOpacity
-                  style={styles.mediaStateOverlay}
+                  style={[styles.mediaStateOverlay, dark && d.mediaStateOverlay]}
                   activeOpacity={0.8}
                   onPress={() => {
                     setImgState('loading');
@@ -695,7 +715,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           ) : null}
 
           {isImage && !displayImageUri ? (
-            <View style={[type === 'sticker' ? styles.stickerWrap : styles.imageWrap, styles.mediaMissingWrap]}>
+            <View style={[type === 'sticker' ? styles.stickerWrap : styles.imageWrap, dark && type !== 'sticker' && d.imageWrap, styles.mediaMissingWrap]}>
               <Ionicons name="image-outline" size={26} color="#8696A0" />
               <Text style={styles.mediaMissingText}>الصورة غير متاحة</Text>
             </View>
@@ -730,9 +750,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 isOutgoing={isOutgoing}
                 avatarUri={audioAvatarUri}
                 avatarFallback={audioAvatarFallback}
+                dark={dark}
                 footer={
                   <>
-                    <Text style={styles.timeText}>
+                    <Text style={[styles.timeText, dark && d.timeText]}>
                       {formatTime(message.timestamp)}
                     </Text>
                     {renderTicks()}
@@ -749,12 +770,12 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               />
               {isUploading && (
                 <View style={styles.inlineUploadBarWrap}>
-                  <View style={styles.inlineUploadTrack}>
+                  <View style={[styles.inlineUploadTrack, dark && d.inlineUploadTrack]}>
                     <View
                       style={[styles.inlineUploadFill, { width: `${Math.max(6, progressPct)}%` }]}
                     />
                   </View>
-                  <Text style={styles.inlineUploadLabel}>{`${progressPct}%`}</Text>
+                  <Text style={[styles.inlineUploadLabel, dark && d.inlineUploadLabel]}>{`${progressPct}%`}</Text>
                 </View>
               )}
             </View>
@@ -763,7 +784,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {isDoc && doc ? (
             <View>
               <TouchableOpacity
-                style={styles.docCard}
+                style={[styles.docCard, dark && d.docCard]}
                 onPress={() =>
                   selectionMode ? onToggleSelect?.(message) : openDoc()
                 }
@@ -781,10 +802,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   </Text>
                 </View>
                 <View style={styles.docInfo}>
-                  <Text style={styles.docName} numberOfLines={1}>
+                  <Text style={[styles.docName, dark && d.docName]} numberOfLines={1}>
                     {doc.fileName}
                   </Text>
-                  <Text style={styles.docSub}>
+                  <Text style={[styles.docSub, dark && d.docSub]}>
                     {isUploading
                       ? `جاري الرفع ${progressPct}%${message.media_size ? ` • ${formatBytes(message.media_size)}` : ''}`
                       : doc.sub}
@@ -793,11 +814,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 {isUploading ? (
                   <ActivityIndicator size="small" color={Colors.primary} />
                 ) : resolvedMediaUri ? (
-                  <Ionicons name="download-outline" size={18} color="#667781" />
+                  <Ionicons name="download-outline" size={18} color={dark ? ChatDark.meta : '#667781'} />
                 ) : null}
               </TouchableOpacity>
               {isUploading && (
-                <View style={styles.inlineUploadTrack}>
+                <View style={[styles.inlineUploadTrack, dark && d.inlineUploadTrack]}>
                   <View
                     style={[styles.inlineUploadFill, { width: `${Math.max(6, progressPct)}%` }]}
                   />
@@ -809,13 +830,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {isSpecialPill ? (
             type === 'call' && onCallBack ? (
               <TouchableOpacity
-                style={styles.pillRow}
+                style={[styles.pillRow, dark && d.pillRow]}
                 onPress={onCallBack}
                 activeOpacity={0.7}
                 disabled={selectionMode}
               >
                 <Text style={styles.pillIcon}>{pillIcon}</Text>
-                <Text style={styles.pillText} numberOfLines={2}>
+                <Text style={[styles.pillText, dark && d.pillText]} numberOfLines={2}>
                   {pillLabel}
                 </Text>
                 <Ionicons
@@ -826,9 +847,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 />
               </TouchableOpacity>
             ) : (
-              <View style={styles.pillRow}>
+              <View style={[styles.pillRow, dark && d.pillRow]}>
                 <Text style={styles.pillIcon}>{pillIcon}</Text>
-                <Text style={styles.pillText} numberOfLines={2}>
+                <Text style={[styles.pillText, dark && d.pillText]} numberOfLines={2}>
                   {pillLabel}
                 </Text>
               </View>
@@ -842,17 +863,18 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               mentions={message.mentions}
               onPressMention={onPressMention}
               onPressPhone={onPressPhone}
+              dark={dark}
             />
           ) : null}
 
           {showText && !resolvedMediaUri ? (
-            <LinkPreviewCard text={displayCaption} outgoing={isOutgoing} />
+            <LinkPreviewCard text={displayCaption} outgoing={isOutgoing} dark={dark} />
           ) : null}
 
           {isAudio && resolvedMediaUri ? null : (
             <View style={styles.metaRow}>
               {renderTicks()}
-              <Text style={styles.timeText}>
+              <Text style={[styles.timeText, dark && d.timeText]}>
                 {formatTime(message.timestamp)}
               </Text>
               {message.edited_at ? (
@@ -906,6 +928,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           style={[
             styles.reactionsRow,
             isOutgoing ? styles.reactionsOutgoing : styles.reactionsIncoming,
+            dark && d.reactionsRow,
           ]}
           activeOpacity={0.75}
           onPress={() => onPressReactions?.(message)}
@@ -1423,6 +1446,36 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginHorizontal: 2,
   },
+});
+
+// WhatsApp dark-theme overrides — applied over the light styles when the
+// waDark wallpaper is on. Colors come from the shared ChatDark palette so
+// the bubbles stay inside the header's green hue family.
+const d = StyleSheet.create({
+  bubbleOutgoing: { backgroundColor: ChatDark.bubbleOut },
+  bubbleIncoming: { backgroundColor: ChatDark.bubbleIn },
+  quoteBox: { backgroundColor: ChatDark.inset },
+  quoteText: { color: ChatDark.meta },
+  timeText: { color: ChatDark.meta },
+  pollQuestion: { color: ChatDark.text },
+  pollOption: { backgroundColor: 'rgba(255,255,255,0.08)' },
+  pollOptionText: { color: ChatDark.text },
+  eventDesc: { color: ChatDark.textSub },
+  eventMeta: { color: ChatDark.meta },
+  inviteLink: { color: ChatDark.link },
+  imageWrap: { backgroundColor: ChatDark.surfaceAlt },
+  mediaStateOverlay: { backgroundColor: 'rgba(14, 42, 34, 0.65)' },
+  inlineUploadTrack: { backgroundColor: 'rgba(255,255,255,0.15)' },
+  inlineUploadLabel: { color: ChatDark.text },
+  docCard: { backgroundColor: ChatDark.inset },
+  docName: { color: ChatDark.text },
+  docSub: { color: ChatDark.meta },
+  pillRow: { backgroundColor: ChatDark.inset },
+  pillText: { color: ChatDark.text },
+  forwardedText: { color: ChatDark.meta },
+  revokedBox: { backgroundColor: 'rgba(239,68,68,0.16)' },
+  revokedText: { color: '#F87171' },
+  reactionsRow: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.surfaceAlt },
 });
 
 export const MessageBubble = React.memo(MessageBubbleComponent);

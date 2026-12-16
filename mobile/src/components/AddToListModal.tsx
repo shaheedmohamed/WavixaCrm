@@ -16,7 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { ChatList, Conversation } from '../types/crm';
 import { FAVORITES_LIST_NAME } from '../services/chatPrefs';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 // WhatsApp-Business-style label colors — the picked swatch tints the
 // list's tag on every conversation row (and the web UI shares the column).
@@ -62,6 +63,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
   onToggleArchive,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [newListName, setNewListName] = useState('');
   const [newListColor, setNewListColor] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -131,17 +133,17 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.backdrop}>
         <Pressable style={styles.backdropDismiss} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}>
-          <View style={styles.handle} />
+        <View style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}>
+          <View style={[styles.handle, dark && dl.handle]} />
 
-          <View style={styles.header}>
+          <View style={[styles.header, dark && dl.header]}>
             <View style={styles.headerTextWrap}>
-              <Text style={styles.title}>
+              <Text style={[styles.title, dark && dl.title]}>
                 {initialCreateOnly && convIds.length === 0
                   ? 'إنشاء قائمة محادثات جديدة'
                   : 'إضافة إلى قائمة أو فلتر'}
               </Text>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.subtitle, dark && dl.subtitle]}>
                 {convIds.length > 1
                   ? `${convIds.length} محادثات محددة`
                   : singleConv
@@ -150,8 +152,8 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                     : 'تنظيم المحادثات المتزامن مع الويب'}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-              <Ionicons name="close" size={20} color="#667781" />
+            <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
+              <Ionicons name="close" size={20} color={dark ? ChatDark.meta : '#667781'} />
             </TouchableOpacity>
           </View>
 
@@ -163,31 +165,31 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
           >
             {singleConv && !initialCreateOnly && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>الفلاتر الأساسية في التطبيق</Text>
+                <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>الفلاتر الأساسية في التطبيق</Text>
 
-                <View style={[styles.listRow, styles.listRowStatic]}>
-                  <View style={[styles.iconCircle, { backgroundColor: '#E8F8F5' }]}>
+                <View style={[styles.listRow, dark && dl.listRow, styles.listRowStatic]}>
+                  <View style={[styles.iconCircle, { backgroundColor: dark ? 'rgba(0,168,132,0.16)' : '#E8F8F5' }]}>
                     <MaterialCommunityIcons
                       name={isGroup ? 'account-group-outline' : 'chat-outline'}
                       size={18}
-                      color={Colors.primaryDark}
+                      color={dark ? '#00A884' : Colors.primaryDark}
                     />
                   </View>
                   <View style={styles.rowTextWrap}>
-                    <Text style={styles.rowTitle}>{isGroup ? 'المجموعات' : 'الشاتات'}</Text>
-                    <Text style={styles.rowSub}>مصنفة تلقائياً حسب نوع المحادثة</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{isGroup ? 'المجموعات' : 'الشاتات'}</Text>
+                    <Text style={[styles.rowSub, dark && dl.rowSub]}>مصنفة تلقائياً حسب نوع المحادثة</Text>
                   </View>
-                  <View style={[styles.badgeChip, { backgroundColor: '#E8F8F5' }]}>
-                    <Text style={[styles.badgeChipText, { color: Colors.primaryDark }]}>مُضمنة</Text>
+                  <View style={[styles.badgeChip, { backgroundColor: dark ? 'rgba(0,168,132,0.16)' : '#E8F8F5' }]}>
+                    <Text style={[styles.badgeChipText, { color: dark ? '#00A884' : Colors.primaryDark }]}>مُضمنة</Text>
                   </View>
                 </View>
 
                 <TouchableOpacity
-                  style={styles.listRow}
+                  style={[styles.listRow, dark && dl.listRow]}
                   onPress={() => onToggleFavorite(singleConv)}
                   activeOpacity={0.7}
                 >
-                  <View style={[styles.iconCircle, { backgroundColor: '#FFE4E6' }]}>
+                  <View style={[styles.iconCircle, { backgroundColor: dark ? 'rgba(225,29,72,0.18)' : '#FFE4E6' }]}>
                     <Ionicons
                       name={isFav ? 'heart' : 'heart-outline'}
                       size={18}
@@ -195,17 +197,17 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                     />
                   </View>
                   <View style={styles.rowTextWrap}>
-                    <Text style={styles.rowTitle}>المفضلة</Text>
-                    <Text style={styles.rowSub}>وصول سريع من شريط الفلاتر العلوي</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]}>المفضلة</Text>
+                    <Text style={[styles.rowSub, dark && dl.rowSub]}>وصول سريع من شريط الفلاتر العلوي</Text>
                   </View>
-                  <View style={[styles.checkbox, isFav && styles.checkboxChecked]}>
+                  <View style={[styles.checkbox, dark && dl.checkbox, isFav && styles.checkboxChecked]}>
                     {isFav && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
                   </View>
                 </TouchableOpacity>
 
                 {!isGroup && onClaimToMine && (
                   <TouchableOpacity
-                    style={styles.listRow}
+                    style={[styles.listRow, dark && dl.listRow]}
                     disabled={isMine || busyListId === 'mine'}
                     onPress={async () => {
                       if (isMine) return;
@@ -218,7 +220,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                     }}
                     activeOpacity={0.7}
                   >
-                    <View style={[styles.iconCircle, { backgroundColor: '#EFF6FF' }]}>
+                    <View style={[styles.iconCircle, { backgroundColor: dark ? 'rgba(37,99,235,0.18)' : '#EFF6FF' }]}>
                       <MaterialCommunityIcons
                         name="account-check-outline"
                         size={19}
@@ -226,15 +228,15 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       />
                     </View>
                     <View style={styles.rowTextWrap}>
-                      <Text style={styles.rowTitle}>محادثاتي</Text>
-                      <Text style={styles.rowSub}>
+                      <Text style={[styles.rowTitle, dark && dl.rowTitle]}>محادثاتي</Text>
+                      <Text style={[styles.rowSub, dark && dl.rowSub]}>
                         {isMine ? 'هذه المحادثة مسندة إليك حالياً' : 'استلام المحادثة وإضافتها لقسم محادثاتي'}
                       </Text>
                     </View>
                     {busyListId === 'mine' ? (
                       <ActivityIndicator size="small" color={Colors.primary} />
                     ) : (
-                      <View style={[styles.checkbox, isMine && styles.checkboxChecked]}>
+                      <View style={[styles.checkbox, dark && dl.checkbox, isMine && styles.checkboxChecked]}>
                         {isMine && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
                       </View>
                     )}
@@ -243,11 +245,11 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
 
                 {!isAgent && onToggleArchive && (
                   <TouchableOpacity
-                    style={styles.listRow}
+                    style={[styles.listRow, dark && dl.listRow]}
                     onPress={() => onToggleArchive(singleConv)}
                     activeOpacity={0.7}
                   >
-                    <View style={[styles.iconCircle, { backgroundColor: '#F3F4F6' }]}>
+                    <View style={[styles.iconCircle, { backgroundColor: dark ? ChatDark.surfaceAlt : '#F3F4F6' }]}>
                       <MaterialCommunityIcons
                         name="archive-outline"
                         size={18}
@@ -255,10 +257,10 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       />
                     </View>
                     <View style={styles.rowTextWrap}>
-                      <Text style={styles.rowTitle}>المؤرشفة</Text>
-                      <Text style={styles.rowSub}>نقل المحادثة إلى صندوق الأرشيف</Text>
+                      <Text style={[styles.rowTitle, dark && dl.rowTitle]}>المؤرشفة</Text>
+                      <Text style={[styles.rowSub, dark && dl.rowSub]}>نقل المحادثة إلى صندوق الأرشيف</Text>
                     </View>
-                    <View style={[styles.checkbox, isArchived && styles.checkboxChecked]}>
+                    <View style={[styles.checkbox, dark && dl.checkbox, isArchived && styles.checkboxChecked]}>
                       {isArchived && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
                     </View>
                   </TouchableOpacity>
@@ -268,26 +270,26 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
 
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>القوائم المخصصة (متزامنة مع الويب)</Text>
+                <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>القوائم المخصصة (متزامنة مع الويب)</Text>
                 {!showCreateBox && (
                   <TouchableOpacity
-                    style={styles.addSmallBtn}
+                    style={[styles.addSmallBtn, dark && dl.addSmallBtn]}
                     onPress={() => setShowCreateBox(true)}
                   >
-                    <Ionicons name="add" size={16} color={Colors.primaryDark} />
-                    <Text style={styles.addSmallBtnText}>قائمة جديدة</Text>
+                    <Ionicons name="add" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
+                    <Text style={[styles.addSmallBtnText, dark && dl.addSmallBtnText]}>قائمة جديدة</Text>
                   </TouchableOpacity>
                 )}
               </View>
 
               {showCreateBox && (
-                <View style={styles.createCard}>
-                  <Text style={styles.createLabel}>اسم القائمة الجديدة:</Text>
+                <View style={[styles.createCard, dark && dl.createCard]}>
+                  <Text style={[styles.createLabel, dark && dl.createLabel]}>اسم القائمة الجديدة:</Text>
                   <View style={styles.createInputRow}>
                     <TextInput
-                      style={styles.createInput}
+                      style={[styles.createInput, dark && dl.createInput]}
                       placeholder="مثال: عملاء VIP، متابعة اليوم..."
-                      placeholderTextColor="#8696A0"
+                      placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
                       value={newListName}
                       onChangeText={setNewListName}
                       textAlign="right"
@@ -309,13 +311,13 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       )}
                     </TouchableOpacity>
                   </View>
-                  <Text style={styles.createLabel}>لون التاج (اختياري):</Text>
+                  <Text style={[styles.createLabel, dark && dl.createLabel]}>لون التاج (اختياري):</Text>
                   <View style={styles.swatchRow}>
                     <TouchableOpacity
-                      style={[styles.swatch, styles.swatchNone, !newListColor && styles.swatchSelected]}
+                      style={[styles.swatch, styles.swatchNone, dark && dl.swatchNone, !newListColor && styles.swatchSelected]}
                       onPress={() => setNewListColor(null)}
                     >
-                      {!newListColor && <Ionicons name="checkmark" size={13} color="#667781" />}
+                      {!newListColor && <Ionicons name="checkmark" size={13} color={dark ? ChatDark.meta : '#667781'} />}
                     </TouchableOpacity>
                     {LIST_COLORS.map((c) => (
                       <TouchableOpacity
@@ -323,7 +325,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                         style={[
                           styles.swatch,
                           { backgroundColor: c },
-                          newListColor === c && styles.swatchSelected,
+                          newListColor === c && (dark ? dl.swatchSelected : styles.swatchSelected),
                         ]}
                         onPress={() => setNewListColor(c)}
                       >
@@ -338,8 +340,8 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
 
               {customLists.length === 0 ? (
                 <View style={styles.emptyListsBox}>
-                  <MaterialCommunityIcons name="playlist-star" size={32} color="#8696A0" />
-                  <Text style={styles.emptyListsText}>
+                  <MaterialCommunityIcons name="playlist-star" size={32} color={dark ? ChatDark.meta : '#8696A0'} />
+                  <Text style={[styles.emptyListsText, dark && dl.emptyListsText]}>
                     لا توجد قوائم مخصصة بعد. أنشئ قائمة بالأعلى لتظهر هنا وفي نسخة الويب تلقائياً.
                   </Text>
                 </View>
@@ -354,7 +356,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                   return (
                     <View key={list.id}>
                       <TouchableOpacity
-                        style={styles.listRow}
+                        style={[styles.listRow, dark && dl.listRow]}
                         disabled={isBusy || convIds.length === 0}
                         onPress={async () => {
                           if (convIds.length === 0) return;
@@ -380,7 +382,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                             styles.iconCircle,
                             listColor
                               ? { backgroundColor: listColor }
-                              : { backgroundColor: '#F3E8FF' },
+                              : { backgroundColor: dark ? 'rgba(124,58,237,0.18)' : '#F3E8FF' },
                           ]}
                           onPress={
                             onSetListColor
@@ -395,12 +397,12 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                           <MaterialCommunityIcons
                             name="format-list-bulleted"
                             size={18}
-                            color={listColor ? '#FFFFFF' : '#7C3AED'}
+                            color={listColor ? '#FFFFFF' : dark ? '#A78BFA' : '#7C3AED'}
                           />
                         </TouchableOpacity>
                         <View style={styles.rowTextWrap}>
-                          <Text style={styles.rowTitle}>{list.name}</Text>
-                          <Text style={styles.rowSub}>
+                          <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{list.name}</Text>
+                          <Text style={[styles.rowSub, dark && dl.rowSub]}>
                             {list.conversation_ids?.length || 0} محادثة
                           </Text>
                         </View>
@@ -410,14 +412,14 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                           style={styles.deleteListBtn}
                           hitSlop={8}
                         >
-                          <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                          <Ionicons name="trash-outline" size={16} color={dark ? ChatDark.meta : '#94A3B8'} />
                         </TouchableOpacity>
 
                         {convIds.length > 0 && (
                           isBusy ? (
                             <ActivityIndicator size="small" color={Colors.primary} />
                           ) : (
-                            <View style={[styles.checkbox, allIncluded && styles.checkboxChecked]}>
+                            <View style={[styles.checkbox, dark && dl.checkbox, allIncluded && styles.checkboxChecked]}>
                               {allIncluded && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
                             </View>
                           )
@@ -425,15 +427,15 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       </TouchableOpacity>
 
                       {onSetListColor && colorEditListId === list.id && (
-                        <View style={styles.inlineSwatchRow}>
+                        <View style={[styles.inlineSwatchRow, dark && dl.inlineSwatchRow]}>
                           <TouchableOpacity
-                            style={[styles.swatch, styles.swatchNone, !listColor && styles.swatchSelected]}
+                            style={[styles.swatch, styles.swatchNone, dark && dl.swatchNone, !listColor && styles.swatchSelected]}
                             onPress={async () => {
                               await onSetListColor(list, null);
                               setColorEditListId(null);
                             }}
                           >
-                            <MaterialCommunityIcons name="format-color-fill" size={12} color="#94A3B8" />
+                            <MaterialCommunityIcons name="format-color-fill" size={12} color={dark ? ChatDark.meta : '#94A3B8'} />
                           </TouchableOpacity>
                           {LIST_COLORS.map((c) => (
                             <TouchableOpacity
@@ -441,7 +443,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                               style={[
                                 styles.swatch,
                                 { backgroundColor: c },
-                                listColor === c && styles.swatchSelected,
+                                listColor === c && (dark ? dl.swatchSelected : styles.swatchSelected),
                               ]}
                               onPress={async () => {
                                 await onSetListColor(list, c);
@@ -715,4 +717,29 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  handle: { backgroundColor: ChatDark.hairline },
+  header: { borderBottomColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  subtitle: { color: ChatDark.textSub },
+  closeBtn: { backgroundColor: ChatDark.surfaceAlt },
+  sectionTitle: { color: ChatDark.textSub },
+  listRow: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  rowTitle: { color: ChatDark.text },
+  rowSub: { color: ChatDark.textSub },
+  addSmallBtn: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  addSmallBtnText: { color: '#00A884' },
+  createCard: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  createLabel: { color: ChatDark.text },
+  createInput: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline, color: ChatDark.text },
+  checkbox: { borderColor: ChatDark.hairline, backgroundColor: ChatDark.surface },
+  swatchNone: { backgroundColor: ChatDark.surfaceAlt },
+  swatchSelected: { borderColor: ChatDark.text },
+  inlineSwatchRow: { backgroundColor: ChatDark.insetBg },
+  emptyListsText: { color: ChatDark.textSub },
 });

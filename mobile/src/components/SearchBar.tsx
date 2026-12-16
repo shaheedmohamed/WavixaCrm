@@ -1,13 +1,14 @@
 import React from 'react';
 import { View, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 
 interface SearchBarProps {
   value: string;
   onChangeText: (text: string) => void;
   onClear?: () => void;
   placeholder?: string;
+  dark?: boolean;
 }
 
 export const SearchBar: React.FC<SearchBarProps> = ({
@@ -15,17 +16,19 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   onChangeText,
   onClear,
   placeholder = 'البحث في المحادثات...',
+  dark = false,
 }) => {
+  const iconColor = dark ? ChatDark.meta : '#8696A0';
   return (
-    <View style={styles.container}>
-      <View style={styles.searchBox}>
-        <Ionicons name="search-outline" size={18} color="#8696A0" style={styles.searchIcon} />
+    <View style={[styles.container, dark && dl.container]}>
+      <View style={[styles.searchBox, dark && dl.searchBox]}>
+        <Ionicons name="search-outline" size={18} color={iconColor} style={styles.searchIcon} />
         <TextInput
-          style={styles.input}
+          style={[styles.input, dark && dl.input]}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor="#8696A0"
+          placeholderTextColor={iconColor}
           textAlign="right"
           returnKeyType="search"
         />
@@ -38,7 +41,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             style={styles.clearBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="close-circle" size={17} color="#8696A0" />
+            <Ionicons name="close-circle" size={17} color={iconColor} />
           </TouchableOpacity>
         )}
       </View>
@@ -73,4 +76,12 @@ const styles = StyleSheet.create({
   clearBtn: {
     marginRight: 6,
   },
+});
+
+// «الوضع الداكن» — pill surfaces sit one step above the ChatDark canvas,
+// same elevation language the chat composer uses.
+const dl = StyleSheet.create({
+  container: { backgroundColor: ChatDark.bg },
+  searchBox: { backgroundColor: ChatDark.surface },
+  input: { color: ChatDark.text },
 });

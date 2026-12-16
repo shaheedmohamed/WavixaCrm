@@ -21,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { ChatDark } from '../constants/theme';
 
 export interface ConvSwipeAction {
   key: string;
@@ -42,6 +43,7 @@ interface SwipeableConversationRowProps {
   // Owned by the parent screen: while a row owns a horizontal swipe the
   // container's filter-switch gesture must stay out of the way.
   swipeLock?: SharedValue<number>;
+  dark?: boolean;
   children: React.ReactNode;
 }
 
@@ -62,12 +64,13 @@ const fireAction = (a: ConvSwipeAction) => {
   } catch {}
 };
 
-const ActionButton: React.FC<{ action: ConvSwipeAction; onPress: () => void }> = ({
+const ActionButton: React.FC<{ action: ConvSwipeAction; onPress: () => void; dark?: boolean }> = ({
   action,
   onPress,
+  dark = false,
 }) => (
   <TouchableOpacity
-    style={[styles.actionBtn, { backgroundColor: action.bg || '#F0F2F5' }]}
+    style={[styles.actionBtn, { backgroundColor: action.bg || (dark ? ChatDark.surfaceAlt : '#F0F2F5') }]}
     onPress={onPress}
     activeOpacity={0.82}
   >
@@ -75,12 +78,12 @@ const ActionButton: React.FC<{ action: ConvSwipeAction; onPress: () => void }> =
       <MaterialCommunityIcons
         name={action.icon as never}
         size={20}
-        color={action.color || '#54656F'}
+        color={action.color || (dark ? ChatDark.textSub : '#54656F')}
       />
     ) : (
-      <Ionicons name={action.icon as never} size={20} color={action.color || '#54656F'} />
+      <Ionicons name={action.icon as never} size={20} color={action.color || (dark ? ChatDark.textSub : '#54656F')} />
     )}
-    <Text style={[styles.actionLabel, { color: action.color || '#54656F' }]} numberOfLines={1}>
+    <Text style={[styles.actionLabel, { color: action.color || (dark ? ChatDark.textSub : '#54656F') }]} numberOfLines={1}>
       {action.label}
     </Text>
   </TouchableOpacity>
@@ -91,6 +94,7 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
   rightActions,
   disabled = false,
   swipeLock,
+  dark = false,
   children,
 }) => {
   const { width: screenW } = useWindowDimensions();
@@ -207,6 +211,7 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
             <ActionButton
               key={a.key}
               action={a}
+              dark={dark}
               onPress={() => {
                 close();
                 fireAction(a);
@@ -228,6 +233,7 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
             <ActionButton
               key={a.key}
               action={a}
+              dark={dark}
               onPress={() => {
                 close();
                 fireAction(a);

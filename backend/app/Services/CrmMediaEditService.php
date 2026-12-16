@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
@@ -72,7 +73,7 @@ class CrmMediaEditService
                 return true;
             }
         }
-        return !empty($spec['strokes']) || !empty($spec['texts']);
+        return !empty($spec['strokes']) || !empty($spec['texts']) || !empty($spec['emojis']);
     }
 
     public function hasVideoChanges(array $spec): bool
@@ -263,6 +264,49 @@ class CrmMediaEditService
                 }
             }
 
+            if (!empty($spec['emojis']) && is_array($spec['emojis'])) {
+                foreach ($spec['emojis'] as $item) {
+                    if (!is_array($item)) {
+                        continue;
+                    }
+                    $emojiChar = trim((string) ($item['emoji'] ?? ''));
+                    if ($emojiChar === '') {
+                        continue;
+                    }
+                    $pngPath = $this->resolveEmojiPng($emojiChar);
+                    if (!$pngPath) {
+                        continue;
+                    }
+
+                    $ex = max(0.02, min(0.98, (float) ($item['x'] ?? 0.5))) * $w;
+                    $ey = max(0.02, min(0.98, (float) ($item['y'] ?? 0.5))) * $h;
+                    $sizeRatio = max(0.05, min(0.5, (float) ($item['sizeRatio'] ?? 0.16)));
+                    $targetPx = max(24, (int) round($sizeRatio * min($w, $h)));
+                    $angleDeg = (float) ($item['angle'] ?? 0) * 180.0 / M_PI;
+
+                    try {
+                        $st = new \Imagick($pngPath);
+                        $st->resizeImage($targetPx, $targetPx, \Imagick::FILTER_LANCZOS, 1);
+                        if (abs($angleDeg) > 0.5) {
+                            $st->rotateImage(new \ImagickPixel('transparent'), $angleDeg);
+                        }
+                        $sw = $st->getImageWidth();
+                        $sh = $st->getImageHeight();
+                        $img->compositeImage(
+                            $st,
+                            \Imagick::COMPOSITE_OVER,
+                            (int) round($ex - $sw / 2),
+                            (int) round($ey - $sh / 2)
+                        );
+                        $st->clear();
+                        $st->destroy();
+                    } catch (\Throwable $stErr) {
+                        // One bad sticker shouldn't sink the whole send.
+                        Log::warning('CRM emoji composite failed: ' . $stErr->getMessage());
+                    }
+                }
+            }
+
             $outName = 'crm_' . time() . '_' . Str::random(8) . '.jpg';
             $outPath = rtrim($outDir, '/') . '/' . $outName;
             $img->setImageFormat('jpeg');
@@ -353,6 +397,82 @@ class CrmMediaEditService
             }
             return null;
         }
+    }
+
+    /**
+     * Map an emoji char to a cached raster PNG under storage/app/emoji_png.
+     * Filename = lowercase hex codepoints joined per source convention,
+     * FE0F variation selectors stripped (Noto/Twemoji both drop it).
+     * Missing files are lazy-fetched once — Noto 128px first (Google-style
+     * look, decent res for sticker scaling), Twemoji 72px as fallback.
+     */
+    private function resolveEmojiPng(string $emoji): ?string
+    {
+        $chars = preg_split('//u', $emoji, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $cps = [];
+        foreach ($chars as $ch) {
+            $cp = mb_ord($ch, 'UTF-8');
+            if ($cp === 0xFE0F || $cp === 0xFE0E) {
+                continue;
+            }
+            $cps[] = $cp;
+        }
+        if (count($cps) === 0 || count($cps) > 10) {
+            return null;
+        }
+
+        $dir = storage_path('app/emoji_png');
+        $joined = array_map('dechex', $cps);
+        $candidates = [
+            $dir . '/emoji_u' . implode('_', $joined) . '.png',
+            $dir . '/' . implode('-', $joined) . '.png',
+        ];
+        foreach ($candidates as $p) {
+            if (is_file($p) && filesize($p) > 200) {
+                return $p;
+            }
+        }
+
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        if (!is_dir($dir)) {
+            return null;
+        }
+
+        $sources = [
+            'https://cdn.jsdelivr.net/gh/googlefonts/noto-emoji@v2.047/png/128/' . basename($candidates[0]),
+            'https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/72x72/' . basename($candidates[1]),
+        ];
+        foreach ($sources as $i => $url) {
+            try {
+                $resp = Http::timeout(6)->get($url);
+                if ($resp->successful() && strlen($resp->body()) > 200) {
+                    $target = $candidates[$i];
+                    if (@file_put_contents($target, $resp->body()) !== false) {
+                        return $target;
+                    }
+                }
+            } catch (\Throwable $e) {
+                // Try the next source.
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Pre-fetch PNGs for a fixed emoji list (the composer picker's curated
+     * set) so first-time sends don't wait on the CDN. Returns count cached.
+     */
+    public function warmEmojiCache(array $emojis): int
+    {
+        $ok = 0;
+        foreach ($emojis as $ch) {
+            if ($this->resolveEmojiPng((string) $ch)) {
+                $ok++;
+            }
+        }
+        return $ok;
     }
 
     private function safeHexColor(string $c): string

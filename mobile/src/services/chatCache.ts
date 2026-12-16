@@ -13,6 +13,7 @@ const deferPersist = (fn: () => void) => {
 const CONVS_STORAGE_KEY = 'wavixa_cache_convs_v1';
 const MSGS_STORAGE_KEY = 'wavixa_cache_msgs_v1';
 const LISTS_STORAGE_KEY = 'wavixa_cache_lists_v1';
+const OWNER_STORAGE_KEY = 'wavixa_cache_owner_v1';
 
 export interface CachedThread {
   messages: Message[];
@@ -33,7 +34,12 @@ let saveConvsTimer: ReturnType<typeof setTimeout> | null = null;
 let saveMsgsTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const chatCache = {
-  async hydrate(): Promise<void> {
+  async hydrate(ownerId?: number | null): Promise<void> {
+    // Validate the snapshot's owner before touching memory — a different
+    // account on this device must never see the previous user's chats.
+    if (ownerId != null) {
+      await this._ensureOwner(ownerId);
+    }
     if (hydrated) return;
     if (hydratePromise) return hydratePromise;
     hydratePromise = (async () => {
@@ -74,6 +80,35 @@ export const chatCache = {
     return hydratePromise;
   },
 
+  async _ensureOwner(ownerId: number): Promise<void> {
+    try {
+      const raw = await AsyncStorage.getItem(OWNER_STORAGE_KEY);
+      if (raw == null) {
+        await AsyncStorage.setItem(OWNER_STORAGE_KEY, JSON.stringify(ownerId));
+        return;
+      }
+      if (Number(JSON.parse(raw)) !== ownerId) {
+        await this.clear();
+        await AsyncStorage.setItem(OWNER_STORAGE_KEY, JSON.stringify(ownerId));
+      }
+    } catch {}
+  },
+
+  async clear(): Promise<void> {
+    convsMemory.clear();
+    msgsMemory.clear();
+    listsMemory = [];
+    prefetchQueue = [];
+    try {
+      await AsyncStorage.multiRemove([
+        CONVS_STORAGE_KEY,
+        MSGS_STORAGE_KEY,
+        LISTS_STORAGE_KEY,
+        OWNER_STORAGE_KEY,
+      ]);
+    } catch {}
+  },
+
   getConversations(scopeKey: string): Conversation[] | null {
     return convsMemory.get(scopeKey) || null;
   },
@@ -87,7 +122,7 @@ export const chatCache = {
         let kept = 0;
         for (const [k, v] of convsMemory.entries()) {
           if (kept >= 4 && k !== scopeKey) continue;
-          obj[k] = v.slice(0, 40);
+          obj[k] = v.slice(0, 80);
           kept++;
         }
         AsyncStorage.setItem(CONVS_STORAGE_KEY, JSON.stringify(obj)).catch(() => {});
@@ -127,14 +162,14 @@ export const chatCache = {
       deferPersist(() => {
         const entries = Array.from(msgsMemory.entries())
           .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
-          .slice(0, 10);
+          .slice(0, 15);
         const serializable: Record<string, CachedThread> = {};
         for (const [id, thread] of entries) {
           serializable[String(id)] = {
             ...thread,
             messages: thread.messages
               .filter((m) => !m.client_temp_id)
-              .slice(-25)
+              .slice(-40)
               .map(({ retry_payload: _rp, local_uri: _lu, ...rest }) => rest),
           };
         }

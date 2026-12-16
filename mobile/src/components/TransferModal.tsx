@@ -13,7 +13,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { Agent } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface TransferModalProps {
   visible: boolean;
@@ -30,6 +31,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   onClose,
   onTransferred,
 }) => {
+  const dark = useDarkMode();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -85,19 +87,19 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.overlay}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
+        <View style={[styles.sheet, dark && dl.sheet]}>
+          <View style={[styles.header, dark && dl.header]}>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={22} color="#111B21" />
+              <Ionicons name="close" size={22} color={dark ? ChatDark.text : '#111B21'} />
             </TouchableOpacity>
-            <Text style={styles.title}>تحويل المحادثة لزميل</Text>
+            <Text style={[styles.title, dark && dl.title]}>تحويل المحادثة لزميل</Text>
             <View style={{ width: 32 }} />
           </View>
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {error ? <Text style={[styles.errorText, dark && dl.errorText]}>{error}</Text> : null}
 
           <View style={{ flexShrink: 1, paddingHorizontal: 16 }}>
-            <Text style={styles.sectionTitle}>اختر الموظف:</Text>
+            <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>اختر الموظف:</Text>
 
             {loading ? (
               <View style={styles.loadingWrap}>
@@ -105,7 +107,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               </View>
             ) : agents.length === 0 ? (
               <View style={styles.emptyWrap}>
-                <Text style={styles.emptyText}>لا يوجد موظفون متاحون حالياً</Text>
+                <Text style={[styles.emptyText, dark && dl.emptyText]}>لا يوجد موظفون متاحون حالياً</Text>
               </View>
             ) : (
               <FlatList
@@ -116,17 +118,17 @@ export const TransferModal: React.FC<TransferModalProps> = ({
                   const isSelected = selectedAgentId === item.id;
                   return (
                     <TouchableOpacity
-                      style={[styles.agentRow, isSelected && styles.agentRowSelected]}
+                      style={[styles.agentRow, dark && dl.agentRow, isSelected && (dark ? dl.agentRowSelected : styles.agentRowSelected)]}
                       onPress={() => setSelectedAgentId(item.id)}
                       activeOpacity={0.7}
                     >
                       <View style={styles.agentInfo}>
-                        <Text style={[styles.agentName, isSelected && styles.agentNameSelected]}>
+                        <Text style={[styles.agentName, dark && dl.agentName, isSelected && styles.agentNameSelected]}>
                           {item.name}
                         </Text>
-                        <Text style={styles.agentEmail}>{item.email}</Text>
+                        <Text style={[styles.agentEmail, dark && dl.agentEmail]}>{item.email}</Text>
                       </View>
-                      <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                      <View style={[styles.radio, dark && dl.radio, isSelected && styles.radioSelected]}>
                         {isSelected && <View style={styles.radioDot} />}
                       </View>
                     </TouchableOpacity>
@@ -135,11 +137,11 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               />
             )}
 
-            <Text style={[styles.sectionTitle, { marginTop: 12 }]}>ملاحظة التحويل (اختياري):</Text>
+            <Text style={[styles.sectionTitle, dark && dl.sectionTitle, { marginTop: 12 }]}>ملاحظة التحويل (اختياري):</Text>
             <TextInput
-              style={styles.noteInput}
+              style={[styles.noteInput, dark && dl.noteInput]}
               placeholder="اكتب ملاحظة للزميل لتوضيح حالة العميل..."
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               multiline
               numberOfLines={2}
               value={note}
@@ -306,4 +308,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  header: { borderBottomColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  sectionTitle: { color: ChatDark.textSub },
+  agentRow: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  agentRowSelected: { backgroundColor: 'rgba(0,168,132,0.14)', borderColor: Colors.primary },
+  agentName: { color: ChatDark.text },
+  agentEmail: { color: ChatDark.meta },
+  radio: { borderColor: ChatDark.meta },
+  noteInput: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline, color: ChatDark.text },
+  emptyText: { color: ChatDark.meta },
+  errorText: { backgroundColor: 'rgba(239,68,68,0.16)' },
 });

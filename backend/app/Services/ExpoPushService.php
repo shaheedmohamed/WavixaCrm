@@ -105,11 +105,11 @@ class ExpoPushService
                         'direct_boot_ok' => true,
                         'notification' => array_filter([
                             'tag' => $tag,
-                            // v2 channel: channel sound is immutable —
-                            // must match CHANNEL_ID in the app's
+                            // Channel sound is immutable once created —
+                            // v4 carries no custom sound (system default
+                            // tone). Must match CHANNEL_ID in the app's
                             // services/notifications.ts.
-                            'channel_id' => 'wavixa_messages_v3',
-                            'sound' => 'notify_tone',
+                            'channel_id' => 'wavixa_messages_v4',
                             'notification_priority' => 'PRIORITY_HIGH',
                             'notification_count' => $count,
                             'default_vibrate_timings' => true,
@@ -118,7 +118,7 @@ class ExpoPushService
                     ], fn ($v) => $v !== null),
                     'apns' => [
                         'payload' => [
-                            'aps' => ['sound' => 'notify_tone.wav'],
+                            'aps' => ['sound' => 'default'],
                         ],
                     ],
                     'data' => array_map('strval', array_merge([
@@ -277,8 +277,8 @@ class ExpoPushService
                                         'tag' => 'app_update',
                                         // Reuse the always-created messages
                                         // channel so the tray entry inherits
-                                        // the app's custom tone.
-                                        'channel_id' => 'wavixa_messages_v3',
+                                        // the phone's default tone.
+                                        'channel_id' => 'wavixa_messages_v4',
                                         'notification_priority' => 'PRIORITY_HIGH',
                                     ],
                                 ],

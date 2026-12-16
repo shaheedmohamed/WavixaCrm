@@ -5,12 +5,14 @@ import { FontAwesome, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { avatarSrc } from '../services/media';
 import { Conversation } from '../types/crm';
+import { ChatDark } from '../constants/theme';
 
 interface ChatAvatarProps {
-  conversation: Pick<Conversation, 'id' | 'contact_jid' | 'contact_avatar'>;
+  conversation: Pick<Conversation, 'id' | 'contact_jid' | 'contact_avatar' | 'custom_avatar'>;
   title: string;
   size?: number;
   badge?: boolean;
+  dark?: boolean;
 }
 
 /** Conversation profile picture — resolves through the backend avatar
@@ -21,6 +23,7 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
   title,
   size = 48,
   badge = false,
+  dark = false,
 }) => {
   const { token } = useAuth();
   // Track which uri failed rather than a boolean — when the backend heals the
@@ -39,7 +42,7 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
       {uri && !failed ? (
         <Image
           source={{ uri }}
-          style={{ width: size, height: size, borderRadius: radius, backgroundColor: '#E9EDEF' }}
+          style={{ width: size, height: size, borderRadius: radius, backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }}
           contentFit="cover"
           transition={90}
           onError={() => setFailedUri(uri)}
@@ -52,7 +55,7 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
             borderRadius: radius,
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: isGroup ? '#00A884' : '#6C757D',
+            backgroundColor: isGroup ? '#00A884' : dark ? '#3D5A50' : '#6C757D',
           }}
         >
           {isGroup ? (
@@ -67,6 +70,7 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
         <View
           style={[
             styles.badge,
+            dark && styles.badgeDark,
             {
               width: badgeSize,
               height: badgeSize,
@@ -98,6 +102,9 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  badgeDark: {
+    borderColor: ChatDark.bg,
   },
 });
 

@@ -5,7 +5,7 @@ import { ChatAvatar } from './ChatAvatar';
 import { useNow } from '../hooks/useNow';
 import { useDraft } from '../services/drafts';
 import { Conversation } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 
 export const CHAT_LIST_ITEM_HEIGHT = 78;
 
@@ -27,6 +27,7 @@ interface ChatListItemProps {
   listTags?: ChatListTag[];
   selectionMode?: boolean;
   isSelected?: boolean;
+  dark?: boolean;
 }
 
 const formatTime = (isoString?: string | null) => {
@@ -71,6 +72,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   listTags = [],
   selectionMode = false,
   isSelected = false,
+  dark = false,
 }) => {
   const title =
     conversation.contact_name ||
@@ -84,6 +86,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   const renderTicks = () => {
     if (conversation.last_message_direction !== 'outgoing') return null;
     const status = conversation.last_message_status;
+    const tickGray = dark ? ChatDark.meta : '#8696A0';
     if (status === 'failed') {
       return <Ionicons name="alert-circle" size={14} color="#EF4444" style={styles.ticks} />;
     }
@@ -97,18 +100,18 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
       status === 'processing' ||
       status === 'retrying'
     ) {
-      return <Ionicons name="time-outline" size={13} color="#8696A0" style={styles.ticks} />;
+      return <Ionicons name="time-outline" size={13} color={tickGray} style={styles.ticks} />;
     }
     if (status === 'read') {
-      return <Ionicons name="checkmark-done" size={14} color="#53BDEB" style={styles.ticks} />;
+      return <Ionicons name="checkmark-done" size={14} color={dark ? ChatDark.link : '#53BDEB'} style={styles.ticks} />;
     }
     if (status === 'delivered') {
-      return <Ionicons name="checkmark-done" size={14} color="#8696A0" style={styles.ticks} />;
+      return <Ionicons name="checkmark-done" size={14} color={tickGray} style={styles.ticks} />;
     }
     if (status === 'sent') {
-      return <Ionicons name="checkmark" size={14} color="#8696A0" style={styles.ticks} />;
+      return <Ionicons name="checkmark" size={14} color={tickGray} style={styles.ticks} />;
     }
-    return <Ionicons name="time-outline" size={13} color="#8696A0" style={styles.ticks} />;
+    return <Ionicons name="time-outline" size={13} color={tickGray} style={styles.ticks} />;
   };
 
   const isTyping = Boolean(conversation.typing);
@@ -158,7 +161,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
 
   return (
     <TouchableOpacity
-      style={[styles.card, isSelected && styles.cardSelected]}
+      style={[styles.card, dark && dl.card, isSelected && (dark ? dl.cardSelected : styles.cardSelected)]}
       onPress={onPress}
       onPressIn={onPressIn}
       onLongPress={onLongPress}
@@ -166,7 +169,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
       activeOpacity={0.72}
     >
       {selectionMode && (
-        <View style={[styles.selectCircle, isSelected && styles.selectCircleActive]}>
+        <View style={[styles.selectCircle, dark && dl.selectCircle, isSelected && styles.selectCircleActive]}>
           {isSelected && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
         </View>
       )}
@@ -177,13 +180,13 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
         activeOpacity={0.8}
         disabled={!onAvatarPress}
       >
-        <ChatAvatar conversation={conversation} title={title} size={50} badge />
-        {isOnline && <View style={styles.onlineDot} />}
+        <ChatAvatar conversation={conversation} title={title} size={50} badge dark={dark} />
+        {isOnline && <View style={[styles.onlineDot, dark && dl.onlineDot]} />}
       </TouchableOpacity>
 
       <View style={styles.centerInfo}>
         <View style={styles.topRow}>
-          <Text style={styles.contactName} numberOfLines={1}>
+          <Text style={[styles.contactName, dark && dl.contactName]} numberOfLines={1}>
             {title}
           </Text>
           {isFavorite && (
@@ -196,7 +199,8 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
           <Text
             style={[
               styles.lastMessage,
-              showUnreadHighlight && styles.lastMessageUnread,
+              dark && dl.lastMessage,
+              showUnreadHighlight && (dark ? dl.lastMessageUnread : styles.lastMessageUnread),
               isTyping && styles.typingText,
             ]}
             numberOfLines={1}
@@ -216,8 +220,8 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
 
         <View style={styles.tagRow}>
           {conversation.session?.device_name ? (
-            <View style={styles.deviceTag}>
-              <Text style={styles.deviceTagText} numberOfLines={1}>
+            <View style={[styles.deviceTag, dark && dl.deviceTag]}>
+              <Text style={[styles.deviceTagText, dark && dl.tagText]} numberOfLines={1}>
                 {conversation.session.device_name}
               </Text>
             </View>
@@ -227,7 +231,9 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             <View
               style={[
                 styles.agentTag,
-                isAssignedToMe ? styles.agentTagMe : styles.agentTagOther,
+                isAssignedToMe
+                  ? (dark ? dl.agentTagMe : styles.agentTagMe)
+                  : (dark ? dl.agentTagOther : styles.agentTagOther),
               ]}
             >
               <Text
@@ -243,34 +249,34 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
           ) : null}
 
           {transferredFrom && (
-            <View style={styles.transferredTag}>
-              <Text style={styles.transferredTagText} numberOfLines={1}>
+            <View style={[styles.transferredTag, dark && dl.transferredTag]}>
+              <Text style={[styles.transferredTagText, dark && dl.transferredTagText]} numberOfLines={1}>
                 ↩ محولة من {transferredFrom}
               </Text>
             </View>
           )}
 
           {conversation.resolved_at ? (
-            <View style={styles.resolvedTag}>
-              <Text style={styles.resolvedTagText} numberOfLines={1}>
+            <View style={[styles.resolvedTag, dark && dl.resolvedTag]}>
+              <Text style={[styles.resolvedTagText, dark && dl.tagText]} numberOfLines={1}>
                 ✓ مكتمل
               </Text>
             </View>
           ) : null}
 
           {isSnoozed && (
-            <View style={styles.snoozedTag}>
-              <MaterialCommunityIcons name="sleep" size={10} color="#6366F1" />
-              <Text style={styles.snoozedTagText} numberOfLines={1}>
+            <View style={[styles.snoozedTag, dark && dl.snoozedTag]}>
+              <MaterialCommunityIcons name="sleep" size={10} color={dark ? '#8B8FF8' : '#6366F1'} />
+              <Text style={[styles.snoozedTagText, dark && dl.snoozedTagText]} numberOfLines={1}>
                 مؤجلة
               </Text>
             </View>
           )}
 
           {waitingMinutes >= 1 && (
-            <View style={styles.waitingTag}>
-              <Ionicons name="time-outline" size={10} color="#DC2626" />
-              <Text style={styles.waitingTagText} numberOfLines={1}>
+            <View style={[styles.waitingTag, dark && dl.waitingTag]}>
+              <Ionicons name="time-outline" size={10} color={dark ? '#F87171' : '#DC2626'} />
+              <Text style={[styles.waitingTagText, dark && dl.waitingTagText]} numberOfLines={1}>
                 من {waitingMinutes >= 60
                   ? `${Math.floor(waitingMinutes / 60)}س${waitingMinutes % 60 ? ` ${waitingMinutes % 60}د` : ''}`
                   : `${waitingMinutes} د`}
@@ -298,6 +304,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
         <Text
           style={[
             styles.timeText,
+            dark && dl.timeText,
             showUnreadHighlight && styles.timeTextUnread,
           ]}
         >
@@ -309,7 +316,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             <MaterialCommunityIcons
               name="volume-off"
               size={15}
-              color="#8696A0"
+              color={dark ? ChatDark.meta : '#8696A0'}
             />
           )}
 
@@ -317,7 +324,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             <MaterialCommunityIcons
               name="pin"
               size={14}
-              color="#667781"
+              color={dark ? ChatDark.meta : '#667781'}
               style={styles.pinIcon}
             />
           )}
@@ -573,6 +580,31 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '800',
   },
+});
+
+// «الوضع الداكن» — rows ride on the ChatDark canvas; semantic accents
+// (unread green, typing green, favorite heart, warning red) keep their
+// colors, surfaces and text move to the shared palette.
+const dl = StyleSheet.create({
+  card: { backgroundColor: ChatDark.bg, borderBottomColor: ChatDark.hairline },
+  cardSelected: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  selectCircle: { borderColor: ChatDark.meta, backgroundColor: 'transparent' },
+  onlineDot: { borderColor: ChatDark.bg },
+  contactName: { color: ChatDark.text },
+  lastMessage: { color: ChatDark.textSub },
+  lastMessageUnread: { color: ChatDark.text },
+  timeText: { color: ChatDark.meta },
+  deviceTag: { backgroundColor: ChatDark.surfaceAlt },
+  tagText: { color: ChatDark.meta },
+  agentTagMe: { backgroundColor: 'rgba(0,168,132,0.16)' },
+  agentTagOther: { backgroundColor: 'rgba(217,119,6,0.20)' },
+  transferredTag: { backgroundColor: 'rgba(234,88,12,0.18)' },
+  transferredTagText: { color: '#F59E0B' },
+  resolvedTag: { backgroundColor: ChatDark.surfaceAlt },
+  snoozedTag: { backgroundColor: 'rgba(99,102,241,0.18)' },
+  snoozedTagText: { color: '#8B8FF8' },
+  waitingTag: { backgroundColor: 'rgba(220,38,38,0.16)' },
+  waitingTagText: { color: '#F87171' },
 });
 
 export const ChatListItem = React.memo(ChatListItemComponent);

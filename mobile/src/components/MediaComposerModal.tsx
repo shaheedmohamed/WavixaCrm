@@ -11,17 +11,20 @@ import {
   ScrollView,
   Platform,
   Dimensions,
+  Keyboard,
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { Colors } from '../constants/theme';
 import { docInfo, formatAudioSeconds, formatBytes } from '../services/media';
 import {
   CropRect,
   DrawStroke,
+  EmojiStickerItem,
   MediaEditSpec,
   TextOverlayItem,
 } from '../types/crm';
@@ -65,9 +68,79 @@ const BRUSH_WIDTHS: { label: string; ratio: number; dot: number }[] = [
   { label: 'عريض', ratio: 0.026, dot: 15 },
 ];
 
-type EditorTool = 'none' | 'crop' | 'draw' | 'text';
+type EditorTool = 'none' | 'crop' | 'draw' | 'text' | 'emoji';
 
 const DEFAULT_CROP: CropRect = { x: 0, y: 0, w: 1, h: 1 };
+
+// Drop a sticker within this normalized zone (top-center of the image) to
+// delete it — same gesture as WhatsApp's drag-to-trash.
+const inTrashZone = (nx: number, ny: number) =>
+  ny <= 0.15 && Math.abs(nx - 0.5) <= 0.18;
+
+const EMOJI_CATEGORIES: { icon: string; items: string[] }[] = [
+  {
+    icon: 'emoticon-happy-outline',
+    items: [
+      '😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '😉', '😊', '😇',
+      '🥰', '😍', '🤩', '😘', '😋', '😛', '😜', '🤪', '😝', '🤑', '🤗', '🤔',
+      '🤐', '🤨', '😐', '😑', '😶', '😏', '😒', '🙄', '😬', '🤥', '😌', '😔',
+      '😪', '🤤', '😴', '😷', '🤒', '🤕', '🤢', '🤮', '🥵', '🥶', '🥴', '😵',
+      '🤯', '🤠', '🥳', '🥸', '😎', '🤓', '🧐', '😕', '😟', '🙁', '😮', '😯',
+      '😲', '😳', '🥺', '😦', '😧', '😨', '😰', '😥', '😢', '😭', '😱', '😖',
+      '😣', '😞', '😓', '😩', '😫', '🥱', '😤', '😡', '😠', '🤬', '😈', '👿',
+      '💀', '💩', '🤡', '👹', '👺', '👻', '👽', '🤖',
+    ],
+  },
+  {
+    icon: 'heart-outline',
+    items: [
+      '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕',
+      '💞', '💓', '💗', '💖', '💘', '💝', '💟', '💋', '💯', '💥', '💫', '💦',
+      '🔥', '✨', '🌟', '⭐', '🎉', '🎊', '🎈', '🎁',
+    ],
+  },
+  {
+    icon: 'hand-wave-outline',
+    items: [
+      '👋', '🤚', '🖐️', '✋', '🖖', '👌', '🤌', '🤏', '✌️', '🤞', '🤟', '🤘',
+      '🤙', '👈', '👉', '👆', '👇', '☝️', '👍', '👎', '✊', '👊', '🤛', '🤜',
+      '👏', '🙌', '👐', '🤲', '🤝', '🙏', '💪', '✍️', '👀', '👁️', '🧠', '🗣️',
+    ],
+  },
+  {
+    icon: 'paw',
+    items: [
+      '🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮',
+      '🐷', '🐸', '🐵', '🙈', '🙉', '🙊', '🐔', '🐧', '🦆', '🦅', '🦉', '🦄',
+      '🐝', '🦋', '🐌', '🐞', '🌸', '🌺', '🌹', '🌷', '🌻', '🌞', '🌙', '🌈',
+    ],
+  },
+  {
+    icon: 'silverware-fork-knife',
+    items: [
+      '🍏', '🍎', '🍐', '🍊', '🍋', '🍉', '🍇', '🍓', '🫐', '🍒', '🍑', '🥭',
+      '🍍', '🥥', '🥝', '🍅', '🥑', '🌶️', '🌽', '🍔', '🍟', '🍕', '🌭', '🥪',
+      '🌮', '🥗', '🍝', '🍜', '🍣', '🍦', '🍰', '🎂', '🍫', '🍬', '☕', '🍵',
+      '🧃', '🥤', '🍺', '🥂', '🍿',
+    ],
+  },
+  {
+    icon: 'soccer',
+    items: [
+      '⚽', '🏀', '🏈', '⚾', '🎾', '🏐', '🎱', '🏓', '🏸', '🥊', '🎯', '🎮',
+      '🎲', '🧩', '🎸', '🎤', '🎧', '🎬', '🎨', '🚗', '🚕', '🚌', '🚑', '🚒',
+      '✈️', '🚀', '⏰', '📱', '💻', '⌚', '📷', '💰', '💳', '💎', '🔑', '💡',
+    ],
+  },
+  {
+    icon: 'shape-outline',
+    items: [
+      '✅', '❌', '⭕', '❗', '❓', '⚠️', '🔞', '🚫', '⛔', '🔰', '💤', '🎵',
+      '🎶', '➡️', '⬅️', '⬆️', '⬇️', '↗️', '↘️', '♻️', '🆕', '🆓', '🆒', '🆗',
+      '🔝', '📌', '📍', '🔴', '🟠', '🟡', '🟢', '🔵', '🟣', '⚫', '⚪', '🟤',
+    ],
+  },
+];
 
 export const MediaComposerModal: React.FC<MediaComposerModalProps> = ({
   media,
@@ -123,6 +196,14 @@ const MediaComposerBody: React.FC<{
   const [brushWidthIdx, setBrushWidthIdx] = useState(1);
 
   const [texts, setTexts] = useState<TextOverlayItem[]>([]);
+  const [emojis, setEmojis] = useState<EmojiStickerItem[]>([]);
+  const [emojiCat, setEmojiCat] = useState(0);
+  // WhatsApp-style drag-to-trash: visible while any sticker is being dragged,
+  // glows red when the finger is inside the drop zone.
+  const [dragTrash, setDragTrash] = useState<{ active: boolean; hot: boolean }>({
+    active: false,
+    hot: false,
+  });
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
   const [draftTextColor, setDraftTextColor] = useState('#FFFFFF');
@@ -302,6 +383,25 @@ const MediaComposerBody: React.FC<{
     setDraftCrop(DEFAULT_CROP);
   };
 
+  const handleAddEmoji = (ch: string) => {
+    setEmojis((prev) => [
+      ...prev,
+      {
+        id: `emo_${Date.now()}_${prev.length}`,
+        emoji: ch,
+        x: 0.5,
+        y: 0.42,
+        sizeRatio: 0.17,
+        angle: 0,
+      },
+    ]);
+    setActiveTool('none');
+  };
+
+  const updateEmoji = (id: string, patch: Partial<EmojiStickerItem>) => {
+    setEmojis((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+  };
+
   const applyAspectPreset = (ratio: number | null) => {
     if (!ratio) {
       setDraftCrop(DEFAULT_CROP);
@@ -329,7 +429,13 @@ const MediaComposerBody: React.FC<{
         appliedCrop.y > 0.005 ||
         appliedCrop.w < 0.995 ||
         appliedCrop.h < 0.995;
-      if (rotation === 0 && !hasCrop && strokes.length === 0 && texts.length === 0) {
+      if (
+        rotation === 0 &&
+        !hasCrop &&
+        strokes.length === 0 &&
+        texts.length === 0 &&
+        emojis.length === 0
+      ) {
         return null;
       }
       return {
@@ -337,6 +443,7 @@ const MediaComposerBody: React.FC<{
         crop: appliedCrop,
         strokes,
         texts,
+        emojis,
       };
     }
     if (media.type === 'video') {
@@ -388,6 +495,7 @@ const MediaComposerBody: React.FC<{
                     setAppliedCrop(draftCrop);
                     setStrokes([]);
                     setTexts([]);
+                    setEmojis([]);
                     setActiveTool('none');
                   }}
                 >
@@ -418,7 +526,28 @@ const MediaComposerBody: React.FC<{
                     setActiveTool('crop');
                   }}
                 >
-                  <MaterialCommunityIcons name="crop-rotate" size={21} color="#FFFFFF" />
+                  <MaterialCommunityIcons name="crop-rotate" size={22} color="#FFFFFF" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.topCircleBtn,
+                    activeTool === 'emoji' && styles.topCircleBtnActive,
+                  ]}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setActiveTool(activeTool === 'emoji' ? 'none' : 'emoji');
+                  }}
+                >
+                  <MaterialCommunityIcons
+                    name="emoticon-happy-outline"
+                    size={23}
+                    color="#FFFFFF"
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.topCircleBtn} onPress={openNewTextEditor}>
+                  <Text style={styles.aaGlyph}>Aa</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -431,12 +560,9 @@ const MediaComposerBody: React.FC<{
                   <MaterialCommunityIcons name="pencil" size={21} color="#FFFFFF" />
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.topCircleBtn} onPress={openNewTextEditor}>
-                  <MaterialCommunityIcons name="format-text" size={22} color="#FFFFFF" />
-                </TouchableOpacity>
-
                 {(strokes.length > 0 ||
                   texts.length > 0 ||
+                  emojis.length > 0 ||
                   rotation !== 0 ||
                   appliedCrop.w < 0.999) && (
                   <TouchableOpacity
@@ -444,6 +570,8 @@ const MediaComposerBody: React.FC<{
                     onPress={() => {
                       if (strokes.length > 0) {
                         setStrokes((prev) => prev.slice(0, -1));
+                      } else if (emojis.length > 0) {
+                        setEmojis((prev) => prev.slice(0, -1));
                       } else if (texts.length > 0) {
                         setTexts((prev) => prev.slice(0, -1));
                       } else {
@@ -618,10 +746,45 @@ const MediaComposerBody: React.FC<{
                       setTexts((prev) =>
                         prev.map((t) => (t.id === item.id ? { ...t, x: nx, y: ny } : t))
                       );
+                      setDragTrash({ active: true, hot: inTrashZone(nx, ny) });
                     }}
                     onTap={() => openExistingTextEditor(item)}
+                    onDragStart={() => setDragTrash({ active: true, hot: false })}
+                    onDragEnd={(nx, ny, moved) => {
+                      if (moved && inTrashZone(nx, ny)) {
+                        setTexts((prev) => prev.filter((t) => t.id !== item.id));
+                      }
+                      setDragTrash({ active: false, hot: false });
+                    }}
                   />
                 ))}
+
+                {emojis.map((item) => (
+                  <DraggableEmojiSticker
+                    key={item.id}
+                    item={item}
+                    boxWidth={imgBox.width}
+                    boxHeight={imgBox.height}
+                    minDim={minDim}
+                    enabled={activeTool !== 'draw'}
+                    onMove={(nx, ny) => updateEmoji(item.id, { x: nx, y: ny })}
+                    onResize={(ratio) => updateEmoji(item.id, { sizeRatio: ratio })}
+                    onRotate={(angle) => updateEmoji(item.id, { angle })}
+                    onTrashState={(active, hot) => setDragTrash({ active, hot })}
+                    onDroppedOnTrash={() =>
+                      setEmojis((prev) => prev.filter((e) => e.id !== item.id))
+                    }
+                  />
+                ))}
+
+                {dragTrash.active && (
+                  <View
+                    style={[styles.trashChip, dragTrash.hot && styles.trashChipHot]}
+                    pointerEvents="none"
+                  >
+                    <Ionicons name="trash-outline" size={22} color="#FFFFFF" />
+                  </View>
+                )}
               </View>
             )}
 
@@ -804,6 +967,44 @@ const MediaComposerBody: React.FC<{
           </View>
         </View>
       )}
+
+      {activeTool === 'emoji' && (
+        <View style={[styles.emojiPanel, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+          <View style={styles.emojiTabsRow}>
+            {EMOJI_CATEGORIES.map((cat, idx) => (
+              <TouchableOpacity
+                key={cat.icon}
+                style={[styles.emojiTab, emojiCat === idx && styles.emojiTabActive]}
+                onPress={() => setEmojiCat(idx)}
+              >
+                <MaterialCommunityIcons
+                  name={cat.icon as any}
+                  size={21}
+                  color={emojiCat === idx ? '#00A884' : '#8696A0'}
+                />
+              </TouchableOpacity>
+            ))}
+          </View>
+          <ScrollView
+            style={styles.emojiGridScroll}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.emojiGrid}>
+              {EMOJI_CATEGORIES[emojiCat].items.map((ch) => (
+                <TouchableOpacity
+                  key={ch}
+                  style={styles.emojiCell}
+                  onPress={() => handleAddEmoji(ch)}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.emojiGlyph}>{ch}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      )}
     </KeyboardSafeView>
   );
 };
@@ -919,19 +1120,25 @@ const DraggableTextSticker: React.FC<{
   disabled: boolean;
   onMove: (nx: number, ny: number) => void;
   onTap: () => void;
-}> = ({ item, boxWidth, boxHeight, minDim, disabled, onMove, onTap }) => {
+  onDragStart?: () => void;
+  onDragEnd?: (nx: number, ny: number, moved: boolean) => void;
+}> = ({ item, boxWidth, boxHeight, minDim, disabled, onMove, onTap, onDragStart, onDragEnd }) => {
   const ctxRef = useRef({
     item,
     boxWidth,
     boxHeight,
     onMove,
     onTap,
+    onDragStart,
+    onDragEnd,
     disabled,
     startX: 0.5,
     startY: 0.5,
     grantX: 0,
     grantY: 0,
     moved: false,
+    lastX: 0.5,
+    lastY: 0.5,
   });
 
   useEffect(() => {
@@ -940,8 +1147,10 @@ const DraggableTextSticker: React.FC<{
     ctxRef.current.boxHeight = boxHeight;
     ctxRef.current.onMove = onMove;
     ctxRef.current.onTap = onTap;
+    ctxRef.current.onDragStart = onDragStart;
+    ctxRef.current.onDragEnd = onDragEnd;
     ctxRef.current.disabled = disabled;
-  }, [item, boxWidth, boxHeight, onMove, onTap, disabled]);
+  }, [item, boxWidth, boxHeight, onMove, onTap, onDragStart, onDragEnd, disabled]);
 
   const fontSize = Math.max(14, item.fontSizeRatio * minDim);
   const bgStyle =
@@ -968,6 +1177,8 @@ const DraggableTextSticker: React.FC<{
       onResponderGrant={(e) => {
         ctxRef.current.startX = ctxRef.current.item.x;
         ctxRef.current.startY = ctxRef.current.item.y;
+        ctxRef.current.lastX = ctxRef.current.item.x;
+        ctxRef.current.lastY = ctxRef.current.item.y;
         ctxRef.current.grantX = e.nativeEvent.pageX;
         ctxRef.current.grantY = e.nativeEvent.pageY;
         ctxRef.current.moved = false;
@@ -976,18 +1187,25 @@ const DraggableTextSticker: React.FC<{
         const dx = e.nativeEvent.pageX - ctxRef.current.grantX;
         const dy = e.nativeEvent.pageY - ctxRef.current.grantY;
         if (Math.hypot(dx, dy) > 4) {
-          ctxRef.current.moved = true;
+          if (!ctxRef.current.moved) {
+            ctxRef.current.moved = true;
+            ctxRef.current.onDragStart?.();
+          }
         }
         const { boxWidth: bw, boxHeight: bh, onMove: moveCb } = ctxRef.current;
         if (!bw || !bh) return;
         const nx = Math.max(0.08, Math.min(0.92, ctxRef.current.startX + dx / bw));
         const ny = Math.max(0.08, Math.min(0.92, ctxRef.current.startY + dy / bh));
+        ctxRef.current.lastX = nx;
+        ctxRef.current.lastY = ny;
         moveCb(nx, ny);
       }}
       onResponderRelease={() => {
-        if (!ctxRef.current.moved) {
+        const moved = ctxRef.current.moved;
+        if (!moved) {
           ctxRef.current.onTap();
         }
+        ctxRef.current.onDragEnd?.(ctxRef.current.lastX, ctxRef.current.lastY, moved);
       }}
     >
       <View style={[styles.stickerPill, bgStyle]}>
@@ -1006,6 +1224,166 @@ const DraggableTextSticker: React.FC<{
         </Text>
       </View>
     </View>
+  );
+};
+
+const DraggableEmojiSticker: React.FC<{
+  item: EmojiStickerItem;
+  boxWidth: number;
+  boxHeight: number;
+  minDim: number;
+  enabled: boolean;
+  onMove: (nx: number, ny: number) => void;
+  onResize: (ratio: number) => void;
+  onRotate: (angle: number) => void;
+  onTrashState: (active: boolean, hot: boolean) => void;
+  onDroppedOnTrash: () => void;
+}> = ({
+  item,
+  boxWidth,
+  boxHeight,
+  minDim,
+  enabled,
+  onMove,
+  onResize,
+  onRotate,
+  onTrashState,
+  onDroppedOnTrash,
+}) => {
+  // Latest props + gesture-start baselines live in a ref so the gesture
+  // objects can be created once — recreating them mid-drag kills the touch.
+  const ctxRef = useRef({
+    item,
+    boxWidth,
+    boxHeight,
+    onMove,
+    onResize,
+    onRotate,
+    onTrashState,
+    onDroppedOnTrash,
+    sx: 0.5,
+    sy: 0.5,
+    sSize: 0.17,
+    sAngle: 0,
+  });
+
+  useEffect(() => {
+    ctxRef.current.item = item;
+    ctxRef.current.boxWidth = boxWidth;
+    ctxRef.current.boxHeight = boxHeight;
+    ctxRef.current.onMove = onMove;
+    ctxRef.current.onResize = onResize;
+    ctxRef.current.onRotate = onRotate;
+    ctxRef.current.onTrashState = onTrashState;
+    ctxRef.current.onDroppedOnTrash = onDroppedOnTrash;
+  });
+
+  /* eslint-disable react-hooks/refs -- gesture callbacks fire on touch
+     events, not during render; the ref keeps the gesture objects stable so
+     an active drag isn't dropped by re-renders. */
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .enabled(enabled)
+        .minPointers(1)
+        .maxPointers(1)
+        .onStart(() => {
+          const c = ctxRef.current;
+          c.sx = c.item.x;
+          c.sy = c.item.y;
+          c.onTrashState(true, false);
+        })
+        .onUpdate((e) => {
+          const c = ctxRef.current;
+          const bw = Math.max(1, c.boxWidth);
+          const bh = Math.max(1, c.boxHeight);
+          const nx = Math.max(0.03, Math.min(0.97, c.sx + e.translationX / bw));
+          const ny = Math.max(0.03, Math.min(0.97, c.sy + e.translationY / bh));
+          c.onMove(nx, ny);
+          c.onTrashState(true, inTrashZone(nx, ny));
+        })
+        .onEnd((e) => {
+          const c = ctxRef.current;
+          const bw = Math.max(1, c.boxWidth);
+          const bh = Math.max(1, c.boxHeight);
+          const nx = Math.max(0.03, Math.min(0.97, c.sx + e.translationX / bw));
+          const ny = Math.max(0.03, Math.min(0.97, c.sy + e.translationY / bh));
+          if (inTrashZone(nx, ny)) {
+            c.onDroppedOnTrash();
+          }
+          c.onTrashState(false, false);
+        })
+        .onFinalize(() => {
+          ctxRef.current.onTrashState(false, false);
+        }),
+    [enabled]
+  );
+
+  const pinch = useMemo(
+    () =>
+      Gesture.Pinch()
+        .runOnJS(true)
+        .enabled(enabled)
+        .onStart(() => {
+          ctxRef.current.sSize = ctxRef.current.item.sizeRatio;
+        })
+        .onUpdate((e) => {
+          const c = ctxRef.current;
+          c.onResize(Math.max(0.06, Math.min(0.5, c.sSize * e.scale)));
+        }),
+    [enabled]
+  );
+
+  const rotation = useMemo(
+    () =>
+      Gesture.Rotation()
+        .runOnJS(true)
+        .enabled(enabled)
+        .onStart(() => {
+          ctxRef.current.sAngle = ctxRef.current.item.angle ?? 0;
+        })
+        .onUpdate((e) => {
+          const c = ctxRef.current;
+          c.onRotate(c.sAngle + e.rotation);
+        }),
+    [enabled]
+  );
+
+  const composed = useMemo(
+    () => Gesture.Simultaneous(pan, pinch, rotation),
+    [pan, pinch, rotation]
+  );
+  /* eslint-enable react-hooks/refs */
+
+  const size = Math.max(26, item.sizeRatio * minDim);
+
+  return (
+    <GestureDetector gesture={composed}>
+      <View
+        style={{
+          position: 'absolute',
+          left: item.x * boxWidth - size / 2,
+          top: item.y * boxHeight - size / 2,
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+        pointerEvents={enabled ? 'auto' : 'none'}
+      >
+        <Text
+          style={{
+            fontSize: size * 0.84,
+            includeFontPadding: false,
+            textAlign: 'center',
+            transform: [{ rotate: `${item.angle ?? 0}rad` }],
+          }}
+        >
+          {item.emoji}
+        </Text>
+      </View>
+    </GestureDetector>
   );
 };
 
@@ -1486,12 +1864,80 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   topCircleBtnActive: {
-    backgroundColor: Colors.primary,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  aaGlyph: {
+    color: '#FFFFFF',
+    fontSize: 19,
+    fontWeight: '800',
+    includeFontPadding: false,
+  },
+  trashChip: {
+    position: 'absolute',
+    top: 10,
+    alignSelf: 'center',
+    left: '50%',
+    marginLeft: -23,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.35)',
+    zIndex: 30,
+  },
+  trashChipHot: {
+    backgroundColor: '#DC2626',
+    borderColor: '#FFFFFF',
+    transform: [{ scale: 1.12 }],
+  },
+  emojiPanel: {
+    height: 330,
+    backgroundColor: '#111B21',
+    borderTopWidth: 1,
+    borderTopColor: '#1F2C34',
+  },
+  emojiTabsRow: {
+    flexDirection: 'row-reverse',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F2C34',
+    paddingHorizontal: 4,
+  },
+  emojiTab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 2.5,
+    borderBottomColor: 'transparent',
+  },
+  emojiTabActive: {
+    borderBottomColor: '#00A884',
+  },
+  emojiGridScroll: {
+    flex: 1,
+  },
+  emojiGrid: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    paddingHorizontal: 4,
+    paddingTop: 6,
+    paddingBottom: 14,
+  },
+  emojiCell: {
+    width: '12.5%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emojiGlyph: {
+    fontSize: 27,
+    includeFontPadding: false,
   },
   toolsRow: {
     flexDirection: 'row-reverse',

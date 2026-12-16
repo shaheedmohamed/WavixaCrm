@@ -278,14 +278,15 @@ const dropOsCopy = async (d: any) => {
 };
 
 const handleMessagePushData = async (d: any) => {
+  // Foreground: the expo notification handler already posted the real
+  // tray banner for this push — there is no OS copy to strip, and a
+  // Notifee card on top of it would double-notify.
+  if (AppState.currentState === 'active') return;
   await dropOsCopy(d);
   // Muted conversation = absolute silence — the local check is the last
   // line even if a push slips past the server-side filter.
   try { await chatPrefs.init(); } catch {}
   if (chatPrefs.isMuted(Number(d?.conversation_id), d?.chat_jid)) return;
-  // Foreground: the realtime channel + in-app banner already cover this —
-  // don't paint a tray card while the agent is staring at the app.
-  if (AppState.currentState === 'active') return;
   await showMessageNotification(d);
 };
 

@@ -31,7 +31,7 @@ import {
   setAudioModeAsync,
 } from 'expo-audio';
 import * as Clipboard from 'expo-clipboard';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 import { drafts } from '../services/drafts';
 import { chatService } from '../services/chatService';
 import { invalidatePlaybackAudioMode } from './AudioMessageBubble';
@@ -64,6 +64,8 @@ interface ChatInputBarProps {
   conversationId?: number;
   /** Group members — enables the @mention suggestion list while typing. */
   mentionMembers?: GroupMember[];
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
 }
 
 type RecMode = 'off' | 'hold' | 'lock';
@@ -152,6 +154,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       onPasteImage,
       conversationId,
       mentionMembers,
+      dark = false,
     },
     ref
   ) {
@@ -291,17 +294,22 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     // ── Clipboard image hint (NEVER calls getImageAsync automatically!) ──
     // Calling Clipboard.getImageAsync pops Android 13+'s "pasted from
     // clipboard" system toast which steals window focus and drops the
-    // keyboard. hasImageAsync checks MIME silently; pixels are read only
-    // when the user taps the Paste button.
+    // keyboard. On several OEM ROMs even primaryClipDescription reads
+    // (hasImageAsync) flash that overlay — so clip reads are DEFERRED
+    // while the input is focused; a toast then would drop the open
+    // keyboard and Android would pop it right back (the "keyboard
+    // opens/closes by itself" loop). Pending checks flush on blur.
     const [hasClipImg, setHasClipImg] = useState(false);
     const clipDismissedRef = useRef(false);
+    const inputFocusedRef = useRef(false);
+    const clipPendingRef = useRef(false);
     const onPasteImageRef = useRef(onPasteImage);
     useEffect(() => {
       onPasteImageRef.current = onPasteImage;
     }, [onPasteImage]);
 
     const checkClipboardImage = useCallback(async () => {
-      if (!onPasteImageRef.current) return;
+      if (!onPasteImageRef.current || inputFocusedRef.current) return;
       try {
         const has = await Clipboard.hasImageAsync();
         if (!has) {
@@ -317,9 +325,26 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       void checkClipboardImage();
       const sub = Clipboard.addClipboardListener(() => {
         clipDismissedRef.current = false;
+        if (inputFocusedRef.current) {
+          clipPendingRef.current = true;
+          return;
+        }
         void checkClipboardImage();
       });
       return () => sub.remove();
+    }, [checkClipboardImage]);
+
+    const handleInputFocus = useCallback(() => {
+      inputFocusedRef.current = true;
+      onFocusInput?.();
+    }, [onFocusInput]);
+
+    const handleInputBlur = useCallback(() => {
+      inputFocusedRef.current = false;
+      if (clipPendingRef.current) {
+        clipPendingRef.current = false;
+        void checkClipboardImage();
+      }
     }, [checkClipboardImage]);
 
     const mentionSuggestions = useMemo(() => {
@@ -661,13 +686,13 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     return (
       <View>
         {hasClipImg && onPasteImage && (
-          <View style={styles.pasteBar}>
-            <View style={styles.pasteIconBox}>
+          <View style={[styles.pasteBar, dark && d.pasteBar]}>
+            <View style={[styles.pasteIconBox, dark && d.pasteIconBox]}>
               <Ionicons name="image-outline" size={22} color={Colors.primary} />
             </View>
             <View style={styles.pasteBody}>
-              <Text style={styles.pasteTitle}>صورة في الحافظة</Text>
-              <Text style={styles.pasteSub}>اضغط لصق لإرسالها</Text>
+              <Text style={[styles.pasteTitle, dark && d.pasteTitle]}>صورة في الحافظة</Text>
+              <Text style={[styles.pasteSub, dark && d.pasteSub]}>اضغط لصق لإرسالها</Text>
             </View>
             <TouchableOpacity
               style={styles.pasteBtn}
@@ -692,7 +717,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
           </View>
         )}
         {mentionSuggestions.length > 0 && (
-          <View style={styles.mentionPanel}>
+          <View style={[styles.mentionPanel, dark && d.mentionPanel]}>
             {mentionSuggestions.map((m) => {
               const label =
                 (m.name || '').trim() || (m.phone ? `+${m.phone}` : 'عضو');
@@ -710,10 +735,10 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                     </Text>
                   </View>
                   <View style={styles.mentionBody}>
-                    <Text style={styles.mentionName} numberOfLines={1}>
+                    <Text style={[styles.mentionName, dark && d.mentionName]} numberOfLines={1}>
                       {label}
                     </Text>
-                    <Text style={styles.mentionPhone} numberOfLines={1}>
+                    <Text style={[styles.mentionPhone, dark && d.mentionPhone]} numberOfLines={1}>
                       {sub}
                     </Text>
                   </View>
@@ -769,7 +794,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
           </GestureDetector>
 
           {recMode !== 'off' ? (
-            <View style={styles.recordingPill}>
+            <View style={[styles.recordingPill, dark && d.recordingPill]}>
               {recMode === 'lock' ? (
                 <>
                   <TouchableOpacity onPress={cancelRecording} style={styles.trashRecBtn} hitSlop={8}>
@@ -780,15 +805,15 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                     <Ionicons
                       name={recPaused ? 'play' : 'pause'}
                       size={19}
-                      color={recPaused ? Colors.primary : '#54656F'}
+                      color={recPaused ? Colors.primary : dark ? ChatDark.meta : '#54656F'}
                     />
                   </TouchableOpacity>
 
                   <View style={styles.recordingInfo}>
-                    <Text style={[styles.recordingHint, recPaused && styles.recordingHintPaused]}>
+                    <Text style={[styles.recordingHint, dark && d.recordingHint, recPaused && styles.recordingHintPaused]}>
                       {recPaused ? 'متوقف مؤقتاً' : 'جاري تسجيل مقطع صوتي...'}
                     </Text>
-                    <Text style={styles.recordingTimer}>{formatRecTime(recordSecs)}</Text>
+                    <Text style={[styles.recordingTimer, dark && d.recordingTimer]}>{formatRecTime(recordSecs)}</Text>
                     {!recPaused && <View style={styles.recordingBlinkDot} />}
                   </View>
                 </>
@@ -814,14 +839,14 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                   </View>
 
                   <View style={styles.recordingInfo}>
-                    <Text style={styles.recordingTimer}>{formatRecTime(recordSecs)}</Text>
+                    <Text style={[styles.recordingTimer, dark && d.recordingTimer]}>{formatRecTime(recordSecs)}</Text>
                     <View style={styles.recordingBlinkDot} />
                   </View>
                 </View>
               )}
             </View>
           ) : (
-            <View style={styles.composerPill}>
+            <View style={[styles.composerPill, dark && d.composerPill]}>
               <View style={styles.leftInsideIcons}>
                 <TouchableOpacity
                   onPress={onToggleEmoji}
@@ -831,7 +856,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                   <MaterialCommunityIcons
                     name={emojiOpen ? 'keyboard-outline' : 'emoticon-happy-outline'}
                     size={23}
-                    color="#667781"
+                    color={dark ? ChatDark.meta : '#667781'}
                   />
                 </TouchableOpacity>
 
@@ -843,7 +868,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                   <Ionicons
                     name="attach"
                     size={23}
-                    color="#667781"
+                    color={dark ? ChatDark.meta : '#667781'}
                     style={{ transform: [{ rotate: '-45deg' }] }}
                   />
                 </TouchableOpacity>
@@ -856,19 +881,20 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                   style={[styles.insideIconBtn, hasText && styles.hiddenIconBtn]}
                   hitSlop={6}
                 >
-                  <Ionicons name="camera-outline" size={21} color="#667781" />
+                  <Ionicons name="camera-outline" size={21} color={dark ? ChatDark.meta : '#667781'} />
                 </TouchableOpacity>
               </View>
 
               <TextInput
                 ref={inputRef}
-                style={styles.textInput}
+                style={[styles.textInput, dark && d.textInput]}
                 placeholder="اكتب رسالة..."
                 placeholderTextColor="#8696A0"
                 defaultValue=""
                 onChangeText={handleChangeText}
                 onSelectionChange={handleSelectionChange}
-                onFocus={onFocusInput}
+                onFocus={handleInputFocus}
+                onBlur={handleInputBlur}
                 multiline
                 textAlign="right"
               />
@@ -1120,4 +1146,20 @@ const styles = StyleSheet.create({
   cancelHintActive: {
     color: '#EF4444',
   },
+});
+
+// WhatsApp dark-theme overrides — waDark wallpaper on.
+const d = StyleSheet.create({
+  composerPill: { backgroundColor: ChatDark.surface },
+  recordingPill: { backgroundColor: ChatDark.surface },
+  textInput: { color: ChatDark.text },
+  recordingTimer: { color: ChatDark.text },
+  recordingHint: { color: ChatDark.meta },
+  pasteBar: { backgroundColor: ChatDark.surface },
+  pasteIconBox: { backgroundColor: ChatDark.surfaceAlt },
+  pasteTitle: { color: ChatDark.text },
+  pasteSub: { color: ChatDark.meta },
+  mentionPanel: { backgroundColor: ChatDark.surface },
+  mentionName: { color: ChatDark.text },
+  mentionPhone: { color: ChatDark.meta },
 });

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Text, StyleSheet, Linking } from 'react-native';
 import { MentionRef } from '../types/crm';
+import { ChatDark } from '../constants/theme';
 
 const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
 const IS_URL_RE = /^(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)$/i;
@@ -34,11 +35,13 @@ interface Props {
   onPressMention?: (m: MentionRef) => void;
   // Tap on a phone number — opens that customer's chat (normalized digits).
   onPressPhone?: (phone: string) => void;
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
 }
 
 /** Renders message text with tappable links and WhatsApp-style formatting
  *  (*bold*, _italic_, ~strike~, ```mono```). */
-const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style, mentions, onPressMention, onPressPhone }) => {
+const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style, mentions, onPressMention, onPressPhone, dark = false }) => {
   const openUrl = useCallback((url: string) => {
     const href = url.startsWith('http') ? url : `https://${url}`;
     Linking.openURL(href).catch(() => {});
@@ -56,7 +59,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
       if (d) mentionByDigits.set(d, m);
     }
 
-    const linkColor = '#027EB5';
+    const linkColor = dark ? ChatDark.link : '#027EB5';
 
     const renderPhones = (piece: string, keyPrefix: string) => {
       if (!onPressPhone) return piece;
@@ -120,7 +123,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
         }
         if (chunk.length > 5 && chunk.startsWith('```') && chunk.endsWith('```')) {
           return (
-            <Text key={key} style={styles.mono}>
+            <Text key={key} style={[styles.mono, dark && styles.monoDark]}>
               {chunk.slice(3, -3)}
             </Text>
           );
@@ -140,7 +143,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
               ? `@⁦+${mention.phone}⁩`
               : `⁦${piece}⁩`;
           return (
-            <Text key={mkey} style={styles.mention} onPress={() => onPressMention?.(mention)}>
+            <Text key={mkey} style={[styles.mention, dark && styles.mentionDark]} onPress={() => onPressMention?.(mention)}>
               {label}
             </Text>
           );
@@ -166,12 +169,12 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
       }
     });
     return result;
-  }, [text, mentions, onPressMention, onPressPhone, openUrl]);
+  }, [text, mentions, onPressMention, onPressPhone, openUrl, dark]);
 
   if (!text || !nodes) return null;
 
   return (
-    <Text style={[styles.text, style]}>
+    <Text style={[styles.text, dark && styles.textDark, style]}>
       {nodes}
     </Text>
   );
@@ -185,6 +188,9 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     writingDirection: 'rtl',
   },
+  textDark: {
+    color: ChatDark.text,
+  },
   link: {
     textDecorationLine: 'underline',
     fontWeight: '600',
@@ -192,6 +198,9 @@ const styles = StyleSheet.create({
   mention: {
     color: '#1C86C8',
     fontWeight: '700',
+  },
+  mentionDark: {
+    color: ChatDark.link,
   },
   bold: { fontWeight: '800' },
   italic: { fontStyle: 'italic' },
@@ -201,6 +210,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.06)',
     color: '#111B21',
     fontSize: 12,
+  },
+  monoDark: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    color: ChatDark.text,
   },
 });
 

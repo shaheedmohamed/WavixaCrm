@@ -20,6 +20,8 @@ interface SwipeableMessageRowProps {
   highlighted?: boolean;
   /** Swipe-to-reply is suppressed while a multi-selection is active. */
   disabled?: boolean;
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
   children: React.ReactNode;
 }
 
@@ -37,6 +39,7 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
   onSwipeReply,
   highlighted = false,
   disabled = false,
+  dark = false,
   children,
 }) => {
   const translateX = useSharedValue(0);
@@ -148,16 +151,16 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
     <View style={[styles.wrapper, highlighted && styles.wrapperHighlighted]}>
       <Animated.View
         pointerEvents="none"
-        style={[styles.replyBadge, styles.replyBadgeLeft, leftBadgeStyle]}
+        style={[styles.replyBadge, styles.replyBadgeLeft, leftBadgeStyle, dark && styles.replyBadgeDark]}
       >
-        <Ionicons name="arrow-undo" size={16} color={Colors.primaryDark} />
+        <Ionicons name="arrow-undo" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
       </Animated.View>
 
       <Animated.View
         pointerEvents="none"
-        style={[styles.replyBadge, styles.replyBadgeRight, rightBadgeStyle]}
+        style={[styles.replyBadge, styles.replyBadgeRight, rightBadgeStyle, dark && styles.replyBadgeDark]}
       >
-        <Ionicons name="arrow-undo" size={16} color={Colors.primaryDark} />
+        <Ionicons name="arrow-undo" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
       </Animated.View>
 
       <GestureDetector gesture={pan}>
@@ -191,6 +194,9 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.14,
     shadowRadius: 2,
+  },
+  replyBadgeDark: {
+    backgroundColor: '#1F2C33',
   },
   replyBadgeLeft: {
     left: 14,

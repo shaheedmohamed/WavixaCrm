@@ -12,6 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatAvatar } from './ChatAvatar';
 import { useNow } from '../hooks/useNow';
 import { Conversation } from '../types/crm';
+import { ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface SnoozeModalProps {
   conversation: Conversation | null;
@@ -57,6 +59,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
   onSnooze,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const now = useNow(30_000, !!conversation);
   if (!conversation) return null;
 
@@ -79,43 +82,43 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}
+          style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 6 }]}
           onPress={(e) => e.stopPropagation()}
         >
-          <View style={styles.handle} />
+          <View style={[styles.handle, dark && dl.handle]} />
 
-          <View style={styles.convHeader}>
-            <ChatAvatar conversation={conversation} title={title} size={46} badge />
+          <View style={[styles.convHeader, dark && dl.convHeader]}>
+            <ChatAvatar conversation={conversation} title={title} size={46} badge dark={dark} />
             <View style={styles.convInfo}>
-              <Text style={styles.convTitle} numberOfLines={1}>
+              <Text style={[styles.convTitle, dark && dl.convTitle]} numberOfLines={1}>
                 {title}
               </Text>
-              <Text style={styles.convSub} numberOfLines={1}>
+              <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>
                 {isSnoozed
                   ? `مؤجلة حتى ${snoozeUntilLabel(conversation.snoozed_until)}`
                   : 'هتختفي من قائمة الشاتات وترجع لوحدها'}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-              <Ionicons name="close" size={20} color="#667781" />
+            <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
+              <Ionicons name="close" size={20} color={dark ? ChatDark.meta : '#667781'} />
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.sectionTitle}>ذكّرني بالمحادثة دي بعد...</Text>
+          <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>ذكّرني بالمحادثة دي بعد...</Text>
 
           {PRESETS.map((opt) => (
             <TouchableOpacity
               key={opt.label}
-              style={styles.option}
+              style={[styles.option, dark && dl.option]}
               onPress={() => pick(opt.minutes)}
               activeOpacity={0.7}
             >
-              <View style={styles.optIcon}>
-                <MaterialCommunityIcons name="alarm-snooze" size={20} color="#6366F1" />
+              <View style={[styles.optIcon, dark && dl.optIcon]}>
+                <MaterialCommunityIcons name="alarm-snooze" size={20} color={dark ? '#8B8FF8' : '#6366F1'} />
               </View>
               <View style={styles.optTextWrap}>
-                <Text style={styles.optLabel}>{opt.label}</Text>
-                <Text style={styles.optSub}>{opt.sub}</Text>
+                <Text style={[styles.optLabel, dark && dl.optLabel]}>{opt.label}</Text>
+                <Text style={[styles.optSub, dark && dl.optSub]}>{opt.sub}</Text>
               </View>
             </TouchableOpacity>
           ))}
@@ -129,12 +132,12 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
               }}
               activeOpacity={0.7}
             >
-              <View style={[styles.optIcon, { backgroundColor: '#FEF2F2' }]}>
+              <View style={[styles.optIcon, { backgroundColor: dark ? 'rgba(220,38,38,0.16)' : '#FEF2F2' }]}>
                 <MaterialCommunityIcons name="alarm-off" size={20} color="#DC2626" />
               </View>
               <View style={styles.optTextWrap}>
                 <Text style={[styles.optLabel, { color: '#DC2626' }]}>إلغاء التأجيل</Text>
-                <Text style={styles.optSub}>ترجع المحادثة للقائمة فوراً</Text>
+                <Text style={[styles.optSub, dark && dl.optSub]}>ترجع المحادثة للقائمة فوراً</Text>
               </View>
             </TouchableOpacity>
           )}
@@ -244,4 +247,20 @@ const styles = StyleSheet.create({
     color: '#667781',
     marginTop: 1,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  handle: { backgroundColor: ChatDark.hairline },
+  convHeader: { borderBottomColor: ChatDark.hairline },
+  convTitle: { color: ChatDark.text },
+  convSub: { color: ChatDark.textSub },
+  closeBtn: { backgroundColor: ChatDark.surfaceAlt },
+  sectionTitle: { color: ChatDark.text },
+  option: { backgroundColor: ChatDark.insetBg, borderColor: ChatDark.hairline },
+  optIcon: { backgroundColor: 'rgba(99,102,241,0.18)' },
+  optLabel: { color: ChatDark.text },
+  optSub: { color: ChatDark.textSub },
 });

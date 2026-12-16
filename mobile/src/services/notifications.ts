@@ -6,17 +6,26 @@ import * as Application from 'expo-application';
 import { apiClient } from './api';
 import { requestOpenConversation } from './pushNav';
 
-// v3: channel sound is immutable once created — v2 was created on devices
-// with `notify_tone` MISSING from res/raw, so those installs hold a
-// permanently silent channel. A new id is the only way the sound lands.
-export const CHANNEL_ID = 'wavixa_messages_v3';
-export const SOUND_NAME = 'notify_tone.wav';
+// v4: channel sound is immutable once created — v1→v3 each baked a custom
+// tone (or a missing-resource silence) into installed channels. v4 sets NO
+// sound, which maps to the phone's default notification tone — pushes now
+// look/sound like every other app. Must stay in sync with the two
+// `channel_id` literals in backend/app/Services/ExpoPushService.php.
+export const CHANNEL_ID = 'wavixa_messages_v4';
 
 // The logged-in account — pushes carrying a different data.user_id belong
 // to a stale token of another login sharing this device and get dropped.
 let currentUserId: number | string | null = null;
 export const setPushUserId = (id: number | string | null) => {
   currentUserId = id;
+};
+
+// The conversation currently open on screen — a foreground push for it
+// stays silent because the in-chat tone already played and a tray banner
+// on top of the chat you're reading is noise. index.tsx reports it.
+let activeConversationId: number | string | null = null;
+export const setActiveConversationId = (id: number | string | null) => {
+  activeConversationId = id;
 };
 
 const SILENT = {
@@ -69,17 +78,18 @@ export const consumeInitialNotificationResponse = async () => {
   } catch {}
 };
 
-// FCM is the single source of push UI — foreground and background — so a
-// message can never alert twice. The chat-list poller still plays the ding.
-//
 // This handler ONLY runs for notifications delivered while the app is in
-// the foreground — while it's open the agent is already looking at the
-// chat list, so we swallow the tray banner entirely (no banner, no sound,
-// no shade entry). Background/killed deliveries never reach this handler:
-// Android posts the FCM `notification` payload to the tray itself.
+// the foreground — it lets the real push post to the tray exactly like it
+// does with the app closed (banner + shade entry + channel sound), so the
+// agent sees the normal system notification even while working inside the
+// app. Two stay silent: pushes addressed to a different signed-in account
+// sharing this device, and messages for the conversation currently on
+// screen (the in-chat tone covers it). Data-only pushes (call.incoming,
+// manager.alert) never reach this handler — the headless task owns those.
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    const targetUser = notification?.request?.content?.data?.user_id;
+    const data = notification?.request?.content?.data;
+    const targetUser = data?.user_id;
     if (
       currentUserId != null &&
       targetUser != null &&
@@ -87,11 +97,19 @@ Notifications.setNotificationHandler({
     ) {
       return SILENT;
     }
+    const convId = data?.conversation_id;
+    if (
+      convId != null &&
+      activeConversationId != null &&
+      String(convId) === String(activeConversationId)
+    ) {
+      return SILENT;
+    }
     return {
-      shouldPlaySound: false,
+      shouldPlaySound: true,
       shouldSetBadge: true,
-      shouldShowBanner: false,
-      shouldShowList: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
     };
   },
 });
@@ -120,7 +138,8 @@ const initNotificationsInternal = async (): Promise<boolean> => {
       await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
         name: 'رسائل العملاء',
         importance: AndroidImportance.HIGH,
-        sound: SOUND_NAME,
+        // No `sound` — maps to Settings.System.DEFAULT_NOTIFICATION_URI,
+        // the phone's normal notification tone.
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#00A884',
         lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
@@ -159,7 +178,7 @@ export const notifyNewMessage = async (title: string, body: string) => {
       content: {
         title,
         body: body?.slice(0, 120) || '',
-        sound: SOUND_NAME,
+        sound: 'default',
         ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       },
       trigger: null,

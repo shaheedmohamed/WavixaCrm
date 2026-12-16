@@ -57,6 +57,26 @@ export const Colors = {
   inputFocus: '#00A884',
 };
 
+// WhatsApp dark-mode chat palette — applied across bubbles, the composer and
+// in-thread decorations when the waDark wallpaper is on. Retinted into the
+// header gradient's hue family (primaryMuted #128C7E → headerBg #0B4D3C →
+// headerBgDark #063227) instead of stock WhatsApp blue-gray, so every surface
+// slides out of the header instead of clashing with it.
+export const ChatDark = {
+  bg: '#0B1B16',
+  bubbleOut: '#0E5B45',
+  bubbleIn: '#1D2F29',
+  surface: '#17322A', // composer pill, day/unread pills, banner strips
+  surfaceAlt: '#27453B', // chips / thumbs / dividers on the dark surfaces
+  hairline: '#35544A', // borders that must read against surface/surfaceAlt
+  inset: 'rgba(0,0,0,0.25)', // quote box, doc card, pill rows inside a bubble
+  insetBg: '#152620', // reaction pills — a touch darker than bubbleIn
+  text: '#E9F1EE',
+  textSub: '#A9C3B8',
+  meta: '#8CAAA0',
+  link: '#7DD8BF', // mint — stays inside the family but still reads as a link
+};
+
 export const Spacing = {
   xs: 4,
   sm: 8,

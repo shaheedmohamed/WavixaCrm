@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native'
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchLinkPreview, firstUrl, LinkPreview } from '../services/linkPreview';
+import { ChatDark } from '../constants/theme';
 
 /**
  * WhatsApp-style OG card rendered under a message bubble's text — lazy
@@ -12,7 +13,9 @@ import { fetchLinkPreview, firstUrl, LinkPreview } from '../services/linkPreview
 export const LinkPreviewCard: React.FC<{
   text: string | null | undefined;
   outgoing?: boolean;
-}> = ({ text, outgoing }) => {
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
+}> = ({ text, outgoing, dark = false }) => {
   const [preview, setPreview] = useState<LinkPreview | null>(null);
   const [loaded, setLoaded] = useState(false);
   const url = firstUrl(text);
@@ -38,27 +41,39 @@ export const LinkPreviewCard: React.FC<{
 
   return (
     <TouchableOpacity
-      style={[styles.card, outgoing && styles.cardOutgoing]}
+      style={[
+        styles.card,
+        outgoing && styles.cardOutgoing,
+        dark && styles.cardDark,
+        dark && outgoing && styles.cardOutgoingDark,
+      ]}
       activeOpacity={0.8}
       onPress={open}
     >
       {preview.image ? (
-        <Image source={{ uri: preview.image }} style={styles.image} contentFit="cover" />
+        <Image
+          source={{ uri: preview.image }}
+          style={[styles.image, dark && styles.imageDark]}
+          contentFit="cover"
+        />
       ) : null}
       <View style={styles.body}>
         {preview.title ? (
-          <Text style={styles.title} numberOfLines={2}>
+          <Text style={[styles.title, dark && styles.titleDark]} numberOfLines={2}>
             {preview.title}
           </Text>
         ) : null}
         {preview.description ? (
-          <Text style={styles.desc} numberOfLines={2}>
+          <Text style={[styles.desc, dark && styles.descDark]} numberOfLines={2}>
             {preview.description}
           </Text>
         ) : null}
         <View style={styles.domainRow}>
-          <Ionicons name="link" size={11} color={outgoing ? '#5C8B69' : '#8696A0'} />
-          <Text style={[styles.domain, outgoing && styles.domainOutgoing]} numberOfLines={1}>
+          <Ionicons name="link" size={11} color={dark || !outgoing ? ChatDark.meta : '#5C8B69'} />
+          <Text
+            style={[styles.domain, dark && styles.domainDark, outgoing && !dark && styles.domainOutgoing]}
+            numberOfLines={1}
+          >
             {preview.domain}
           </Text>
         </View>
@@ -80,10 +95,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#C4E8B2',
     borderLeftColor: '#21A45B',
   },
+  cardDark: {
+    backgroundColor: ChatDark.inset,
+    borderLeftColor: ChatDark.meta,
+  },
+  cardOutgoingDark: {
+    borderLeftColor: '#00A884',
+  },
   image: {
     width: '100%',
     height: 120,
     backgroundColor: '#E2E8F0',
+  },
+  imageDark: {
+    backgroundColor: ChatDark.surfaceAlt,
   },
   body: {
     paddingHorizontal: 10,
@@ -96,12 +121,18 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     lineHeight: 19,
   },
+  titleDark: {
+    color: ChatDark.text,
+  },
   desc: {
     fontSize: 12.5,
     color: '#54656F',
     textAlign: 'right',
     lineHeight: 17,
     marginTop: 2,
+  },
+  descDark: {
+    color: ChatDark.textSub,
   },
   domainRow: {
     flexDirection: 'row',
@@ -116,4 +147,5 @@ const styles = StyleSheet.create({
     textAlign: 'left',
   },
   domainOutgoing: { color: '#5C8B69' },
+  domainDark: { color: ChatDark.meta },
 });

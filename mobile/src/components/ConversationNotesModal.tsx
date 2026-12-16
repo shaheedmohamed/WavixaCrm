@@ -16,7 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeView } from './KeyboardSafeView';
 import { Conversation, ConversationNote } from '../types/crm';
 import { chatService } from '../services/chatService';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ConversationNotesModalProps {
   conversation: Conversation | null;
@@ -51,6 +52,7 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
   onChanged,
 }) => {
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [notes, setNotes] = useState<ConversationNote[]>([]);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState('');
@@ -139,18 +141,18 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.backdrop}>
         <Pressable style={styles.backdropDismiss} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-          <View style={styles.handle} />
+        <View style={[styles.sheet, dark && dl.sheet, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <View style={[styles.handle, dark && dl.handle]} />
 
-          <View style={styles.header}>
+          <View style={[styles.header, dark && dl.header]}>
             <View style={styles.headerTextWrap}>
-              <Text style={styles.title}>ملاحظات داخلية</Text>
-              <Text style={styles.subtitle} numberOfLines={1}>
+              <Text style={[styles.title, dark && dl.title]}>ملاحظات داخلية</Text>
+              <Text style={[styles.subtitle, dark && dl.subtitle]} numberOfLines={1}>
                 {title} — بيشوفها كل الفريق
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-              <Ionicons name="close" size={20} color="#667781" />
+            <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
+              <Ionicons name="close" size={20} color={dark ? ChatDark.meta : '#667781'} />
             </TouchableOpacity>
           </View>
 
@@ -160,8 +162,8 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
             </View>
           ) : notes.length === 0 ? (
             <View style={styles.centerBox}>
-              <MaterialCommunityIcons name="note-text-outline" size={34} color="#8696A0" />
-              <Text style={styles.emptyText}>
+              <MaterialCommunityIcons name="note-text-outline" size={34} color={dark ? ChatDark.meta : '#8696A0'} />
+              <Text style={[styles.emptyText, dark && dl.emptyText]}>
                 مفيش ملاحظات لسه — اكتب حاجة يعرفها اللي جاي في الشيفت بعدك
               </Text>
             </View>
@@ -172,16 +174,16 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
               style={styles.list}
               contentContainerStyle={styles.listContent}
               renderItem={({ item }) => (
-                <View style={styles.noteCard}>
+                <View style={[styles.noteCard, dark && dl.noteCard]}>
                   <View style={styles.noteBodyWrap}>
-                    <Text style={styles.noteText}>{item.body}</Text>
-                    <Text style={styles.noteMeta}>
+                    <Text style={[styles.noteText, dark && dl.noteText]}>{item.body}</Text>
+                    <Text style={[styles.noteMeta, dark && dl.noteMeta]}>
                       {item.author?.name || 'فريق'} • {noteTime(item.created_at)}
                     </Text>
                   </View>
                   {canDelete(item) && (
                     <TouchableOpacity onPress={() => remove(item)} hitSlop={8} style={styles.deleteBtn}>
-                      <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                      <Ionicons name="trash-outline" size={16} color={dark ? ChatDark.meta : '#94A3B8'} />
                     </TouchableOpacity>
                   )}
                 </View>
@@ -189,11 +191,11 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
             />
           )}
 
-          <View style={styles.composer}>
+          <View style={[styles.composer, dark && dl.composer]}>
             <TextInput
-              style={styles.input}
+              style={[styles.input, dark && dl.input]}
               placeholder="اكتب ملاحظة للفريق…"
-              placeholderTextColor="#8696A0"
+              placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               value={draft}
               onChangeText={setDraft}
               multiline
@@ -354,4 +356,21 @@ const styles = StyleSheet.create({
   sendBtnDisabled: {
     opacity: 0.4,
   },
+});
+
+
+// «الوضع الداكن»
+const dl = StyleSheet.create({
+  sheet: { backgroundColor: ChatDark.surface },
+  handle: { backgroundColor: ChatDark.hairline },
+  header: { borderBottomColor: ChatDark.hairline },
+  title: { color: ChatDark.text },
+  subtitle: { color: ChatDark.textSub },
+  closeBtn: { backgroundColor: ChatDark.surfaceAlt },
+  emptyText: { color: ChatDark.textSub },
+  noteCard: { backgroundColor: 'rgba(253,230,138,0.10)', borderColor: 'rgba(253,230,138,0.28)' },
+  noteText: { color: ChatDark.text },
+  noteMeta: { color: '#D4B34A' },
+  composer: { borderTopColor: ChatDark.hairline },
+  input: { backgroundColor: ChatDark.surfaceAlt, color: ChatDark.text },
 });

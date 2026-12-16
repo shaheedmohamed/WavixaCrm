@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { createAudioPlayer, AudioPlayer, AudioStatus, setAudioModeAsync } from 'expo-audio';
 import { Message } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 import { formatAudioSeconds, waveformBars } from '../services/media';
 import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
 
@@ -42,6 +42,8 @@ interface AudioMessageBubbleProps {
   avatarUri?: string | null;
   avatarFallback?: string;
   footer?: React.ReactNode;
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
 }
 
 /** WhatsApp voice-note look: play control on one end of the bubble, the
@@ -54,6 +56,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   avatarUri,
   avatarFallback,
   footer,
+  dark = false,
 }) => {
   const key = String(message.id || message.message_id);
   // The prefetch cache drops the file on disk ahead of the tap — a file://
@@ -218,8 +221,14 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   const duration = status.duration || message.media_meta?.seconds || 0;
   const playedRatio = duration > 0 ? Math.min(1, status.currentTime / duration) : 0;
   const accent = Colors.primary;
-  const dimColor = isOutgoing ? '#9FCDAA' : '#B9C6CC';
-  const iconColor = '#54656F';
+  const dimColor = dark
+    ? isOutgoing
+      ? 'rgba(233,241,238,0.35)'
+      : ChatDark.surfaceAlt
+    : isOutgoing
+      ? '#9FCDAA'
+      : '#B9C6CC';
+  const iconColor = dark ? ChatDark.text : '#54656F';
 
   // While the note plays, the avatar spot turns into the speed control.
   const showSpeed = status.playing || (status.currentTime > 0 && !status.didJustFinish);
@@ -232,7 +241,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   const avatarOrSpeed = showSpeed ? (
     <Pressable
       onPress={cycleRate}
-      style={[styles.speedCircle, { borderColor: accent }]}
+      style={[styles.speedCircle, { borderColor: accent }, dark && styles.speedCircleDark]}
       hitSlop={5}
     >
       <Text style={[styles.speedText, { color: accent }]}>{rate}×</Text>
@@ -248,7 +257,16 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
           </Text>
         </View>
       )}
-      <View style={[styles.micBadge, { borderColor: isOutgoing ? '#D9FDD3' : '#FFFFFF' }]}>
+      <View
+        style={[
+          styles.micBadge,
+          {
+            borderColor: isOutgoing
+              ? dark ? ChatDark.bubbleOut : '#D9FDD3'
+              : dark ? ChatDark.bubbleIn : '#FFFFFF',
+          },
+        ]}
+      >
         <MaterialCommunityIcons name="microphone" size={8} color="#FFFFFF" />
       </View>
     </View>
@@ -272,6 +290,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
         showThumb={playedRatio > 0 || status.playing}
         played={accent}
         dim={dimColor}
+        thumbBorder={dark ? ChatDark.bubbleIn : '#FFFFFF'}
         onSeek={seek}
       />
     </View>
@@ -301,7 +320,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
       <View style={styles.footerRow}>
         <View style={styles.durationWrap}>
           <MaterialCommunityIcons name="microphone" size={10} color="#8696A0" />
-          <Text style={styles.durationText}>{label}</Text>
+          <Text style={[styles.durationText, dark && styles.durationTextDark]}>{label}</Text>
         </View>
         {/* Keep the time+ticks as ONE glued block so space-between
             only splits duration vs. the whole footer group. */}
@@ -320,8 +339,9 @@ const WaveBars: React.FC<{
   showThumb: boolean;
   played: string;
   dim: string;
+  thumbBorder: string;
   onSeek: (evt: any, width: number) => void;
-}> = ({ bars, playedRatio, showThumb, played, dim, onSeek }) => {
+}> = ({ bars, playedRatio, showThumb, played, dim, thumbBorder, onSeek }) => {
   const [width, setWidth] = useState(0);
   // Fit as many bars as the real width allows (capped to keep row views lean).
   const count = Math.max(14, Math.min(38, Math.floor((width + BAR_GAP) / (BAR_W + BAR_GAP))));
@@ -356,6 +376,7 @@ const WaveBars: React.FC<{
             {
               left: Math.min(width - 11, Math.max(0, thumbX - 5.5)),
               backgroundColor: '#53BDEB',
+              borderColor: thumbBorder,
             },
           ]}
         />
@@ -424,6 +445,12 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     color: '#667781',
     fontVariant: ['tabular-nums'],
+  },
+  durationTextDark: {
+    color: ChatDark.meta,
+  },
+  speedCircleDark: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
   speedCircle: {
     width: 40,

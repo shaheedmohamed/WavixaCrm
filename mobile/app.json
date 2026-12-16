@@ -40,9 +40,7 @@
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#00A884",
           "sounds": [
-            "./assets/notify_ding.wav",
-            "./assets/ringtone.wav",
-            "./assets/notify_tone.wav"
+            "./assets/ringtone.wav"
           ]
         }
       ],

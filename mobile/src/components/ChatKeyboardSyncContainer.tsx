@@ -16,12 +16,15 @@ export const ChatKeyboardSyncContainer: React.FC<{
   bottomInset: number;
   onKeyboardTookOverEmoji: () => void;
   onPickEmoji: (emoji: string) => void;
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
   children: React.ReactNode;
 }> = ({
   emojiOpen,
   bottomInset,
   onKeyboardTookOverEmoji,
   onPickEmoji,
+  dark = false,
   children,
 }) => {
   const restDock = Math.max(0, bottomInset - 2);
@@ -83,7 +86,16 @@ export const ChatKeyboardSyncContainer: React.FC<{
         if (e.height > 0) {
           if (e.height > 120) {
             lastKbHeightSV.value = e.height;
-            if (Math.abs(e.height - lastSyncedDockHeightSV.value) > 12) {
+            // Only resize the dock when the emoji panel is actually open or
+            // on a real keyboard-mode switch (>56dp). Suggestion-strip
+            // toggles (~40-56dp) fire this while typing — a React setState
+            // + panel relayout mid-IME-transition cancels the animation
+            // and Android restarts it: the "keyboard closes/opens by
+            // itself" flicker.
+            if (
+              emojiOpenSV.value === 1 ||
+              Math.abs(e.height - lastSyncedDockHeightSV.value) > 56
+            ) {
               lastSyncedDockHeightSV.value = e.height;
               runOnJS(setEmojiDockHeight)(e.height);
             }
@@ -139,6 +151,7 @@ export const ChatKeyboardSyncContainer: React.FC<{
         style={[
           styles.emojiDockOuter,
           !emojiOpen && styles.emojiDockTransparent,
+          dark && styles.emojiDockOuterDark,
           bottomDockAnimStyle,
         ]}
       >
@@ -146,7 +159,8 @@ export const ChatKeyboardSyncContainer: React.FC<{
           open={emojiOpen}
           height={panelHeight}
           onPick={onPickEmoji}
-          style={[styles.emojiDockInner, { paddingBottom: Math.max(bottomInset, 4) }]}
+          dark={dark}
+          style={[styles.emojiDockInner, dark && styles.emojiDockInnerDark, { paddingBottom: Math.max(bottomInset, 4) }]}
         />
       </ReAnimated.View>
     </View>
@@ -164,8 +178,14 @@ const styles = StyleSheet.create({
   emojiDockTransparent: {
     backgroundColor: 'transparent',
   },
+  emojiDockOuterDark: {
+    backgroundColor: '#0B141A',
+  },
   emojiDockInner: {
     flex: 1,
     backgroundColor: '#F0F2F5',
+  },
+  emojiDockInnerDark: {
+    backgroundColor: '#0B141A',
   },
 });

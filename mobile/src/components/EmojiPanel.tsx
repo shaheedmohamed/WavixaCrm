@@ -19,7 +19,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { EMOJI_CATEGORIES } from '../data/emojiData';
 import { emojiPrefs } from '../services/emojiPrefs';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
 
 const COLS = 8;
 const EMOJI_ROW_H = 46;
@@ -39,6 +39,8 @@ interface Section {
 }
 
 interface EmojiPanelProps {
+  /** WhatsApp-dark palette on the waDark wallpaper. */
+  dark?: boolean;
   onPick: (emoji: string) => void;
   height: number;
 }
@@ -76,7 +78,7 @@ const EmojiRow = memo(function EmojiRow({
   );
 });
 
-export function EmojiPanel({ onPick, height }: EmojiPanelProps) {
+export function EmojiPanel({ onPick, height, dark = false }: EmojiPanelProps) {
   const [pinned, setPinned] = useState<string[]>(emojiPrefs.getPinned());
   const [recent, setRecent] = useState<string[]>(emojiPrefs.getRecent());
   const [activeTab, setActiveTab] = useState(0);
@@ -193,7 +195,7 @@ export function EmojiPanel({ onPick, height }: EmojiPanelProps) {
       if (item.kind === 'header') {
         return (
           <View style={styles.headerRow}>
-            <Text style={styles.headerTitle}>{item.title}</Text>
+            <Text style={[styles.headerTitle, dark && styles.headerTitleDark]}>{item.title}</Text>
             {item.hint ? (
               <Text style={styles.headerHint} numberOfLines={1}>
                 {item.hint}
@@ -204,12 +206,12 @@ export function EmojiPanel({ onPick, height }: EmojiPanelProps) {
       }
       return <EmojiRow items={item.items} onPick={handlePick} onTogglePin={handleTogglePin} />;
     },
-    [handlePick, handleTogglePin],
+    [handlePick, handleTogglePin, dark],
   );
 
   return (
-    <View style={[styles.panel, { height }]}>
-      <View style={styles.tabBar}>
+    <View style={[styles.panel, { height }, dark && styles.panelDark]}>
+      <View style={[styles.tabBar, dark && styles.tabBarDark]}>
         {tabs.map((t, i) => (
           <TouchableOpacity
             key={t.id}
@@ -252,6 +254,9 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
   },
+  panelDark: {
+    backgroundColor: ChatDark.surface,
+  },
   tabBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -260,6 +265,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#E9EDEF',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: '#D1D7DB',
+  },
+  tabBarDark: {
+    backgroundColor: ChatDark.surfaceAlt,
+    borderBottomColor: ChatDark.hairline,
   },
   tabBtn: {
     flex: 1,
@@ -278,6 +287,9 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     color: '#667781',
+  },
+  headerTitleDark: {
+    color: ChatDark.meta,
   },
   headerHint: {
     fontSize: 10.5,
@@ -312,7 +324,8 @@ export const LazyEmojiPanel: React.FC<{
   height: number;
   onPick: (emoji: string) => void;
   style?: StyleProp<ViewStyle>;
-}> = ({ open, height, onPick, style }) => {
+  dark?: boolean;
+}> = ({ open, height, onPick, style, dark = false }) => {
   const [everOpened, setEverOpened] = useState(open);
   // Derived-state latch (react.dev/you-might-not-need-an-effect): the first
   // `open` flips this during render so the panel mounts in the same pass —
@@ -323,7 +336,7 @@ export const LazyEmojiPanel: React.FC<{
   if (!everOpened) return null;
   return (
     <View style={[style, !open && lazyStyles.hidden]}>
-      <EmojiPanel height={height} onPick={onPick} />
+      <EmojiPanel height={height} onPick={onPick} dark={dark} />
     </View>
   );
 };

@@ -18,6 +18,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import * as Notifications from 'expo-notifications';
+import * as ImagePicker from 'expo-image-picker';
 import { Header } from '../components/Header';
 import { SearchBar } from '../components/SearchBar';
 import { FilterBar, buildFilterItems } from '../components/FilterBar';
@@ -42,7 +43,6 @@ import { chatPrefs, FAVORITES_LIST_NAME } from '../services/chatPrefs';
 import { drafts } from '../services/drafts';
 import { BatteryOptimizationPrompt } from '../components/BatteryOptimizationPrompt';
 import { initNotifications } from '../services/notifications';
-import { playIncomingMessage } from '../services/notifySound';
 import { realtime } from '../services/realtime';
 import { appEvents } from '../services/appEvents';
 import { useAuth } from '../context/AuthContext';
@@ -56,7 +56,8 @@ import { ResolveModal } from '../components/ResolveModal';
 import { DeviceFilterSheet } from '../components/DeviceFilterSheet';
 import { avatarSrc, mediaSrc } from '../services/media';
 import { ChatList, Conversation, FilterScope, Message, SessionDevice, StarredMessageItem } from '../types/crm';
-import { Colors } from '../constants/theme';
+import { Colors, ChatDark } from '../constants/theme';
+import { useDarkMode } from '../hooks/useDarkMode';
 
 interface ChatListScreenProps {
   activeConversationId?: number | null;
@@ -77,14 +78,31 @@ interface ChatListScreenProps {
   suspended?: boolean;
 }
 
+// Pin-slot key — the server's pinned_at (fall back to created_at for rows
+// that predate the column) keeps a pinned chat in the slot it was pinned
+// into; last_message_at must NOT participate or new messages reshuffle
+// the pinned block.
+const pinOrderMs = (c: Conversation): number =>
+  (c.pinned_at ? Date.parse(c.pinned_at) : NaN) ||
+  (c.created_at ? Date.parse(c.created_at) : NaN) ||
+  0;
+
 const sortConversations = (list: Conversation[]): Conversation[] =>
   list.slice().sort((a, b) => {
     const pinDiff = (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0);
     if (pinDiff !== 0) return pinDiff;
+    if (a.is_pinned) return pinOrderMs(b) - pinOrderMs(a) || b.id - a.id;
     const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
     const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
-    return tb - ta;
+    return tb - ta || b.id - a.id;
   });
+
+// Cache-bucket key — must match what fetchConversations writes under, so the
+// cold-start paint reads the same slot the last refresh stored.
+const scopeCacheKey = (scope: string, q: string, deviceId: number | null) =>
+  `${scope}|${q}|${deviceId ?? 'all'}`;
+
+const DEFAULT_CONVS_CACHE_KEY = scopeCacheKey('chats', '', null);
 
 type ConvTag = ChatListTag;
 const EMPTY_TAGS: ConvTag[] = [];
@@ -108,6 +126,8 @@ const convRowChanged = (a: Conversation, b: Conversation): boolean =>
   a.contact_phone !== b.contact_phone ||
   a.assigned_agent_id !== b.assigned_agent_id ||
   a.assigned_agent?.name !== b.assigned_agent?.name ||
+  a.contact_avatar !== b.contact_avatar ||
+  a.custom_avatar !== b.custom_avatar ||
   Boolean(a.typing) !== Boolean(b.typing) ||
   a.typing?.by !== b.typing?.by;
 
@@ -120,6 +140,7 @@ interface ConversationRowProps {
   listTags: ConvTag[];
   selectionMode: boolean;
   isSelected: boolean;
+  dark: boolean;
   swipeLock: SharedValue<number>;
   buildSwipeActions: (item: Conversation) => {
     leftActions: ConvSwipeAction[];
@@ -143,6 +164,7 @@ const ConversationRow = React.memo<ConversationRowProps>(function ConversationRo
     listTags,
     selectionMode,
     isSelected,
+    dark,
     swipeLock,
     buildSwipeActions,
     onPress,
@@ -161,6 +183,7 @@ const ConversationRow = React.memo<ConversationRowProps>(function ConversationRo
         rightActions={rightActions}
         disabled={selectionMode}
         swipeLock={swipeLock}
+        dark={dark}
       >
         <ChatListItem
           conversation={item}
@@ -171,6 +194,7 @@ const ConversationRow = React.memo<ConversationRowProps>(function ConversationRo
           listTags={listTags}
           selectionMode={selectionMode}
           isSelected={isSelected}
+          dark={dark}
           onPress={() => onPress(item)}
           onPressIn={() => onPressIn(item)}
           onLongPress={() => onLongPress(item)}
@@ -198,12 +222,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   suspended = false,
 }) => {
   const { user, token, refreshUser } = useAuth();
+  // «الوضع الداكن» — same pref the chat wallpaper reads; subscribed so a
+  // settings flip restyles the list live, no remount.
+  const darkMode = useDarkMode();
   const isStatusViewerAccount = (user?.email ?? '').trim().toLowerCase() === 'demo@crm.com';
   const insets = useSafeAreaInsets();
   const isAgent = user?.crm_role === 'agent';
 
   const [conversations, setConversations] = useState<Conversation[]>(
-    () => chatCache.getConversations('chats') || []
+    () => chatCache.getConversations(DEFAULT_CONVS_CACHE_KEY) || []
   );
   const conversationsRef = useRef<Conversation[]>(conversations);
   useEffect(() => {
@@ -213,38 +240,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   useEffect(() => {
     activeConvIdRef.current = activeConversationId;
   }, [activeConversationId]);
-  // In-app incoming tone — tracks the newest incoming timestamp seen per
-  // conversation so the realtime event AND the silent poll can only ding
-  // once per message. Seeded on the first fetch (old rows never ding).
-  const lastIncomingTsRef = useRef<Map<number, number>>(new Map());
-  const incomingPrimedRef = useRef(false);
-  const noteIncoming = useCallback(
-    (
-      convId: number | undefined,
-      direction: string | null | undefined,
-      ts: string | number | null | undefined,
-      assignedAgentId?: number | null,
-      contactJid?: string | null
-    ) => {
-      if (!convId || direction !== 'incoming' || !ts) return;
-      const ms = typeof ts === 'number' ? ts : Date.parse(ts);
-      if (!Number.isFinite(ms)) return;
-      const seen = lastIncomingTsRef.current.get(convId) || 0;
-      if (ms <= seen) return;
-      lastIncomingTsRef.current.set(convId, ms);
-      if (!incomingPrimedRef.current) return;
-      if (convId === activeConvIdRef.current) return;
-      // The CRM channel is account-wide — a chat held by a colleague fires
-      // message.new here too even though it can't appear in my list. Only
-      // the pool (unassigned) and my own chats may ding.
-      if (isAgent && assignedAgentId != null && assignedAgentId !== user?.id) return;
-      if (chatPrefs.isMuted(convId, contactJid)) return;
-      playIncomingMessage();
-    },
-    [isAgent, user?.id]
-  );
   const [chatLists, setChatLists] = useState<ChatList[]>(() => chatCache.getChatLists());
-  const [initialLoading, setInitialLoading] = useState(() => !chatCache.getConversations('chats'));
+  const [initialLoading, setInitialLoading] = useState(
+    () => !chatCache.getConversations(DEFAULT_CONVS_CACHE_KEY)
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -265,7 +264,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [liveActiveChats, setLiveActiveChats] = useState<number | null>(null);
   const [newChatVisible, setNewChatVisible] = useState(false);
   const [quickRepliesVisible, setQuickRepliesVisible] = useState(false);
-  const [contextConv, setContextConv] = useState<Conversation | null>(null);
+  const [contextConvs, setContextConvs] = useState<Conversation[] | null>(null);
   const [snoozeConv, setSnoozeConv] = useState<Conversation | null>(null);
   const [notesConv, setNotesConv] = useState<Conversation | null>(null);
   const [transferConvId, setTransferConvId] = useState<number | null>(null);
@@ -365,7 +364,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     let alive = true;
     Promise.all([chatCache.hydrate(), chatPrefs.init()]).then(() => {
       if (!alive) return;
-      const cached = chatCache.getConversations('chats');
+      const cached = chatCache.getConversations(DEFAULT_CONVS_CACHE_KEY);
       if (cached && cached.length > 0) {
         setConversations((prev) => (prev.length === 0 ? cached : prev));
         setInitialLoading(false);
@@ -405,7 +404,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   const buildScopeCacheKey = useCallback(
     (scope: FilterScope, q: string, deviceId: number | null) =>
-      `${scope}|${q}|${deviceId ?? 'all'}`,
+      scopeCacheKey(scope, q, deviceId),
     []
   );
 
@@ -426,6 +425,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (mode === 'pull') {
         setRefreshing(true);
       } else if (mode === 'initial') {
+        // Wait for the AsyncStorage snapshot to land in memory before
+        // reading it — otherwise the cold start always misses the cache.
+        await chatCache.hydrate();
         const cached = chatCache.getConversations(cacheKey);
         if (cached && cached.length > 0) {
           setConversations(cached);
@@ -491,10 +493,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           if (!suspendedRef.current) {
             chatCache.prefetchConversations(res.conversations.slice(0, 4).map((c) => c.id));
           }
-          for (const c of res.conversations) {
-            noteIncoming(c.id, c.last_message_direction, c.last_message_at, c.assigned_agent_id, c.contact_jid);
-          }
-          incomingPrimedRef.current = true;
 
           setConversations((prev) => {
             // Structural sharing: keep the previous object for every row that
@@ -529,7 +527,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
       }
     },
-    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter, noteIncoming]
+    [selectedScope, debouncedSearch, buildScopeCacheKey, groupsInChats, isAgent, deviceFilter]
   );
 
   useEffect(() => {
@@ -631,16 +629,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (ev.type === 'message.new') {
         if (!d.conversation_id) return;
         const patchConv = d.conversation;
-        const incomingMsg = d.message || {};
-        noteIncoming(
-          d.conversation_id,
-          incomingMsg.direction ?? patchConv?.last_message_direction,
-          incomingMsg.timestamp ?? patchConv?.last_message_at,
-          patchConv?.assigned_agent_id ??
-            conversationsRef.current.find((x) => x.id === d.conversation_id)?.assigned_agent_id,
-          patchConv?.contact_jid ??
-            conversationsRef.current.find((x) => x.id === d.conversation_id)?.contact_jid
-        );
         const found = conversationsRef.current.some((c) => c.id === d.conversation_id);
         setConversations((prev) => {
           if (!found) return prev;
@@ -715,7 +703,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       off();
       if (refetchTimer) clearTimeout(refetchTimer);
     };
-  }, [fetchConversations, noteIncoming]);
+  }, [fetchConversations]);
 
   const displayedConversations = useMemo(() => {
     void prefsTick;
@@ -791,12 +779,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   const handleTogglePin = useCallback(async (conv: Conversation) => {
     const nextPinned = !conv.is_pinned;
+    const nextPinAt = nextPinned ? new Date().toISOString() : null;
     setConversations((prev) =>
       sortConversations(
-        prev.map((c) => (c.id === conv.id ? { ...c, is_pinned: nextPinned } : c))
+        prev.map((c) =>
+          c.id === conv.id ? { ...c, is_pinned: nextPinned, pinned_at: nextPinAt } : c
+        )
       )
     );
-    chatCache.patchConversationEverywhere(conv.id, { is_pinned: nextPinned });
+    chatCache.patchConversationEverywhere(conv.id, { is_pinned: nextPinned, pinned_at: nextPinAt });
     try {
       await chatService.pinConversation(conv.id, nextPinned);
     } catch {
@@ -878,6 +869,170 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     );
     chatCache.patchConversationEverywhere(conv.id, { marked_unread: next ? 1 : 0 });
   }, []);
+
+  // Batch patch every touched conv in ONE render pass + one cache sweep —
+  // multi-select actions must not re-render per chat (fluidity rule).
+  const patchConvs = useCallback((ids: number[], patch: Partial<Conversation>) => {
+    const idSet = new Set(ids);
+    setConversations((prev) => prev.map((c) => (idSet.has(c.id) ? { ...c, ...patch } : c)));
+    for (const id of ids) chatCache.patchConversationEverywhere(id, patch);
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  }, []);
+
+  // «تميّز بصورة» — one picked image replaces the avatar of EVERY selected
+  // chat for me only; the backend normalizes once and shares the file.
+  const handlePickCustomAvatar = useCallback(
+    async (convs: Conversation[]) => {
+      try {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('الإذن مطلوب', 'اسمح للتطبيق بالوصول للصور لاختيار صورة التمييز');
+          return;
+        }
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.85,
+        });
+        if (result.canceled || !result.assets?.[0]?.uri) return;
+        const asset = result.assets[0];
+        const res = await chatService.setConversationsAvatar(
+          convs.map((c) => c.id),
+          {
+            uri: asset.uri,
+            name: asset.fileName || 'avatar.jpg',
+            mimeType: asset.mimeType || 'image/jpeg',
+          }
+        );
+        const path = res?.custom_avatar || `local-${Date.now()}`;
+        patchConvs(convs.map((c) => c.id), { custom_avatar: path });
+        clearSelection();
+      } catch (err: any) {
+        Alert.alert('خطأ', err?.response?.data?.message || 'تعذر تعيين صورة التمييز');
+      }
+    },
+    [patchConvs, clearSelection]
+  );
+
+  const handleRemoveCustomAvatar = useCallback(
+    (convs: Conversation[]) => {
+      const ids = convs.map((c) => c.id);
+      patchConvs(ids, { custom_avatar: null });
+      clearSelection();
+      chatService.removeConversationsAvatar(ids).catch(() => {
+        fetchConversations('silent');
+      });
+    },
+    [patchConvs, clearSelection, fetchConversations]
+  );
+
+  // Bulk pin — when any selected chat is unpinned, pin them all; only unpin
+  // when every one is already pinned (WhatsApp's all-or-nothing toggle).
+  const handleBulkPin = useCallback(
+    async (convs: Conversation[]) => {
+      const next = !convs.every((c) => c.is_pinned);
+      const pinAt = next ? new Date().toISOString() : null;
+      const idSet = new Set(convs.map((c) => c.id));
+      setConversations((prev) =>
+        sortConversations(
+          prev.map((c) => (idSet.has(c.id) ? { ...c, is_pinned: next, pinned_at: pinAt } : c))
+        )
+      );
+      for (const id of idSet) {
+        chatCache.patchConversationEverywhere(id, { is_pinned: next, pinned_at: pinAt });
+      }
+      clearSelection();
+      try {
+        await Promise.all(convs.map((c) => chatService.pinConversation(c.id, next)));
+      } catch {
+        fetchConversations('silent');
+      }
+    },
+    [clearSelection, fetchConversations]
+  );
+
+  const handleBulkArchive = useCallback(
+    async (convs: Conversation[]) => {
+      const next = !convs.every((c) => c.archived_at);
+      const at = next ? new Date().toISOString() : null;
+      const targets = convs.filter((c) => Boolean(c.archived_at) !== next);
+      const idSet = new Set(targets.map((c) => c.id));
+      const inArchiveTab = selectedScope === 'archived';
+      setConversations((prev) => {
+        if ((next && !inArchiveTab) || (!next && inArchiveTab)) {
+          return prev.filter((c) => !idSet.has(c.id));
+        }
+        return prev.map((c) => (idSet.has(c.id) ? { ...c, archived_at: at } : c));
+      });
+      for (const id of idSet) chatCache.patchConversationEverywhere(id, { archived_at: at });
+      clearSelection();
+      try {
+        await Promise.all(targets.map((c) => chatService.archiveConversation(c.id, next)));
+      } catch {
+        fetchConversations('silent');
+      }
+    },
+    [selectedScope, clearSelection, fetchConversations]
+  );
+
+  const handleBulkMute = useCallback(
+    (convs: Conversation[], duration: number | 'forever' | null) => {
+      for (const conv of convs) {
+        if (duration === null) chatPrefs.unmute(conv.id, conv.contact_jid);
+        else chatPrefs.mute(conv.id, duration, conv.contact_jid);
+      }
+      const until =
+        duration !== null && duration !== 'forever'
+          ? new Date(Date.now() + duration).toISOString()
+          : null;
+      void Promise.all(
+        convs.map((c) => chatService.muteConversation(c.id, duration !== null, until))
+      ).catch(() => {});
+      clearSelection();
+    },
+    [clearSelection]
+  );
+
+  const handleBulkFavorite = useCallback(
+    async (convs: Conversation[]) => {
+      const next = !convs.every((c) => chatPrefs.isFavorite(c.id));
+      for (const c of convs) chatPrefs.setFavoriteLocal(c.id, next);
+      clearSelection();
+      const favList = chatLists.find((l) => l.name === FAVORITES_LIST_NAME);
+      try {
+        if (next) {
+          const res = await chatService.saveChatList({
+            id: favList?.id,
+            name: FAVORITES_LIST_NAME,
+            conversation_ids: convs.map((c) => c.id),
+          });
+          if (res?.success) await loadChatLists();
+        } else if (favList) {
+          await chatService.removeChatListMembers(favList.id, convs.map((c) => c.id));
+          await loadChatLists();
+        }
+      } catch {}
+    },
+    [chatLists, loadChatLists, clearSelection]
+  );
+
+  const handleBulkUnread = useCallback(
+    (convs: Conversation[]) => {
+      const next = !convs.every((c) => chatPrefs.isMarkedUnread(c.id) || !!c.marked_unread);
+      for (const c of convs) chatPrefs.setMarkedUnread(c.id, next);
+      patchConvs(convs.map((c) => c.id), { marked_unread: next ? 1 : 0 });
+      void Promise.all(
+        convs.map((c) => chatService.markConversationUnread(c.id, next))
+      ).catch(() => {});
+      clearSelection();
+    },
+    [patchConvs, clearSelection]
+  );
 
   // Snooze — the server hides the chat from every normal scope until the
   // timer expires; mirror that locally instead of waiting for the poll.
@@ -1006,6 +1161,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     try {
       Vibration.vibrate(14);
     } catch {}
+    // Long-press always toggles selection — the actions menu is reached
+    // through the ⋮ overflow in the selection bar, same as message select.
     if (selectionMode) {
       setSelectedIds((prev) => {
         const next = new Set(prev);
@@ -1016,7 +1173,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       });
       return;
     }
-    setContextConv(conv);
+    setSelectionMode(true);
+    setSelectedIds(new Set([conv.id]));
   }, [selectionMode]);
 
   const handlePressItem = useCallback(
@@ -1063,6 +1221,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const selectedConversations = useMemo(
     () => conversations.filter((c) => selectedIds.has(c.id)),
     [conversations, selectedIds]
+  );
+
+  const allSelPinned = useMemo(
+    () => selectedConversations.length > 0 && selectedConversations.every((c) => c.is_pinned),
+    [selectedConversations]
+  );
+  const allSelArchived = useMemo(
+    () => selectedConversations.length > 0 && selectedConversations.every((c) => c.archived_at),
+    [selectedConversations]
   );
 
   // Same chip order the FilterBar renders — needed to resolve which scope a
@@ -1188,7 +1355,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           iconSet: 'mci',
           color: '#FFFFFF',
           bg: '#54656F',
-          onPress: () => setContextConv(item),
+          onPress: () => setContextConvs([item]),
         });
       }
       rightActions.push({
@@ -1292,6 +1459,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         listTags={listTagsByConvId.get(item.id) || EMPTY_TAGS}
         selectionMode={selectionMode}
         isSelected={selectedIds.has(item.id)}
+        dark={darkMode}
         swipeLock={rowSwipeLock}
         buildSwipeActions={buildSwipeActions}
         onPress={handlePressItem}
@@ -1311,6 +1479,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       buildSwipeActions,
       rowSwipeLock,
       isConvMuted,
+      darkMode,
     ]
   );
 
@@ -1399,19 +1568,19 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           onPress={() => onOpenConversation(conv, item.id)}
         >
           <ChatAvatar conversation={conv} title={title} size={46} />
-          <View style={styles.msgRowBody}>
+          <View style={[styles.msgRowBody, darkMode && dl.msgRowBody]}>
             <View style={styles.msgRowTop}>
-              <Text style={styles.msgRowTitle} numberOfLines={1}>
+              <Text style={[styles.msgRowTitle, darkMode && dl.msgRowTitle]} numberOfLines={1}>
                 {title}
               </Text>
-              <Text style={styles.msgRowTime}>{msgResultTime(item.timestamp)}</Text>
+              <Text style={[styles.msgRowTime, darkMode && dl.msgRowTime]}>{msgResultTime(item.timestamp)}</Text>
             </View>
             <View style={styles.msgRowPreview}>
               {typeLabel ? (
                 <Ionicons
                   name={typeLabel.icon}
                   size={14}
-                  color="#8696A0"
+                  color={darkMode ? ChatDark.meta : '#8696A0'}
                   style={{ marginLeft: 3 }}
                 />
               ) : null}
@@ -1419,11 +1588,11 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
                 <Ionicons
                   name="checkmark-done"
                   size={14}
-                  color="#8696A0"
+                  color={darkMode ? ChatDark.meta : '#8696A0'}
                   style={{ marginLeft: 3 }}
                 />
               ) : null}
-              <Text style={styles.msgRowText} numberOfLines={2}>
+              <Text style={[styles.msgRowText, darkMode && dl.msgRowText]} numberOfLines={2}>
                 {highlightQuery(text, debouncedSearch)}
               </Text>
             </View>
@@ -1431,7 +1600,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         </TouchableOpacity>
       );
     },
-    [onOpenConversation, debouncedSearch, highlightQuery, msgResultTime]
+    [onOpenConversation, debouncedSearch, highlightQuery, msgResultTime, darkMode]
   );
 
   const peekTitle = peekConv
@@ -1482,44 +1651,86 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   const messageSection =
     debouncedSearch.length > 0 && msgResults.length > 0 ? (
-      <View style={styles.msgSection}>
-        <Text style={styles.msgSectionTitle}>الرسائل</Text>
+      <View style={[styles.msgSection, darkMode && dl.msgSection]}>
+        <Text style={[styles.msgSectionTitle, darkMode && dl.msgSectionTitle]}>الرسائل</Text>
         {msgResults.slice(0, 40).map(renderMessageResult)}
       </View>
     ) : null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, darkMode && dl.container]}>
       <StatusBar style="light" />
 
-      <Header
-        onOpenMenu={() => setMenuVisible(true)}
-        onOpenProfile={onOpenProfile}
-        onOpenMyChats={() => setMyChatsVisible(true)}
-        activeChatsOverride={liveActiveChats}
-      />
+      {selectionMode && selectedIds.size > 0 ? (
+        <View style={[styles.selectionTopBar, { paddingTop: Math.max(insets.top, 6) }]}>
+          <TouchableOpacity onPress={clearSelection} style={styles.topBarBtn} hitSlop={8}>
+            <Ionicons name="close" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={styles.selectionTopCount}>{selectedIds.size}</Text>
+          <View style={{ flex: 1 }} />
+          <TouchableOpacity
+            style={styles.topBarBtn}
+            onPress={() => handleBulkPin(selectedConversations)}
+            hitSlop={6}
+          >
+            <MaterialCommunityIcons
+              name={allSelPinned ? 'pin-off-outline' : 'pin-outline'}
+              size={20}
+              color="#FFFFFF"
+            />
+          </TouchableOpacity>
+          {!isAgent && (
+            <TouchableOpacity
+              style={styles.topBarBtn}
+              onPress={() => handleBulkArchive(selectedConversations)}
+              hitSlop={6}
+            >
+              <MaterialCommunityIcons
+                name={allSelArchived ? 'archive-arrow-up-outline' : 'archive-arrow-down-outline'}
+                size={20}
+                color="#FFFFFF"
+              />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.topBarBtn}
+            onPress={() => setContextConvs(selectedConversations)}
+            hitSlop={6}
+          >
+            <MaterialCommunityIcons name="dots-vertical" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <Header
+          onOpenMenu={() => setMenuVisible(true)}
+          onOpenProfile={onOpenProfile}
+          onOpenMyChats={() => setMyChatsVisible(true)}
+          activeChatsOverride={liveActiveChats}
+        />
+      )}
 
-      <View style={styles.searchRow}>
+      <View style={[styles.searchRow, darkMode && dl.searchRow]}>
         <View style={styles.searchGrow}>
           <SearchBar
             value={searchQuery}
             onChangeText={setSearchQuery}
             onClear={() => setSearchQuery('')}
+            dark={darkMode}
           />
         </View>
         {(!isAgent || devices.length > 1) && (
           <TouchableOpacity
-            style={[styles.deviceChip, deviceFilter != null && styles.deviceChipActive]}
+            style={[styles.deviceChip, darkMode && dl.deviceChip, deviceFilter != null && styles.deviceChipActive]}
             onPress={() => setDevicePickerVisible(true)}
             activeOpacity={0.75}
           >
             <Ionicons
               name="phone-portrait-outline"
               size={13}
-              color={deviceFilter != null ? '#FFFFFF' : '#667781'}
+              color={deviceFilter != null ? '#FFFFFF' : darkMode ? ChatDark.meta : '#667781'}
             />
             <Text
-              style={[styles.deviceChipText, deviceFilter != null && styles.deviceChipTextActive]}
+              style={[styles.deviceChipText, darkMode && dl.deviceChipText, deviceFilter != null && styles.deviceChipTextActive]}
               numberOfLines={1}
             >
               {deviceFilter != null
@@ -1530,7 +1741,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
             <Ionicons
               name="chevron-down"
               size={12}
-              color={deviceFilter != null ? '#FFFFFF' : '#8696A0'}
+              color={deviceFilter != null ? '#FFFFFF' : darkMode ? ChatDark.meta : '#8696A0'}
             />
           </TouchableOpacity>
         )}
@@ -1544,6 +1755,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         chatLists={chatLists}
         isAgent={isAgent}
         hideGroups={groupsInChats}
+        dark={darkMode}
         onPressCreateList={() =>
           setListModalState({ visible: true, convs: [], createOnly: true })
         }
@@ -1573,25 +1785,25 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       ) : null}
 
       <GestureDetector gesture={tabSwipeGesture}>
-        <View style={styles.listContainer} collapsable={false}>
+        <View style={[styles.listContainer, darkMode && dl.listContainer]} collapsable={false}>
         {initialLoading && displayedConversations.length === 0 ? (
           <View style={styles.centerLoading}>
             <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={styles.loadingText}>جاري تحميل المحادثات...</Text>
+            <Text style={[styles.loadingText, darkMode && dl.loadingText]}>جاري تحميل المحادثات...</Text>
           </View>
         ) : displayedConversations.length === 0 && !messageSection ? (
           <View style={styles.emptyContainer}>
             <MaterialCommunityIcons
               name={selectedScope === 'favorites' ? 'heart-outline' : 'chat-outline'}
               size={54}
-              color="#8696A0"
+              color={darkMode ? ChatDark.meta : '#8696A0'}
             />
-            <Text style={styles.emptyTitle}>
+            <Text style={[styles.emptyTitle, darkMode && dl.emptyTitle]}>
               {selectedScope === 'favorites'
                 ? 'لا توجد محادثات في المفضلة'
                 : 'لا توجد محادثات مطابقة'}
             </Text>
-            <Text style={styles.emptySub}>
+            <Text style={[styles.emptySub, darkMode && dl.emptySub]}>
               {selectedScope === 'favorites'
                 ? 'اضغط ضغطة مطولة على أي محادثة لإضافتها إلى المفضلة للوصول السريع'
                 : searchQuery
@@ -1630,64 +1842,16 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         </View>
       </GestureDetector>
 
-      {selectionMode && selectedIds.size > 0 ? (
-        <View style={[styles.selectionBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-          <View style={styles.selectionCountWrap}>
-            <TouchableOpacity
-              onPress={() => {
-                setSelectionMode(false);
-                setSelectedIds(new Set());
-              }}
-              style={styles.cancelSelectBtn}
-            >
-              <Ionicons name="close" size={20} color="#54656F" />
-            </TouchableOpacity>
-            <Text style={styles.selectionCountText}>{selectedIds.size} محدد</Text>
-          </View>
-
-          <View style={styles.selectionActions}>
-            <TouchableOpacity
-              style={styles.selectActionPrimary}
-              onPress={() =>
-                setListModalState({
-                  visible: true,
-                  convs: selectedConversations,
-                  createOnly: false,
-                })
-              }
-            >
-              <MaterialCommunityIcons name="playlist-plus" size={18} color="#FFFFFF" />
-              <Text style={styles.selectActionPrimaryText}>إضافة لقائمة</Text>
-            </TouchableOpacity>
-
-            {!isAgent && (
-              <TouchableOpacity
-                style={styles.selectActionSecondary}
-                onPress={async () => {
-                  const targets = selectedConversations;
-                  setSelectionMode(false);
-                  setSelectedIds(new Set());
-                  for (const c of targets) {
-                    await handleToggleArchive(c);
-                  }
-                }}
-              >
-                <MaterialCommunityIcons name="archive-arrow-down-outline" size={18} color="#111B21" />
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
-      ) : (
-        <BottomNav
-          activeTab={activeTab}
-          onTabPress={handleBottomTabPress}
-          onTabLongPress={handleBottomTabLongPress}
-          onNewChatPress={() => setNewChatVisible(true)}
-          totalUnread={totalUnreadMessages}
-          showStatuses={isStatusViewerAccount}
-          guideHintVisible={guideHintVisible && !suspended}
-        />
-      )}
+      <BottomNav
+        dark={darkMode}
+        activeTab={activeTab}
+        onTabPress={handleBottomTabPress}
+        onTabLongPress={handleBottomTabLongPress}
+        onNewChatPress={() => setNewChatVisible(true)}
+        totalUnread={totalUnreadMessages}
+        showStatuses={isStatusViewerAccount}
+        guideHintVisible={guideHintVisible && !suspended}
+      />
 
       {menuVisible ? (
         <ThreeDotMenu
@@ -1732,23 +1896,27 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         />
       ) : null}
 
-      {contextConv ? (
+      {contextConvs ? (
         <ChatContextMenuModal
-          conversation={contextConv}
-          isMuted={isConvMuted(contextConv)}
-          isFavorite={chatPrefs.isFavorite(contextConv.id)}
-          isMarkedUnread={chatPrefs.isMarkedUnread(contextConv.id) || !!contextConv.marked_unread}
+          conversations={contextConvs}
+          isMuted={contextConvs.every(isConvMuted)}
+          isFavorite={contextConvs.every((c) => chatPrefs.isFavorite(c.id))}
+          isMarkedUnread={contextConvs.every(
+            (c) => chatPrefs.isMarkedUnread(c.id) || !!c.marked_unread
+          )}
           canArchive={!isAgent}
           currentUserId={user?.id}
           isAgent={isAgent}
-          onClose={() => setContextConv(null)}
-          onTogglePin={handleTogglePin}
-          onToggleArchive={handleToggleArchive}
-          onMute={handleMute}
-          onToggleFavorite={handleToggleFavorite}
-          onToggleUnread={handleToggleUnread}
-          onOpenAddToList={(conv) =>
-            setListModalState({ visible: true, convs: [conv], createOnly: false })
+          onClose={() => setContextConvs(null)}
+          onTogglePin={handleBulkPin}
+          onPickCustomAvatar={handlePickCustomAvatar}
+          onRemoveCustomAvatar={handleRemoveCustomAvatar}
+          onToggleArchive={handleBulkArchive}
+          onMute={handleBulkMute}
+          onToggleFavorite={handleBulkFavorite}
+          onToggleUnread={handleBulkUnread}
+          onOpenAddToList={(convs) =>
+            setListModalState({ visible: true, convs, createOnly: false })
           }
           onEnterSelectMode={handleEnterSelectMode}
           onClaim={handleClaimToMine}
@@ -2051,64 +2219,47 @@ const styles = StyleSheet.create({
     color: '#00A884',
     fontWeight: '800',
   },
-  selectionBar: {
+  selectionTopBar: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-  },
-  selectionCountWrap: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-  },
-  cancelSelectBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#F0F2F5',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectionCountText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#111B21',
-  },
-  selectionActions: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    gap: 8,
-  },
-  selectActionPrimary: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 14,
-    height: 38,
-    borderRadius: 12,
+    backgroundColor: Colors.primaryDark,
+    paddingHorizontal: 10,
+    paddingBottom: 10,
     gap: 6,
   },
-  selectActionPrimaryText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  selectActionSecondary: {
+  topBarBtn: {
     width: 38,
     height: 38,
-    borderRadius: 12,
-    backgroundColor: '#F0F2F5',
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  selectionTopCount: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    minWidth: 22,
+    textAlign: 'center',
+  },
+});
+
+// «الوضع الداكن» overrides — the header/selection bar already live in the
+// brand-green family so they stay untouched; everything below is the light
+// chrome retinted onto the shared ChatDark palette (same one the chat room
+// uses, so the whole app slides into one hue family).
+const dl = StyleSheet.create({
+  container: { backgroundColor: ChatDark.bg },
+  searchRow: { backgroundColor: ChatDark.bg },
+  deviceChip: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
+  deviceChipText: { color: ChatDark.textSub },
+  listContainer: { backgroundColor: ChatDark.bg },
+  loadingText: { color: ChatDark.meta },
+  emptyTitle: { color: ChatDark.text },
+  emptySub: { color: ChatDark.textSub },
+  msgSection: { borderTopColor: ChatDark.insetBg },
+  msgSectionTitle: { color: ChatDark.meta },
+  msgRowBody: { borderBottomColor: ChatDark.hairline },
+  msgRowTitle: { color: ChatDark.text },
+  msgRowTime: { color: ChatDark.meta },
+  msgRowText: { color: ChatDark.textSub },
 });

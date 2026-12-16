@@ -31,17 +31,19 @@ export const mediaSrc = (
 // out even when contact_avatar is empty — a throttled backend check may
 // find a picture the contact uploaded after the last sync.
 export const avatarSrc = (
-  conv: Pick<Conversation, 'id' | 'contact_avatar'> | null | undefined,
+  conv: Pick<Conversation, 'id' | 'contact_avatar' | 'custom_avatar'> | null | undefined,
   token?: string | null,
   download = false
 ): string | null => {
   if (!conv?.id || !token) return null;
   // The endpoint URL never changes, but the picture behind it does — tag the
   // request with the stored avatar marker so a healed/refreshed row busts
-  // both the RN image cache and any stale failure state.
+  // both the RN image cache and any stale failure state. The per-user
+  // «تميّز بصورة» marker joins the hash — picking or removing it must also
+  // bust the cached picture.
   let v = '0';
-  const marker = conv.contact_avatar || '';
-  if (marker) {
+  const marker = (conv.contact_avatar || '') + '|' + (conv.custom_avatar || '');
+  if (marker !== '|') {
     let h = 0;
     for (let i = 0; i < marker.length; i++) h = (h * 31 + marker.charCodeAt(i)) | 0;
     v = String(h);

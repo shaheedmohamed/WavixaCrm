@@ -3,17 +3,20 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
+  Text,
+  Image,
   StyleSheet,
-  ActivityIndicator,
   AppState,
   BackHandler,
   useWindowDimensions,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import ReAnimated, {
   Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import { useAuth } from '../context/AuthContext';
@@ -23,8 +26,14 @@ import {
   fetchConversationById,
   setOpenConversationHandler,
 } from '../services/pushNav';
-import { consumeInitialNotificationResponse, setupPush } from '../services/notifications';
+import {
+  consumeInitialNotificationResponse,
+  setActiveConversationId,
+  setupPush,
+} from '../services/notifications';
 import { chatPrefs } from '../services/chatPrefs';
+import { wallpaperPrefs } from '../services/wallpaperPrefs';
+import { chatCache } from '../services/chatCache';
 import { chatService } from '../services/chatService';
 import { LoginScreen } from '../screens/LoginScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
@@ -40,7 +49,6 @@ import { StatusesScreen } from '../screens/StatusesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { StatsScreen } from '../screens/StatsScreen';
 import { GesturesGuideScreen } from '../screens/GesturesGuideScreen';
-import { CareBotLogo } from '../components/CareBotLogo';
 import { Conversation } from '../types/crm';
 import { Colors } from '../constants/theme';
 
@@ -61,6 +69,11 @@ type OverlayView =
 
 export default function IndexPage() {
   const { user, token, isLoading } = useAuth();
+  // Warm the AsyncStorage chat snapshot BEFORE any screen mounts — every
+  // cache read (chat list, room threads) is synchronous in-memory, so the
+  // hydrate has to finish first or cold starts always miss and show a
+  // spinner instead of the cached chats.
+  const [cacheReady, setCacheReady] = useState(false);
   const [overlayView, setOverlayView] = useState<OverlayView>('none');
   const [overlayMounted, setOverlayMounted] = useState(false);
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
@@ -121,6 +134,14 @@ export default function IndexPage() {
     overlayViewRef.current = overlayView;
   }, [overlayView]);
 
+  // The foreground push handler silences banners for the chat on screen —
+  // keep it posted on which room (if any) is open.
+  useEffect(() => {
+    setActiveConversationId(
+      overlayView === 'chat-room' ? (selectedConversation?.id ?? null) : null
+    );
+  }, [overlayView, selectedConversation?.id]);
+
   useEffect(() => {
     // Registered ONCE on mount so IndexPage always stays at the bottom of the
     // BackHandler LIFO stack — child overlays (ChatRoom, Profile, ManagerHub)
@@ -134,6 +155,21 @@ export default function IndexPage() {
     });
     return () => sub.remove();
   }, [closeOverlay]);
+
+  const authUid = user?.id ?? null;
+  useEffect(() => {
+    if (isLoading) return;
+    let alive = true;
+    chatCache
+      .hydrate(authUid)
+      .catch(() => {})
+      .finally(() => {
+        if (alive) setCacheReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [isLoading, authUid]);
 
   useEffect(() => {
     if (token && user) {
@@ -184,6 +220,12 @@ export default function IndexPage() {
   );
 
   const authUserId = user?.id ?? null;
+  // Warm the wallpaper-mode cache post-login so a room's very first frame
+  // already reads the stored mode — an async read on mount would flash the
+  // light doodle before the dark one.
+  useEffect(() => {
+    if (authUserId) void wallpaperPrefs.init(authUserId);
+  }, [authUserId]);
   useEffect(() => {
     if (!token || !authUserId) return;
     setOpenConversationHandler(openConversationById);
@@ -260,17 +302,8 @@ export default function IndexPage() {
     transform: [{ translateX: -slideProgress.value * screenWidth }],
   }), [screenWidth]);
 
-  if (isLoading) {
-    return (
-      <View style={styles.splashContainer}>
-        <CareBotLogo size="large" lightText />
-        <ActivityIndicator
-          size="small"
-          color="#FFFFFF"
-          style={{ marginTop: 24 }}
-        />
-      </View>
-    );
+  if (isLoading || !cacheReady) {
+    return <BootSplash />;
   }
 
   if (!token || !user) {
@@ -381,6 +414,56 @@ export default function IndexPage() {
   );
 }
 
+// Boot splash — brand gradient + soft logo tile + thin sliding load bar.
+// Same 3-stop gradient as the login/list headers so the app opens on one
+// continuous identity instead of a flat screen + bare spinner.
+const BootSplash: React.FC = () => {
+  const enter = useSharedValue(0);
+  const slide = useSharedValue(0);
+
+  useEffect(() => {
+    enter.value = withTiming(1, { duration: 480, easing: Easing.out(Easing.cubic) });
+    slide.value = withRepeat(
+      withTiming(1, { duration: 1250, easing: Easing.inOut(Easing.ease) }),
+      -1,
+      false
+    );
+  }, [enter, slide]);
+
+  const enterStyle = useAnimatedStyle(() => ({
+    opacity: enter.value,
+    transform: [{ scale: 0.92 + enter.value * 0.08 }],
+  }));
+
+  const barStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -56 + slide.value * 216 }],
+  }));
+
+  return (
+    <LinearGradient
+      colors={[Colors.primaryMuted, Colors.headerBg, Colors.headerBgDark]}
+      start={{ x: 0.15, y: 0 }}
+      end={{ x: 0.9, y: 1 }}
+      style={styles.splashContainer}
+    >
+      <ReAnimated.View style={[styles.splashCore, enterStyle]}>
+        <View style={styles.splashLogoRing}>
+          <Image
+            source={require('../../assets/logo.png')}
+            style={styles.splashLogo}
+          />
+        </View>
+        <Text style={styles.splashBrand}>CareBot</Text>
+        <Text style={styles.splashTag}>مساحة عمل موحدة لفريقك</Text>
+      </ReAnimated.View>
+
+      <View style={styles.splashTrack}>
+        <ReAnimated.View style={[styles.splashBar, barStyle]} />
+      </View>
+    </LinearGradient>
+  );
+};
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -398,5 +481,51 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.headerBg,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  splashCore: {
+    alignItems: 'center',
+  },
+  splashLogoRing: {
+    width: 118,
+    height: 118,
+    borderRadius: 59,
+    backgroundColor: 'rgba(255, 255, 255, 0.13)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splashLogo: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+  },
+  splashBrand: {
+    marginTop: 20,
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    color: '#FFFFFF',
+  },
+  splashTag: {
+    marginTop: 7,
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    color: 'rgba(255, 255, 255, 0.72)',
+  },
+  splashTrack: {
+    marginTop: 34,
+    width: 160,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    overflow: 'hidden',
+  },
+  splashBar: {
+    width: 56,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
   },
 });
