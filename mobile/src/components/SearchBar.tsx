@@ -56,9 +56,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     backgroundColor: '#F0F2F5',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    height: 40,
+    borderRadius: 21,
+    paddingHorizontal: 13,
+    height: 42,
   },
   searchIcon: {
     marginLeft: 8,

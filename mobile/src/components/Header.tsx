@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
 import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CareBotLogo } from './CareBotLogo';
 import { useAuth } from '../context/AuthContext';
@@ -24,7 +25,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpe
   const topPad = Math.max(insets.top + 8, 16);
 
   return (
-    <View style={[styles.header, { paddingTop: topPad }]}>
+    <LinearGradient
+      colors={[Colors.primaryMuted, Colors.headerBg, Colors.headerBgDark]}
+      start={{ x: 0.15, y: 0 }}
+      end={{ x: 0.9, y: 1 }}
+      style={[styles.header, { paddingTop: topPad }]}
+    >
       <View style={styles.row}>
         {/* Right side (RTL): user avatar with online dot */}
         <View style={styles.rightSlot}>
@@ -67,6 +73,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpe
               activeOpacity={0.7}
               hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             >
+              <MaterialCommunityIcons
+                name="briefcase-account-outline"
+                size={13}
+                color="#FFFFFF"
+              />
               <Text style={styles.workloadText}>
                 {activeChatsOverride ?? user.active_chats ?? 0}/{user.max_active_chats}
               </Text>
@@ -74,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpe
           ) : null}
         </View>
       </View>
-    </View>
+    </LinearGradient>
   );
 };
 
@@ -152,15 +163,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   workloadBadge: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 11,
   },
   workloadText: {
     color: '#FFFFFF',
-    fontSize: 10.5,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   iconButton: {
     width: 38,

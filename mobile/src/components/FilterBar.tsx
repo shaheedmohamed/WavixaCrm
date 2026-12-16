@@ -45,27 +45,51 @@ export const buildFilterItems = ({
   hideGroups = false,
 }: BuildFilterItemsOptions): FilterItem[] => {
   const customLists = chatLists.filter((l) => l.name !== FAVORITES_LIST_NAME);
+  const unreadChip: FilterItem = {
+    id: 'unread',
+    label: 'غير مقروءة',
+    badge: unreadCount > 0 ? unreadCount : undefined,
+  };
+  const favoritesChip: FilterItem = {
+    id: 'favorites',
+    label: 'المفضلة',
+    icon: 'heart-outline',
+    badge: favoritesCount > 0 ? favoritesCount : undefined,
+  };
+  const groupsChips: FilterItem[] = hideGroups
+    ? []
+    : [{ id: 'groups' as FilterScope, label: 'المجموعات', icon: 'account-group-outline' }];
+
+  // Work queues lead the row — agents triage «محادثاتي / جديد / بانتظار رد»
+  // all day, owners watch «بانتظار رد / جديد» first. Sinks (resolved,
+  // snoozed, archive) and custom lists trail behind.
+  const base: FilterItem[] = isAgent
+    ? [
+        { id: 'chats', label: 'الشاتات', icon: 'chat-outline' },
+        { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
+        unreadChip,
+        { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
+        { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
+        { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
+        { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
+        favoritesChip,
+        ...groupsChips,
+      ]
+    : [
+        { id: 'chats', label: 'الشاتات', icon: 'chat-outline' },
+        unreadChip,
+        { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
+        { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
+        { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
+        { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
+        favoritesChip,
+        ...groupsChips,
+        { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
+        { id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' },
+      ];
+
   return [
-    { id: 'chats', label: 'الشاتات', icon: 'chat-outline' },
-    { id: 'unread', label: 'غير مقروءة', badge: unreadCount > 0 ? unreadCount : undefined },
-    { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
-    { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
-    {
-      id: 'favorites',
-      label: 'المفضلة',
-      icon: 'heart-outline',
-      badge: favoritesCount > 0 ? favoritesCount : undefined,
-    },
-    ...(hideGroups
-      ? []
-      : [{ id: 'groups' as FilterScope, label: 'المجموعات', icon: 'account-group-outline' }]),
-    { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
-    { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
-    { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
-    // Agents never get the archive drawer — the backend hard-empties it.
-    ...(isAgent
-      ? []
-      : [{ id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' }]),
+    ...base,
     ...customLists.map((l) => ({
       id: `list:${l.id}` as FilterScope,
       label: l.name,
@@ -206,13 +230,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row-reverse',
     alignItems: 'center',
     paddingHorizontal: 11,
-    height: 31,
+    height: 32,
     borderRadius: 16,
     backgroundColor: '#F0F2F5',
     gap: 5,
   },
   chipActive: {
     backgroundColor: Colors.primary,
+    shadowColor: Colors.primaryDark,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
+    elevation: 3,
   },
   chipText: {
     fontSize: 12,
