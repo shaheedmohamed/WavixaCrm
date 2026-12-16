@@ -226,7 +226,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   // «الوضع الداكن» — same pref the chat wallpaper reads; subscribed so a
   // settings flip restyles the list live, no remount.
   const darkMode = useDarkMode();
-  const isStatusViewerAccount = (user?.email ?? '').trim().toLowerCase() === 'demo@crm.com';
   const insets = useSafeAreaInsets();
   const isAgent = user?.crm_role === 'agent';
 
@@ -1406,12 +1405,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       } else if (tab === 'starred') {
         onOpenStarred?.();
       } else if (tab === 'statuses') {
-        if (isStatusViewerAccount) onOpenStatuses?.();
+        onOpenStatuses?.();
       } else if (tab === 'settings') {
         onOpenProfile();
       }
     },
-    [onOpenStarred, onOpenStatuses, onOpenProfile, isStatusViewerAccount]
+    [onOpenStarred, onOpenStatuses, onOpenProfile]
   );
 
   const handleBottomTabLongPress = useCallback(
@@ -1836,7 +1835,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onTabLongPress={handleBottomTabLongPress}
         onNewChatPress={() => setNewChatVisible(true)}
         totalUnread={totalUnreadMessages}
-        showStatuses={isStatusViewerAccount}
+        showStatuses
       />
 
       {menuVisible ? (
