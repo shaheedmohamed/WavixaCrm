@@ -14,6 +14,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,13 +31,49 @@ import ReAnimated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useAuth } from '../context/AuthContext';
-import { KeyboardSafeView } from '../components/KeyboardSafeView';
 import { SupportModal } from '../components/SupportModal';
+import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
 import { Colors, ChatDark} from '../constants/theme';
 
 interface LoginScreenProps {
   onLoginSuccess: () => void;
 }
+
+/**
+ * The app runs edge-to-edge (edgeToEdgeEnabled=true) so Android never
+ * resizes the window for the IME — keyboard avoidance must come from real
+ * insets. KeyboardAwareScrollView pads by the actual keyboard height AND
+ * scrolls the focused input above it; its "insets" mode clips instead of
+ * reflowing so nothing jumps focus mid-animation. Fallback path (Expo Go,
+ * no turbo module) keeps the old ScrollView inside KeyboardSafeView.
+ */
+const ScrollShell: React.FC<{
+  dark: boolean;
+  bottomPad: number;
+  children: React.ReactNode;
+}> = ({ dark, bottomPad, children }) => {
+  const sharedProps = {
+    contentContainerStyle: [styles.scrollContent, { paddingBottom: bottomPad }] as StyleProp<ViewStyle>,
+    keyboardShouldPersistTaps: 'handled' as const,
+    showsVerticalScrollIndicator: false,
+  };
+  if (HAS_KEYBOARD_SYNC) {
+    return (
+      <KeyboardAwareScrollView
+        style={[styles.container, dark && dl.container]}
+        bottomOffset={28}
+        {...sharedProps}
+      >
+        {children}
+      </KeyboardAwareScrollView>
+    );
+  }
+  return (
+    <KeyboardSafeView style={[styles.container, dark && dl.container]}>
+      <ScrollView {...sharedProps}>{children}</ScrollView>
+    </KeyboardSafeView>
+  );
+};
 
 /** Staggered fade-up driven by the single `intro` shared value — `at` is the
  *  element's start point on the 0→1 timeline. */
@@ -121,12 +158,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
   return (
     <View style={styles.safeArea}>
-      <KeyboardSafeView style={[styles.container, dark && dl.container]}>
-        <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom + 20, 30) }]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+      <ScrollShell dark={dark} bottomPad={Math.max(insets.bottom + 20, 30)}>
           {/* Brand header — diagonal brand gradient + soft decorative circles */}
           <LinearGradient
             colors={[Colors.primaryMuted, Colors.headerBg, Colors.headerBgDark]}
@@ -265,8 +297,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               </Reveal>
             ) : null}
           </View>
-        </ScrollView>
-      </KeyboardSafeView>
+      </ScrollShell>
 
       <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
     </View>
@@ -411,15 +442,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     height: 50,
     marginBottom: 15,
-  },
-  inputWrapFocused: {
-    borderColor: Colors.primary,
-    backgroundColor: '#FFFFFF',
+    // elevation/shadow must stay CONSTANT: toggling them on focus reorders
+    // the Android z-axis mid-layout, drops the EditText's native focus, and
+    // focus traversal lands on the first field (email) — password taps
+    // "jumped" to email.
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.14,
     shadowRadius: 6,
     elevation: 2,
+  },
+  inputWrapFocused: {
+    borderColor: Colors.primary,
+    backgroundColor: '#FFFFFF',
   },
   inputIcon: {
     marginLeft: 8,

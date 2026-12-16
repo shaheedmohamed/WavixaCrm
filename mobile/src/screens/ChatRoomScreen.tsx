@@ -59,6 +59,7 @@ import { ReactionDetailsSheet } from '../components/ReactionDetailsSheet';
 import { TypingDots } from '../components/TypingDots';
 import { chatService } from '../services/chatService';
 import { chatCache } from '../services/chatCache';
+import { outboxService, OutboxPayload } from '../services/outboxService';
 import { chatPrefs } from '../services/chatPrefs';
 import { mediaSrc, isPlaceholderText } from '../services/media';
 import { getCachedMediaUri, prefetchMediaFiles } from '../services/mediaCache';
@@ -799,6 +800,92 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     [initialConv.id]
   );
 
+  // Persisted outbox rows come back as queued bubbles — pending sends
+  // survive restarts, same as WhatsApp's clock state.
+  const injectOutboxBubbles = useCallback(() => {
+    const rows = outboxService.forConv(initialConv.id);
+    if (!rows.length) return;
+    setMessages((prev) => {
+      const have = new Set(prev.map((m) => m.client_temp_id).filter(Boolean));
+      const add: Message[] = [];
+      for (const r of rows) {
+        if (have.has(r.client_ref)) continue;
+        const p = r.payload as OutboxPayload;
+        if (p?.kind !== 'text') continue;
+        add.push({
+          id: -r.created_at,
+          client_temp_id: r.client_ref,
+          message_id: r.client_ref,
+          conversation_id: initialConv.id,
+          direction: 'outgoing',
+          message_type: 'text',
+          message: p.text,
+          timestamp: new Date(r.created_at).toISOString(),
+          status: 'queued',
+          reply_to_id: p.replyToId ?? null,
+          mentioned_jids: p.mentions ?? null,
+          retry_payload: {
+            kind: 'text',
+            text: p.text,
+            replyToId: p.replyToId ?? null,
+            mentions: p.mentions ?? undefined,
+          },
+        });
+      }
+      return add.length ? [...prev, ...add] : prev;
+    });
+  }, [initialConv.id]);
+
+  // Flush events morph the queued bubble in place — the realtime broadcast
+  // often wins this race; the morph is idempotent either way.
+  useEffect(() => {
+    return outboxService.on((ev) => {
+      if (ev.convId !== initialConv.id) return;
+      if (ev.type === 'queued') {
+        injectOutboxBubbles();
+        return;
+      }
+      setMessages((prev) => {
+        const hasTemp = prev.some((m) => m.client_temp_id === ev.clientRef);
+        if (ev.type === 'sent') {
+          const serverMsg = ev.message;
+          if (!hasTemp) {
+            if (!serverMsg) return prev;
+            const exists = prev.some(
+              (m) => m.id === serverMsg.id || m.message_id === serverMsg.message_id
+            );
+            return exists
+              ? prev
+              : mergeChronologicalMessages(prev, [serverMsg], 'append_newer');
+          }
+          return prev
+            .filter(
+              (m) =>
+                !serverMsg ||
+                m.client_temp_id === ev.clientRef ||
+                (m.id !== serverMsg.id && m.message_id !== serverMsg.message_id)
+            )
+            .map((m) => {
+              if (m.client_temp_id !== ev.clientRef) return m;
+              if (serverMsg) {
+                return {
+                  ...serverMsg,
+                  client_temp_id: null,
+                  status: serverMsg.status || 'sent',
+                };
+              }
+              return { ...m, client_temp_id: null, status: 'sent' as const };
+            });
+        }
+        return prev.map((m) =>
+          m.client_temp_id === ev.clientRef
+            ? { ...m, status: 'failed' as const, error_message: ev.error || m.error_message }
+            : m
+        );
+      });
+    });
+  }, [initialConv.id, injectOutboxBubbles]);
+
   const fetchLatestWindow = useCallback(
     async (mode: 'initial' | 'poll', forceFull = false) => {
       if (isDeadConversation) return;
@@ -958,14 +1045,31 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             err?.response?.data?.message || 'هذه المحادثة غير متاحة حالياً',
             [{ text: 'العودة للمحادثات', onPress: () => onBackRef.current() }]
           );
+        } else if (!initialLoadDone.current) {
+          // Offline open — paint whatever the local store holds so the room
+          // isn't an empty shell until the network returns.
+          const hasReal = messagesRef.current.some(
+            (m) => !m.client_temp_id && m.id > 0
+          );
+          if (!hasReal) {
+            const offline = chatCache.getRecentMessages(initialConv.id, 80);
+            if (offline.length > 0) {
+              setMessages(offline);
+              setHasMoreOlder(true);
+              syncToCache(offline, undefined, true);
+            }
+          }
         }
       } finally {
         if (seq === msgLoadSeq.current) {
           setInitialLoading(false);
         }
+        if (mode === 'initial') {
+          injectOutboxBubbles();
+        }
       }
     },
-    [initialConv.id, initialConv.contact_jid, isDeadConversation, syncToCache, focusMessageId]
+    [initialConv.id, initialConv.contact_jid, isDeadConversation, syncToCache, focusMessageId, injectOutboxBubbles]
   );
 
   useEffect(() => {
@@ -1340,7 +1444,20 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           });
         }
       }
-    } catch {
+    } catch (err: any) {
+      // Offline scroll-back — the local store serves the same before_id
+      // page; an empty result while genuinely offline stops the loader.
+      const offline = chatCache.getOlderMessages(initialConv.id, oldestReal.id, 45);
+      if (offline.length > 0) {
+        setMessages((prev) => {
+          const next = mergeChronologicalMessages(prev, offline, 'prepend_older');
+          syncToCache(next, undefined, true);
+          return next;
+        });
+        setHasMoreOlder(offline.length >= 45);
+      } else if (!err?.response) {
+        setHasMoreOlder(false);
+      }
     } finally {
       setLoadingOlder(false);
     }
@@ -1443,6 +1560,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           tempId
         );
         if (res && res.success !== false) {
+          outboxService.remove(tempId);
           const serverMsg: Message | undefined = res.message;
           setMessages((prev) => {
             // The realtime `message.new` broadcast usually beats this HTTP
@@ -1501,6 +1619,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           const code = res?.code;
           const serverRow: Message | undefined = res?.message_row;
           if (code === 'DUPLICATE_IN_FLIGHT') {
+            outboxService.remove(tempId);
             setMessages((prev) =>
               prev.map((m) =>
                 m.client_temp_id === tempId
@@ -1512,6 +1631,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             return;
           }
           const isAmb = code === 'SEND_AMBIGUOUS';
+          outboxService.remove(tempId);
           setMessages((prev) =>
             prev.map((m) =>
               m.client_temp_id === tempId
@@ -1540,6 +1660,28 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           err?.code === 'ECONNABORTED' ||
           /timeout/i.test(String(err?.message || ''));
 
+        // No response at all = the request never left the device — park it
+        // in the outbox (same client_ref → cref_* dedupe makes the later
+        // flush replay impossible to duplicate) and show the clock icon.
+        if (!err?.response && !isTimeout) {
+          outboxService.enqueue(tempId, initialConv.id, {
+            kind: 'text',
+            text,
+            replyToId: replyId,
+            mentions: mentionJids ?? null,
+            sessionId: sessionIdRef.current,
+          });
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.client_temp_id === tempId
+                ? { ...m, status: 'queued' as const, error_message: null }
+                : m
+            )
+          );
+          return;
+        }
+
+        outboxService.remove(tempId);
         if (httpStatus === 409 && code === 'DUPLICATE_IN_FLIGHT') {
           setMessages((prev) =>
             prev.map((m) =>
@@ -1995,6 +2137,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
 
   const handleDismissFailed = useCallback((msg: Message) => {
     if (!msg.client_temp_id) return;
+    outboxService.remove(msg.client_temp_id);
     setMessages((prev) => prev.filter((m) => m.client_temp_id !== msg.client_temp_id));
   }, []);
 

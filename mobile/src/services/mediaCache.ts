@@ -3,9 +3,11 @@ import { Message } from '../types/crm';
 import { mediaSrc } from './media';
 
 // On-device media cache — WhatsApp-style auto-download. Voice notes, images
-// and stickers are fetched to <cache>/media_cache/ in the background while the
-// user reads the chat, so tapping play / opening the viewer never waits on the
-// network. Videos and documents stay tap-to-download (too heavy to prefetch).
+// and stickers are fetched to <documents>/media_cache/ in the background while
+// the user reads the chat, so tapping play / opening the viewer never waits on
+// the network. Videos and documents stay tap-to-download (too heavy to
+// prefetch). Lives under the documents dir (not cache) so the OS can't evict
+// it, and `hasFragileUserData` preserves it across uninstall+reinstall.
 //
 // Lookups are synchronous: a Map<messages.id, file:// uri> hydrated by the
 // prefetch pass, plus a one-shot disk stat per message so rows cached in a
@@ -26,7 +28,7 @@ const CONCURRENCY = 3;
 let mediaDir: Directory | null = null;
 const dir = (): Directory => {
   if (!mediaDir) {
-    mediaDir = new Directory(Paths.cache, 'media_cache');
+    mediaDir = new Directory(Paths.document, 'media_cache');
     if (!mediaDir.exists) {
       try {
         mediaDir.create({ intermediates: true, idempotent: true });

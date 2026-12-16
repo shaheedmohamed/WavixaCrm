@@ -1,5 +1,47 @@
 # WavixaCRM — Project Notes
 
+## Mobile offline parity — localDb (expo-sqlite) under chatCache (2026-12-16)
+
+`mobile/src/services/localDb.ts` is the durable store; `chatCache` keeps its
+in-memory API so NO screen changed its render path — SQLite only replaces
+the AsyncStorage snapshot and serves catch-path fallbacks.
+
+- **Schema** (`wavixa.db`, sync API, WAL): `convs(scope,id,ord,pin,data)`
+  capped 250/scope, `threads(conv_id,data,updated_at)` capped 60 (room tail
+  blob, 40 msgs), `msgs(conv_id,id,ord,data)` unbounded accumulated history,
+  `meta(k,v)` for chat lists.
+- **Lazy `require('expo-sqlite')`** — never a static import: an OTA'd JS
+  bundle running on a pre-sqlite binary must throw inside `init()` and
+  degrade to the AsyncStorage path, not crash at module load. Every
+  `localDb.available` check in chatCache has the old AS code behind it.
+  **Adding expo-sqlite needs a NEW native build** — JS-only OTA can't
+  ship it.
+- **Migration**: hydrate reads SQLite first; empty+AS-snapshot-present →
+  loads AS into memory then `_seedDb()` copies it into SQLite once.
+- **Offline fallbacks (catch-path only, online flow untouched)**:
+  `fetchLatestWindow` paints `getRecentMessages(80)` when the first load
+  fails and no real rows are held; `handleLoadOlder` pages
+  `getOlderMessages(beforeId)` — `hasMoreOlder` only goes false when the
+  store is empty AND the request truly had no response (`!err.response`).
+- **Owner safety**: `wavixa_cache_owner_v1` (AsyncStorage) gates hydrate;
+  `clear()` calls `localDb.init()` before `clearAll()` because it can run
+  pre-init on an owner mismatch — otherwise stale sqlite rows survive.
+- **Outbox** (`services/outboxService.ts` + `outbox` table): a text send
+  that fails with NO HTTP response (`!err.response`, non-timeout) is
+  persisted with its `client_temp_id` as `client_ref` → bubble flips
+  `pending`→`queued` (clock icon). Flush = FIFO `sendMessage` replay with
+  the SAME ref — the `cref_*` idempotency key makes duplicates impossible.
+  Triggers: realtime `connected`, app foreground, 60s tick; init + first
+  flush run from index.tsx's `token && uid` effect. `outboxService.on`
+  events morph the bubble in place (`sent` adopts `res.message`,
+  `failed` marks it) and `injectOutboxBubbles` re-adds queued rows as
+  bubbles on room open — pending sends survive restarts. Terminal
+  outcomes in `executeTextSend` call `outboxService.remove`; dismiss also
+  removes. MEDIA is deliberately NOT queued (cache-dir files can vanish).
+- Still missing for full parity: a conversation `updated_since` endpoint
+  for incremental list sync, and queueing media sends once files are
+  staged into the app's own documents dir.
+
 ## Re-pair after WhatsApp logout produced no QR (2026-12-14)
 
 Symptom: «إعادة الاتصال» on a logged-out device sat on «جاري تهيئة جلسة الربط»
@@ -749,19 +791,23 @@ decrypts but never logs 'edit stanza received' died at decrypt — check
 `!pt` path. History-sync re-delivers edited rows with the new body (upsert
 overwrites `message`) and now also stamps `edited_at`.
 
-## Reply-quote `participant` must be the author's stored JID (2026-12-16)
+## Reply-quote keys must use the WIRE identity, not `contact_jid` (2026-12-16)
 
-Tapping a CRM-sent quote on the phone said "Couldn't find message":
-`CrmController::buildReplyTo` sent `participant` = `<pn>@s.whatsapp.net`
-(own quotes) or the conversation JID (incoming quotes). The phone resolves
-quotes by stanzaId+participant+remoteJid, and in GROUPS own sends are
-authored under our **LID** (`whatsapp_lid_mappings` reverse-lookup on
-`<pn>@s.whatsapp.net` → `215998300987565@lid` shape) while incoming group
-authors are the sender's own JID (`from` digits ≥15 chars ⇒ `@lid`, else
-`@s.whatsapp.net`). 1:1 outgoing quotes still use the PN JID. `remoteJid`
-stays `contact_jid` (the group). `message` rows have no `sender_lid`
-column — `from` is digits only; the ≥15-digit length test is how LID
-senders are detected.
+Tapping a CRM-sent quote on the phone said "Couldn't find message" — the
+phone resolves quotes by (stanzaId, participant, remoteJid) against its
+stored MessageKey, and LID-migrated contacts are keyed under `@lid` even
+though `contact_jid` keeps the PN form. `CrmController::buildReplyTo` now:
+
+- `remoteJid` = `contact_jid`, but a PN JID is rewritten to its `@lid` via
+  `whatsapp_lid_mappings` reverse-lookup when a mapping exists (i.e. the
+  contact is migrated — the engine also sends `to=<lid>` for them).
+- `participant` outgoing = our own **LID** for group or LID-keyed chats
+  (`pn → lid` lookup on the session's own number), else `<pn>@s.whatsapp.net`.
+- `participant` incoming = `$remoteJid` for 1:1 (author IS the remote
+  party); for groups the sender JID rebuilt from `from` digits (≥15
+  chars ⇒ `@lid`, else `@s.whatsapp.net`).
+`message` rows have no `sender_lid` column — `from` is digits only; the
+≥15-digit length test is how LID senders are detected.
 
 ## Resolved-chat reopen + orphan adoption (2026-11-30)
 

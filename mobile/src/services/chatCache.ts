@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ChatList, Conversation, Message, PinnedPreview } from '../types/crm';
 import { chatService } from './chatService';
+import { localDb } from './localDb';
 
 const deferPersist = (fn: () => void) => {
   if (typeof requestAnimationFrame === 'function') {
@@ -43,41 +44,93 @@ export const chatCache = {
     if (hydrated) return;
     if (hydratePromise) return hydratePromise;
     hydratePromise = (async () => {
+      let seedDb = false;
       try {
-        const [rawConvs, rawMsgs, rawLists] = await Promise.all([
-          AsyncStorage.getItem(CONVS_STORAGE_KEY),
-          AsyncStorage.getItem(MSGS_STORAGE_KEY),
-          AsyncStorage.getItem(LISTS_STORAGE_KEY),
-        ]);
-        if (rawConvs) {
-          const parsed = JSON.parse(rawConvs) as Record<string, Conversation[]>;
-          for (const [k, v] of Object.entries(parsed)) {
-            if (Array.isArray(v) && !convsMemory.has(k)) {
+        const dbReady = localDb.init();
+        if (dbReady) {
+          for (const [k, v] of localDb.getAllConvs()) {
+            if (Array.isArray(v) && v.length && !convsMemory.has(k)) {
               convsMemory.set(k, v);
             }
           }
+          for (const [id, t] of localDb.getAllThreads()) {
+            if (!msgsMemory.has(id)) msgsMemory.set(id, t);
+          }
+          const lists = localDb.getLists();
+          if (lists.length && listsMemory.length === 0) {
+            listsMemory = lists;
+          }
         }
-        if (rawMsgs) {
-          const parsed = JSON.parse(rawMsgs) as Record<string, CachedThread>;
-          for (const [k, v] of Object.entries(parsed)) {
-            const id = Number(k);
-            if (id && v && Array.isArray(v.messages) && !msgsMemory.has(id)) {
-              msgsMemory.set(id, v);
+
+        // AsyncStorage fallback — the older snapshot migrates into SQLite
+        // once; on a binary without the native module it stays the store.
+        const needFallback =
+          !dbReady || (convsMemory.size === 0 && msgsMemory.size === 0);
+        if (needFallback) {
+          const [rawConvs, rawMsgs, rawLists] = await Promise.all([
+            AsyncStorage.getItem(CONVS_STORAGE_KEY),
+            AsyncStorage.getItem(MSGS_STORAGE_KEY),
+            AsyncStorage.getItem(LISTS_STORAGE_KEY),
+          ]);
+          if (rawConvs) {
+            const parsed = JSON.parse(rawConvs) as Record<string, Conversation[]>;
+            for (const [k, v] of Object.entries(parsed)) {
+              if (Array.isArray(v) && !convsMemory.has(k)) {
+                convsMemory.set(k, v);
+              }
             }
           }
-        }
-        if (rawLists) {
-          const parsed = JSON.parse(rawLists);
-          if (Array.isArray(parsed) && listsMemory.length === 0) {
-            listsMemory = parsed;
+          if (rawMsgs) {
+            const parsed = JSON.parse(rawMsgs) as Record<string, CachedThread>;
+            for (const [k, v] of Object.entries(parsed)) {
+              const id = Number(k);
+              if (id && v && Array.isArray(v.messages) && !msgsMemory.has(id)) {
+                msgsMemory.set(id, v);
+              }
+            }
           }
+          if (rawLists) {
+            const parsed = JSON.parse(rawLists);
+            if (Array.isArray(parsed) && listsMemory.length === 0) {
+              listsMemory = parsed;
+            }
+          }
+          seedDb = dbReady && (convsMemory.size > 0 || msgsMemory.size > 0);
         }
       } catch {
       } finally {
         hydrated = true;
+        // Restore check — a reinstall that kept app data (hasFragileUserData)
+        // lands here with a non-empty snapshot. Stamp it once so support can
+        // tell "restored from preserved copy" apart from "fresh sync".
+        if (convsMemory.size > 0 || msgsMemory.size > 0) {
+          const info = {
+            at: Date.now(),
+            scopes: convsMemory.size,
+            threads: msgsMemory.size,
+            source: localDb.available ? 'sqlite' : 'asyncstorage',
+          };
+          try {
+            if (localDb.available) localDb.kvSet('last_snapshot_restore', JSON.stringify(info));
+          } catch {}
+          console.info(
+            `[chatCache] snapshot restored — ${info.scopes} scopes / ${info.threads} threads (${info.source})`
+          );
+        }
+        if (seedDb) {
+          deferPersist(() => this._seedDb());
+        }
       }
     })();
     return hydratePromise;
+  },
+
+  // One-time AsyncStorage → SQLite copy so existing users keep their
+  // snapshot across the upgrade instead of cold-starting empty once.
+  _seedDb() {
+    for (const [k, v] of convsMemory.entries()) localDb.putConvs(k, v);
+    for (const [id, t] of msgsMemory.entries()) localDb.putThread(id, t);
+    if (listsMemory.length) localDb.setLists(listsMemory);
   },
 
   async _ensureOwner(ownerId: number): Promise<void> {
@@ -99,6 +152,9 @@ export const chatCache = {
     msgsMemory.clear();
     listsMemory = [];
     prefetchQueue = [];
+    // init() first — clear() can run pre-hydrate (owner mismatch), and the
+    // sqlite rows must be wiped too or the next hydrate reads them back.
+    if (localDb.init()) localDb.clearAll();
     try {
       await AsyncStorage.multiRemove([
         CONVS_STORAGE_KEY,
@@ -118,6 +174,12 @@ export const chatCache = {
     if (saveConvsTimer) clearTimeout(saveConvsTimer);
     saveConvsTimer = setTimeout(() => {
       deferPersist(() => {
+        if (localDb.available) {
+          for (const [k, v] of convsMemory.entries()) {
+            localDb.putConvs(k, v);
+          }
+          return;
+        }
         const obj: Record<string, Conversation[]> = {};
         let kept = 0;
         for (const [k, v] of convsMemory.entries()) {
@@ -157,9 +219,15 @@ export const chatCache = {
 
     if (saveMsgsTimer) clearTimeout(saveMsgsTimer);
     saveMsgsTimer = setTimeout(() => {
-      // Defer multi-thread JSON stringify past active gestures, keyboard
-      // animations, and screen transitions so typing never hitches.
+      // Defer persistence past active gestures, keyboard animations, and
+      // screen transitions so typing never hitches.
       deferPersist(() => {
+        if (localDb.available) {
+          const thread = msgsMemory.get(conversationId);
+          if (thread) localDb.putThread(conversationId, thread);
+          localDb.pruneThreads();
+          return;
+        }
         const entries = Array.from(msgsMemory.entries())
           .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
           .slice(0, 15);
@@ -185,7 +253,21 @@ export const chatCache = {
 
   setChatLists(lists: ChatList[]) {
     listsMemory = lists;
-    AsyncStorage.setItem(LISTS_STORAGE_KEY, JSON.stringify(lists)).catch(() => {});
+    if (localDb.available) {
+      localDb.setLists(lists);
+    } else {
+      AsyncStorage.setItem(LISTS_STORAGE_KEY, JSON.stringify(lists)).catch(() => {});
+    }
+  },
+
+  /** Offline paging — rows accumulated from every window the room ever
+   *  fetched. Empty on binaries without the sqlite native module. */
+  getOlderMessages(conversationId: number, beforeId: number, limit = 45): Message[] {
+    return localDb.getOlderMsgs(conversationId, beforeId, limit);
+  },
+
+  getRecentMessages(conversationId: number, limit = 80): Message[] {
+    return localDb.getRecentMsgs(conversationId, limit);
   },
 
   async prefetchThread(

@@ -82,7 +82,8 @@
       "expo-status-bar",
       "react-native-audio-api",
       "expo-sharing",
-      "expo-image"
+      "expo-image",
+      "expo-sqlite"
     ],
     "extra": {
       "router": {

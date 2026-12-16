@@ -2942,24 +2942,36 @@ class CrmController extends Controller
 
     private function buildReplyTo(WhatsAppMessage $quoted, WhatsAppSession $session, WhatsAppConversation $conversation): array
     {
-        // `participant` must be the quoted message's AUTHOR JID exactly as
-        // the phone stored it, or tapping the quote shows "Couldn't find
-        // message". Own sends in groups are authored under our LID — not the
-        // phone-number JID — and incoming group messages carry the sender's
-        // own JID (a ≥15-digit `from` is a LID, not a phone number).
-        $isGroup = str_ends_with((string) $conversation->contact_jid, '@g.us');
+        // Quote resolution on the phone matches (stanzaId, participant,
+        // remoteJid) against the stored MessageKey — the wire identity, not
+        // the CRM row's JID. LID-migrated contacts are keyed under their
+        // @lid on the phone even though contact_jid keeps the PN form, and
+        // our own sends in a LID-keyed chat are authored under our LID.
+        $remoteJid = $conversation->contact_jid;
+        if (str_ends_with((string) $remoteJid, '@s.whatsapp.net')) {
+            $remoteJid = \Illuminate\Support\Facades\DB::table('whatsapp_lid_mappings')
+                ->where('pn', $remoteJid)->value('lid') ?: $remoteJid;
+        }
+        $isGroup = str_ends_with((string) $remoteJid, '@g.us');
+        $isLidKeyed = $isGroup || str_ends_with((string) $remoteJid, '@lid');
         if ($quoted->direction === 'outgoing') {
             $ownPn = preg_replace('/\D/', '', (string) $session->phone_number);
-            $ownLid = $isGroup
+            $ownLid = $isLidKeyed
                 ? \Illuminate\Support\Facades\DB::table('whatsapp_lid_mappings')
                     ->where('pn', $ownPn . '@s.whatsapp.net')->value('lid')
                 : null;
             $participant = $ownLid ?: $ownPn . '@s.whatsapp.net';
-        } else {
+        } elseif ($isGroup) {
+            // Incoming group message — the author is the individual sender,
+            // not the group. `from` stores digits; ≥15 chars is a LID.
             $digits = preg_replace('/\D/', '', (string) $quoted->from);
             $participant = $digits
                 ? $digits . (strlen($digits) >= 15 ? '@lid' : '@s.whatsapp.net')
-                : $this->resolveDestJid($conversation);
+                : $remoteJid;
+        } else {
+            // Incoming 1:1 — the author is the remote party itself, already
+            // in wire form on $remoteJid (PN or LID).
+            $participant = $remoteJid;
         }
 
         $text = (string) ($quoted->message ?? '');
@@ -2976,7 +2988,7 @@ class CrmController extends Controller
         return [
             'stanzaId' => $quoted->message_id,
             'participant' => $participant,
-            'remoteJid' => $conversation->contact_jid,
+            'remoteJid' => $remoteJid,
             'quotedMessage' => $quotedMessage,
         ];
     }

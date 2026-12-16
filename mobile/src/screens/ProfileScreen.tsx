@@ -178,7 +178,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, 
         {page === 'display' && (
           <View style={[styles.pageCard, dark && dl.pageCard]}>
             {renderPrefRow({
-              icon: 'account-group-outline',
+              icon: 'people-outline',
               label: 'إظهار المجموعات ضمن الشاتات',
               hint: 'محادثات المجموعات تظهر جوه فلتر الشاتات بدل فلتر منفصل',
               value: groupsInChats,

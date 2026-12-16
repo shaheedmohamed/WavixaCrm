@@ -36,6 +36,7 @@ import {
 import { chatPrefs } from '../services/chatPrefs';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { chatCache } from '../services/chatCache';
+import { outboxService } from '../services/outboxService';
 import { chatService } from '../services/chatService';
 import { LoginScreen } from '../screens/LoginScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
@@ -188,6 +189,8 @@ export default function IndexPage() {
     const uid = user?.id ?? null;
     if (!token || !uid || mutesSyncedForRef.current === uid) return;
     mutesSyncedForRef.current = uid;
+    outboxService.init();
+    void outboxService.flush();
     void chatPrefs.init().then(() => {
       const mutes = chatPrefs.activeMutes();
       if (mutes.length) chatService.syncMutes(mutes).catch(() => {});
