@@ -1,12 +1,11 @@
 import React, { useEffect } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +23,6 @@ import { Colors, ChatDark} from '../constants/theme';
 
 interface GesturesGuideScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
 }
 
 /* A 0→1 looping clock every demo derives its phases from. Each card runs a
@@ -1016,26 +1014,24 @@ const GestureCard: React.FC<{ item: GuideItem; accent: string }> = ({ item, acce
   </View>
 );
 
-export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack, onNavTab }) => {
+export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack }) => {
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const total = SECTIONS.reduce((n, s) => n + s.items.length, 0);
+  const { setHeader } = useAppChrome();
+
+  useEffect(() => {
+    setHeader({
+      title: 'الإيماءات والاختصارات',
+      sub: `${total} اختصار وميزة توفّر وقتك كل يوم — شوفهم وهما بيتحركوا`,
+      onBack,
+      right: <MaterialCommunityIcons name="gesture-swipe-horizontal" size={26} color="rgba(255,255,255,0.75)" />,
+    });
+    return () => setHeader(null);
+  }, [total, onBack, setHeader]);
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={10}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={styles.headerText}>
-          <Text style={styles.headerTitle}>الإيماءات والاختصارات</Text>
-          <Text style={styles.headerSub}>
-            {total} اختصار وميزة توفّر وقتك كل يوم — شوفهم وهما بيتحركوا
-          </Text>
-        </View>
-        <MaterialCommunityIcons name="gesture-swipe-horizontal" size={26} color="rgba(255,255,255,0.75)" />
-      </View>
-
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
@@ -1063,7 +1059,6 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
           </Text>
         </View>
       </ScrollView>
-      <AppBottomNav activeTab="shortcuts" onNavTab={onNavTab} />
     </View>
   );
 };

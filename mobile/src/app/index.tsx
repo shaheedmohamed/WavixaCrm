@@ -2,7 +2,9 @@
    Reanimated slideProgress shared value is driven inside UI worklets/callbacks. */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useDarkMode } from '../hooks/useDarkMode';
-import type { NavTarget } from '../components/AppBottomNav';
+import { AppBottomNav, type NavTarget } from '../components/AppBottomNav';
+import type { BottomTabType } from '../components/BottomNav';
+import { ChromeProvider } from '../context/ChromeContext';
 import {
   View,
   Text,
@@ -54,6 +56,7 @@ import { StatsScreen } from '../screens/StatsScreen';
 import { GesturesGuideScreen } from '../screens/GesturesGuideScreen';
 import { Conversation } from '../types/crm';
 import { Colors, ChatDark} from '../constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type OverlayView =
   | 'none'
@@ -69,6 +72,19 @@ type OverlayView =
   | 'seller-bot'
   | 'manager'
   | 'wa-register';
+
+// Overlays that share the fixed shell chrome — the AppHeader + AppBottomNav
+// rendered OUTSIDE the animated layer, so navigation moves only the body.
+const CHROME_OVERLAYS = new Set<OverlayView>([
+  'starred', 'scheduled', 'profile', 'stats',
+  'statuses', 'media-library', 'seller-bot', 'gestures',
+]);
+
+const navTabFor = (v: OverlayView): BottomTabType | 'none' =>
+  v === 'starred' ? 'starred'
+  : v === 'statuses' ? 'statuses'
+  : v === 'profile' ? 'settings'
+  : 'none';
 
 export default function IndexPage() {
   const { user, token, isLoading } = useAuth();
@@ -318,7 +334,6 @@ export default function IndexPage() {
         chats: 'none',
         statuses: 'statuses',
         starred: 'starred',
-        shortcuts: 'gestures',
         settings: 'profile',
       };
       const next = view[target];
@@ -332,6 +347,13 @@ export default function IndexPage() {
   const overlayStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -slideProgress.value * screenWidth }],
   }), [screenWidth]);
+
+  const insets = useSafeAreaInsets();
+  const chromeVisible = CHROME_OVERLAYS.has(overlayView);
+  // Same metrics the shared AppHeader/BottomNav use, so the sliding body
+  // starts/ends exactly under them.
+  const shellTopPad = Math.max(insets.top + 6, 16) + 52;
+  const shellBottomPad = 58 + Math.max(insets.bottom, 6);
 
   if (isLoading || !cacheReady) {
     return <BootSplash />;
@@ -358,6 +380,7 @@ export default function IndexPage() {
   }
 
   return (
+    <ChromeProvider>
     <View style={[styles.root, dark && dl.root]}>
       <View
         style={styles.baseLayer}
@@ -374,7 +397,6 @@ export default function IndexPage() {
           onOpenStarred={handleOpenStarred}
           onOpenScheduled={handleOpenScheduled}
           onOpenStatuses={handleOpenStatuses}
-          onOpenGestures={handleOpenGestures}
           onOpenMediaLibrary={handleOpenMediaLibrary}
           onOpenSellerBot={handleOpenSellerBot}
           onOpenWaRegister={handleOpenWaRegister}
@@ -385,7 +407,17 @@ export default function IndexPage() {
       </View>
 
       {overlayView !== 'none' && (
-        <ReAnimated.View style={[styles.overlayLayer, dark && dl.overlayLayer, overlayStyle]}>
+        <ReAnimated.View
+          style={[
+            styles.overlayLayer,
+            dark && dl.overlayLayer,
+            chromeVisible && {
+              paddingTop: shellTopPad,
+              paddingBottom: shellBottomPad,
+            },
+            overlayStyle,
+          ]}
+        >
           {overlayMounted &&
             (overlayView === 'chat-room' && selectedConversation ? (
               <ChatRoomScreen
@@ -401,13 +433,13 @@ export default function IndexPage() {
                 onOpenMessage={(conv, messageId) =>
                   handleOpenConversation(conv, messageId)
                 }
-                onNavTab={handleNav}
+               
               />
             ) : overlayView === 'scheduled' ? (
               <ScheduledMessagesScreen
                 onBack={closeOverlay}
                 onOpenConversation={(conv) => handleOpenConversation(conv)}
-                onNavTab={handleNav}
+               
               />
             ) : overlayView === 'profile' ? (
               <ProfileScreen
@@ -416,24 +448,24 @@ export default function IndexPage() {
                   setManagerInitialRoute(r);
                   setOverlayView('manager');
                 }}
-                onNavTab={handleNav}
+                onOpenGestures={handleOpenGestures}
               />
             ) : overlayView === 'stats' ? (
-              <StatsScreen onBack={closeOverlay} onNavTab={handleNav} />
+              <StatsScreen onBack={closeOverlay} />
             ) : overlayView === 'statuses' ? (
-              <StatusesScreen onBack={closeOverlay} onNavTab={handleNav} />
+              <StatusesScreen onBack={closeOverlay} />
             ) : overlayView === 'media-library' ? (
               <MediaLibraryScreen
                 onBack={closeOverlay}
                 onOpenConversation={(conv, messageId) =>
                   handleOpenConversation(conv, messageId)
                 }
-                onNavTab={handleNav}
+               
               />
             ) : overlayView === 'seller-bot' ? (
-              <SellerBotScreen onBack={closeOverlay} onNavTab={handleNav} />
+              <SellerBotScreen onBack={closeOverlay} />
             ) : overlayView === 'gestures' ? (
-              <GesturesGuideScreen onBack={closeOverlay} onNavTab={handleNav} />
+              <GesturesGuideScreen onBack={closeOverlay} />
             ) : overlayView === 'manager' ? (
               <ManagerHubScreen
                 key={managerInitialRoute ?? 'hub'}
@@ -446,7 +478,16 @@ export default function IndexPage() {
             ) : null)}
         </ReAnimated.View>
       )}
+
+      {/* Fixed shell chrome — rendered AFTER the animated layer so it sits
+          on top and never moves; only the overlay body slides under it. */}
+      {chromeVisible && (
+        <View style={styles.shellNav} pointerEvents="box-none">
+          <AppBottomNav activeTab={navTabFor(overlayView)} onNavTab={handleNav} />
+        </View>
+      )}
     </View>
+    </ChromeProvider>
   );
 }
 
@@ -511,6 +552,14 @@ const styles = StyleSheet.create({
   overlayLayer: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#FFFFFF',
+  },
+  shellNav: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    elevation: 20,
   },
   splashContainer: {
     flex: 1,

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { chatService } from '../services/chatService';
 import { realtime } from '../services/realtime';
@@ -23,7 +22,6 @@ import { Colors, ChatDark} from '../constants/theme';
 
 interface StatusesScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
 }
 
 const fmtTime = (iso?: string | null): string => {
@@ -107,9 +105,8 @@ type Row =
   | { kind: 'mine'; items: StatusItem[] }
   | { kind: 'group'; group: StatusGroup; seen: boolean };
 
-export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onNavTab }) => {
+export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   const { token } = useAuth();
-  const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -121,6 +118,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onNavTab
   const [viewerMine, setViewerMine] = useState(false);
   const [openingPhone, setOpeningPhone] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const { setHeader } = useAppChrome();
 
   const fetchStatuses = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -140,6 +138,19 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onNavTab
       setRefreshing(false);
     }
   }, []);
+
+  useEffect(() => {
+    setHeader({
+      title: 'الحالة',
+      onBack,
+      right: (
+        <TouchableOpacity onPress={() => fetchStatuses(true)} hitSlop={12}>
+          <Ionicons name="refresh" size={22} color="#FFFFFF" />
+        </TouchableOpacity>
+      ),
+    });
+    return () => setHeader(null);
+  }, [onBack, fetchStatuses, setHeader]);
 
   useEffect(() => {
     void Promise.resolve().then(() => fetchStatuses());
@@ -294,17 +305,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onNavTab
   const empty = !loading && sections.length === 0;
 
   return (
-    <View style={[styles.root, dark && dl.root, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} hitSlop={12} style={styles.headerBtn}>
-          <Ionicons name="chevron-forward" size={26} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>الحالة</Text>
-        <TouchableOpacity onPress={() => fetchStatuses(true)} hitSlop={12} style={styles.headerBtn}>
-          <Ionicons name="refresh" size={22} color="#FFFFFF" />
-        </TouchableOpacity>
-      </View>
+    <View style={[styles.root, dark && dl.root]}>
 
       {loading ? (
         <View style={styles.center}>
@@ -357,7 +358,6 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onNavTab
         }}
         onItemViewed={handleItemViewed}
       />
-      <AppBottomNav activeTab="statuses" onNavTab={onNavTab} />
     </View>
   );
 };

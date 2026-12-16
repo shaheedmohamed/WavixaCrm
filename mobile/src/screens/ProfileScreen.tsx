@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import {
   View,
   Text,
@@ -24,8 +24,9 @@ import type { ManagerRoute } from './manager/ManagerHubScreen';
 
 interface ProfileScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
   onOpenManager?: (route: ManagerRoute) => void;
+  /** Opens the gestures & shortcuts guide — its BottomNav tab moved here. */
+  onOpenGestures?: () => void;
 }
 
 type SettingsPage = 'hub' | 'account' | 'display' | 'support' | 'manage';
@@ -37,7 +38,7 @@ const tint16 = (hex: string) => {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},0.16)`;
 };
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, onOpenManager }) => {
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenManager, onOpenGestures }) => {
   const { user, logout, isAgent, isAdmin } = useAuth();
   const insets = useSafeAreaInsets();
   const [page, setPage] = useState<SettingsPage>('hub');
@@ -74,6 +75,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, 
     support: 'الدعم والمساعدة',
     manage: 'إدارة النظام',
   };
+
+  const { setHeader } = useAppChrome();
+  useEffect(() => {
+    setHeader({ title: titles[page], onBack: goBack });
+    return () => setHeader(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, onBack, setHeader]);
 
   const renderNavRow = (o: { icon: string; color: string; bg: string; label: string; sub?: string; onPress: () => void; danger?: boolean; last?: boolean }) => { const { icon, color, bg, label, sub, onPress, danger, last } = o; return (
     <TouchableOpacity style={[styles.navRow, dark && dl.navRow, last && { borderBottomWidth: 0 }]} onPress={onPress} activeOpacity={0.7}>
@@ -115,13 +123,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, 
 
   return (
     <View style={styles.safeArea}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        <TouchableOpacity onPress={goBack} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{titles[page]}</Text>
-        <View style={{ width: 32 }} />
-      </View>
 
       <ScrollView style={[styles.content, dark && dl.content]} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 24) }} showsVerticalScrollIndicator={false}>
 
@@ -149,6 +150,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, 
             <View style={[styles.navCard, dark && dl.navCard]}>
               {renderNavRow({ icon: 'person-circle', color: '#1D4ED8', bg: '#DBEAFE', label: 'بيانات الحساب', sub: 'المعرّف والصلاحيات والمجموعة', onPress: () => setPage('account') })}
               {renderNavRow({ icon: 'color-palette', color: '#6D28D9', bg: '#EDE9FE', label: 'تفضيلات العرض', sub: 'المجموعات، العداد، الأشرطة', onPress: () => setPage('display') })}
+              {onOpenGestures ? renderNavRow({ icon: 'flash', color: '#0E7C9E', bg: '#CFFAFE', label: 'الإيماءات والاختصارات', sub: 'كل الحركات اللي بتسرّع شغلك', onPress: onOpenGestures }) : null}
               {!isAgent && onOpenManager ? renderNavRow({ icon: 'briefcase', color: '#B45309', bg: '#FEF3C7', label: 'إدارة النظام', sub: 'الأجهزة، الموظفين، الباقات والمزيد', onPress: () => setPage('manage') }) : null}
               {renderNavRow({ icon: 'help-buoy', color: '#0E7C45', bg: '#DCFCE7', label: 'الدعم والمساعدة', sub: 'تواصل معنا + عن التطبيق', onPress: () => setPage('support'), last: true })}
             </View>
@@ -261,7 +263,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavTab, 
       </ScrollView>
 
       <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
-      <AppBottomNav activeTab="settings" onNavTab={onNavTab} />
     </View>
   );
 };

@@ -57,7 +57,6 @@ import { avatarSrc, mediaSrc } from '../services/media';
 import { ChatList, Conversation, FilterScope, Message, SessionDevice, StarredMessageItem } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
-import { guidePrefs, useGuideHintVisible } from '../services/guidePrefs';
 
 interface ChatListScreenProps {
   activeConversationId?: number | null;
@@ -66,7 +65,6 @@ interface ChatListScreenProps {
   onOpenStats: () => void;
   onOpenStarred?: () => void;
   onOpenStatuses?: () => void;
-  onOpenGestures?: () => void;
   onOpenMediaLibrary?: () => void;
   onOpenSellerBot?: () => void;
   onOpenWaRegister?: () => void;
@@ -215,7 +213,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   onOpenStats,
   onOpenStarred,
   onOpenStatuses,
-  onOpenGestures,
   onOpenMediaLibrary,
   onOpenSellerBot,
   onOpenWaRegister,
@@ -300,14 +297,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const dirtyWhileSuspendedRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
   const lastOpenAtRef = useRef(0);
-
-  // Onboarding hint over the shortcuts tab — floats on every app entry until
-  // the guide has been opened once, then never shows again.
-  // Shared with every screen's AppBottomNav — the bubble unlights wherever
-  // the guide is opened from.
-  const guideHintVisible = useGuideHintVisible();
-  useEffect(() => guidePrefs.init(), []);
-  const markGuideSeen = guidePrefs.markSeen;
 
   // Owned by this screen and handed to each conversation row: a row that has
   // claimed a horizontal swipe blocks the container's filter-tab switch.
@@ -1418,14 +1407,11 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onOpenStarred?.();
       } else if (tab === 'statuses') {
         if (isStatusViewerAccount) onOpenStatuses?.();
-      } else if (tab === 'shortcuts') {
-        markGuideSeen();
-        onOpenGestures?.();
       } else if (tab === 'settings') {
         onOpenProfile();
       }
     },
-    [onOpenStarred, onOpenStatuses, onOpenProfile, onOpenGestures, isStatusViewerAccount, markGuideSeen]
+    [onOpenStarred, onOpenStatuses, onOpenProfile, isStatusViewerAccount]
   );
 
   const handleBottomTabLongPress = useCallback(
@@ -1442,12 +1428,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         if (firstUnread) handlePressItem(firstUnread);
       } else if (tab === 'starred') {
         onOpenStarred?.();
-      } else if (tab === 'shortcuts') {
-        markGuideSeen();
-        onOpenGestures?.();
       }
     },
-    [displayedConversations, handlePressItem, onOpenStarred, onOpenGestures, markGuideSeen]
+    [displayedConversations, handlePressItem, onOpenStarred]
   );
 
   const noopPrefetch = useCallback(() => {}, []);
@@ -1854,7 +1837,6 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         onNewChatPress={() => setNewChatVisible(true)}
         totalUnread={totalUnreadMessages}
         showStatuses={isStatusViewerAccount}
-        guideHintVisible={guideHintVisible && !suspended}
       />
 
       {menuVisible ? (

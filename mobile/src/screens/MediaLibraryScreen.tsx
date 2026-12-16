@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   ActivityIndicator,
@@ -19,7 +19,6 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
 import { File, Paths } from 'expo-file-system';
@@ -45,7 +44,6 @@ import { Colors, ChatDark} from '../constants/theme';
 
 interface MediaLibraryScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
   // Opens the owning conversation centered on this exact message.
   onOpenConversation: (conversation: Conversation, messageId: number | string) => void;
 }
@@ -891,10 +889,8 @@ const LinksPane: React.FC<{
 
 export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   onBack,
-  onNavTab,
   onOpenConversation,
 }) => {
-  const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const { token } = useAuth();
   const [tabIndex, setTabIndex] = useState(0);
@@ -914,6 +910,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   const itemsByKind = useRef<Partial<Record<MediaLibraryKind, MediaLibraryItem[]>>>({});
 
   const selectionMode = selectedIds.size > 0;
+  const { setHeader } = useAppChrome();
 
   const toggleSelect = useCallback((m: MediaLibraryItem) => {
     setSelectedIds((prev) => {
@@ -1081,6 +1078,54 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
     }
   }, [actionBusy, getSelectedItems, token, clearSelection]);
 
+  // Publish the shared shell header — selection mode swaps the config in
+  // place (close + forward/download/share actions); the bar never moves.
+  useEffect(() => {
+    if (selectionMode) {
+      setHeader({
+        title: `${selectedIds.size} ${selectedIds.size === 1 ? 'محدد' : 'محددين'}`,
+        sub: 'اختر إجراء من الأيقونات',
+        onBack: clearSelection,
+        right: actionBusy ? (
+          <ActivityIndicator size="small" color="#FFFFFF" style={styles.headerAction} />
+        ) : (
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              onPress={() => {
+                setForwardItems(getSelectedItems());
+                setForwardVisible(true);
+              }}
+              style={styles.headerAction}
+              hitSlop={8}
+            >
+              <Ionicons name="arrow-redo-outline" size={21} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleDownloadSelected} style={styles.headerAction} hitSlop={8}>
+              <Ionicons name="download-outline" size={22} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleShareSelected} style={styles.headerAction} hitSlop={8}>
+              <Ionicons name="share-social-outline" size={21} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        ),
+      });
+    } else {
+      setHeader({
+        title: 'مكتبة الوسائط',
+        sub: 'كل الصور والملفات والروابط في مكان واحد',
+        onBack,
+        right: (
+          <MaterialCommunityIcons
+            name="image-multiple-outline"
+            size={22}
+            color="rgba(255,255,255,0.85)"
+          />
+        ),
+      });
+    }
+    return () => setHeader(null);
+  }, [selectionMode, selectedIds.size, actionBusy, onBack, clearSelection, getSelectedItems, handleDownloadSelected, handleShareSelected, setHeader]);
+
   // Gallery items mirror the grid order (newest first) — the viewer pages
   // the whole library, header shows "sender • chat" like the in-chat one.
   const openViewer = useCallback(
@@ -1150,65 +1195,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <StatusBar barStyle="light-content" />
 
-      {selectionMode ? (
-        <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-          <TouchableOpacity onPress={clearSelection} style={styles.backBtn} hitSlop={8}>
-            <Ionicons name="close" size={25} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={styles.headerTitleWrap}>
-            <Text style={styles.headerTitle}>
-              {selectedIds.size} {selectedIds.size === 1 ? 'محدد' : 'محددين'}
-            </Text>
-            <Text style={styles.headerSub}>اختر إجراء من الأيقونات</Text>
-          </View>
-          {actionBusy ? (
-            <ActivityIndicator size="small" color="#FFFFFF" style={styles.headerAction} />
-          ) : (
-            <View style={styles.headerActions}>
-              <TouchableOpacity
-                onPress={() => {
-                  setForwardItems(getSelectedItems());
-                  setForwardVisible(true);
-                }}
-                style={styles.headerAction}
-                hitSlop={8}
-              >
-                <Ionicons name="arrow-redo-outline" size={21} color="#FFFFFF" />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleDownloadSelected}
-                style={styles.headerAction}
-                hitSlop={8}
-              >
-                <Ionicons name="download-outline" size={22} color="#FFFFFF" />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleShareSelected}
-                style={styles.headerAction}
-                hitSlop={8}
-              >
-                <Ionicons name="share-social-outline" size={21} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-      ) : (
-        <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-          <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
-            <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-          </TouchableOpacity>
-          <View style={styles.headerTitleWrap}>
-            <Text style={styles.headerTitle}>مكتبة الوسائط</Text>
-            <Text style={styles.headerSub}>كل الصور والملفات والروابط في مكان واحد</Text>
-          </View>
-          <MaterialCommunityIcons
-            name="image-multiple-outline"
-            size={22}
-            color="rgba(255,255,255,0.85)"
-            style={styles.headerIcon}
-          />
-        </View>
-      )}
+      {/* Header lives in the fixed shell — config published via useAppChrome. */}
 
       <View style={styles.tabBar}>
         {TABS.map((t, i) => {
@@ -1284,7 +1271,6 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
           clearSelection();
         }}
       />
-      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   ActivityIndicator,
@@ -15,7 +15,6 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { chatService } from '../services/chatService';
 import { Conversation, ScheduledMessageItem } from '../types/crm';
 import { ChatAvatar } from '../components/ChatAvatar';
@@ -23,7 +22,6 @@ import { Colors, ChatDark} from '../constants/theme';
 
 interface ScheduledMessagesScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
   onOpenConversation: (conversation: Conversation) => void;
 }
 
@@ -99,16 +97,25 @@ const RESCHEDULE_PRESETS: { label: string; at: () => Date }[] = [
 
 export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = ({
   onBack,
-  onNavTab,
   onOpenConversation,
 }) => {
-  const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [items, setItems] = useState<ScheduledMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [rescheduling, setRescheduling] = useState<ScheduledMessageItem | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const { setHeader } = useAppChrome();
+
+  useEffect(() => {
+    setHeader({
+      title: 'الرسائل المجدولة',
+      sub: items.length > 0 ? `${items.length} رسالة منتظرة` : 'كل الرسايل المجدولة في كل المحادثات',
+      onBack,
+      right: <Ionicons name="alarm-outline" size={22} color="#FBBF24" />,
+    });
+    return () => setHeader(null);
+  }, [items.length, onBack, setHeader]);
 
   const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
     if (mode === 'refresh') setRefreshing(true);
@@ -250,18 +257,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <StatusBar barStyle="light-content" />
 
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>الرسائل المجدولة</Text>
-          <Text style={styles.headerSub}>
-            {items.length > 0 ? `${items.length} رسالة منتظرة` : 'كل الرسايل المجدولة في كل المحادثات'}
-          </Text>
-        </View>
-        <Ionicons name="alarm-outline" size={22} color="#FBBF24" style={styles.headerIcon} />
-      </View>
+      {/* Header lives in the fixed shell — config published via useAppChrome. */}
 
       {loading ? (
         <View style={styles.centerBox}>
@@ -320,7 +316,6 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
           </Pressable>
         </Pressable>
       </Modal>
-      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };

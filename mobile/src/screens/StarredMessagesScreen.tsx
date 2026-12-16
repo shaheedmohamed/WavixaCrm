@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   ActivityIndicator,
@@ -33,7 +33,6 @@ import {
 
 interface StarredMessagesScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
   onOpenMessage: (conversation: Conversation, messageId: number | string) => void;
 }
 
@@ -176,7 +175,6 @@ const StarredThumb: React.FC<{ item: StarredMessageItem; token: string | null }>
 
 export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
   onBack,
-  onNavTab,
   onOpenMessage,
 }) => {
   const insets = useSafeAreaInsets();
@@ -188,6 +186,7 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [unstarring, setUnstarring] = useState(false);
+  const { setHeader } = useAppChrome();
 
   const exitSelection = useCallback(() => {
     setSelectionMode(false);
@@ -242,6 +241,39 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
       return new Set(items.map((it) => String(it.id)));
     });
   }, [items]);
+
+  // Publish the shared shell header — selection mode swaps the config in
+  // place; the bar itself never moves.
+  useEffect(() => {
+    setHeader(
+      selectionMode
+        ? {
+            title: `${selectedIds.size} محددة`,
+            sub: 'دوس على الرسايل لتحديدها أو إلغائها',
+            onBack: exitSelection,
+            right: (
+              <TouchableOpacity onPress={handleToggleSelectAll} style={styles.selectAllBtn} hitSlop={8}>
+                <MaterialCommunityIcons
+                  name={
+                    items.length > 0 && selectedIds.size === items.length
+                      ? 'checkbox-multiple-blank-outline'
+                      : 'checkbox-multiple-marked-outline'
+                  }
+                  size={22}
+                  color="#FFFFFF"
+                />
+              </TouchableOpacity>
+            ),
+          }
+        : {
+            title: 'الرسائل المميزة',
+            sub: items.length > 0 ? `${items.length} رسالة` : 'كل الرسائل المميزة بنجمة في النظام',
+            onBack,
+            right: <Ionicons name="star" size={22} color="#FBBF24" style={styles.headerStar} />,
+          }
+    );
+    return () => setHeader(null);
+  }, [selectionMode, selectedIds.size, items.length, onBack, exitSelection, handleToggleSelectAll, setHeader]);
 
   // The star endpoint is a toggle — every listed row is starred, so one call
   // per id strips it. Rows drop out of the list as each request lands.
@@ -385,47 +417,7 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <StatusBar barStyle="light-content" />
 
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        {selectionMode ? (
-          <>
-            <TouchableOpacity onPress={exitSelection} style={styles.backBtn} hitSlop={8}>
-              <Ionicons name="close" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <View style={styles.headerTitleWrap}>
-              <Text style={styles.headerTitle}>{selectedIds.size} محددة</Text>
-              <Text style={styles.headerSub}>دوس على الرسايل لتحديدها أو إلغائها</Text>
-            </View>
-            <TouchableOpacity
-              onPress={handleToggleSelectAll}
-              style={styles.selectAllBtn}
-              hitSlop={8}
-            >
-              <MaterialCommunityIcons
-                name={
-                  items.length > 0 && selectedIds.size === items.length
-                    ? 'checkbox-multiple-blank-outline'
-                    : 'checkbox-multiple-marked-outline'
-                }
-                size={22}
-                color="#FFFFFF"
-              />
-            </TouchableOpacity>
-          </>
-        ) : (
-          <>
-            <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
-              <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <View style={styles.headerTitleWrap}>
-              <Text style={styles.headerTitle}>الرسائل المميزة</Text>
-              <Text style={styles.headerSub}>
-                {items.length > 0 ? `${items.length} رسالة` : 'كل الرسائل المميزة بنجمة في النظام'}
-              </Text>
-            </View>
-            <Ionicons name="star" size={22} color="#FBBF24" style={styles.headerStar} />
-          </>
-        )}
-      </View>
+      {/* Header lives in the fixed shell — config published via useAppChrome. */}
 
       {loading ? (
         <View style={styles.centerBox}>
@@ -486,7 +478,6 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
           </TouchableOpacity>
         </View>
       )}
-      <AppBottomNav activeTab="starred" onNavTab={onNavTab} />
     </View>
   );
 };

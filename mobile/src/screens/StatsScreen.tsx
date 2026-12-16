@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
@@ -17,10 +16,9 @@ import { Colors, ChatDark} from '../constants/theme';
 
 interface StatsScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
 }
 
-export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack, onNavTab }) => {
+export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
@@ -28,6 +26,12 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack, onNavTab }) =>
   const [totalChats, setTotalChats] = useState(0);
   const [unreadChats, setUnreadChats] = useState(0);
   const [resolvedChats, setResolvedChats] = useState(0);
+  const { setHeader } = useAppChrome();
+
+  useEffect(() => {
+    setHeader({ title: 'إحصائيات المحادثات والعمل', onBack });
+    return () => setHeader(null);
+  }, [onBack, setHeader]);
 
   useEffect(() => {
     const fetchCounts = async () => {
@@ -52,13 +56,6 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack, onNavTab }) =>
 
   return (
     <View style={styles.safeArea}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>إحصائيات المحادثات والعمل</Text>
-        <View style={{ width: 32 }} />
-      </View>
 
       <ScrollView style={[styles.content, dark && dl.content]} contentContainerStyle={{ paddingBottom: Math.max(insets.bottom + 20, 24) }}>
         {loading ? (
@@ -112,7 +109,6 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack, onNavTab }) =>
           </View>
         )}
       </ScrollView>
-      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };

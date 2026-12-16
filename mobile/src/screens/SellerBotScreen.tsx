@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppBottomNav, NavTarget } from '../components/AppBottomNav';
+import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
   View,
@@ -30,7 +30,6 @@ import { Colors, ChatDark} from '../constants/theme';
 
 interface SellerBotScreenProps {
   onBack: () => void;
-  onNavTab?: (target: NavTarget) => void;
 }
 
 type TabKey = 'coach' | 'knowledge' | 'orders' | 'settings';
@@ -58,13 +57,22 @@ const ORDER_STATUS: Record<string, { label: string; color: string; bg: string }>
   cancelled: { label: 'ملغي', color: '#6B7280', bg: '#F3F4F6' },
 };
 
-export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack, onNavTab }) => {
-  const insets = useSafeAreaInsets();
+export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack }) => {
   const dark = useDarkMode();
   const [tab, setTab] = useState<TabKey>('coach');
   const [settings, setSettings] = useState<SellerBotSettings | null>(null);
   const [sessions, setSessions] = useState<SellerBotSessionDevice[]>([]);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const { setHeader } = useAppChrome();
+
+  useEffect(() => {
+    setHeader({
+      title: 'البياع',
+      sub: settings?.is_enabled ? 'شغال وبيبيع دلوقتي 🟢' : 'شاتبوت مبيعات تريندات',
+      onBack,
+    });
+    return () => setHeader(null);
+  }, [settings?.is_enabled, onBack, setHeader]);
 
   useEffect(() => {
     sellerBotService
@@ -79,18 +87,6 @@ export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack, onNavT
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <View style={{ flex: 1, alignItems: 'flex-end' }}>
-          <Text style={styles.headerTitle}>البياع</Text>
-          <Text style={styles.headerSub}>
-            {settings?.is_enabled ? 'شغال وبيبيع دلوقتي 🟢' : 'شاتبوت مبيعات تريندات'}
-          </Text>
-        </View>
-        <View style={{ width: 32 }} />
-      </View>
 
       <View style={[styles.tabsBar, dark && dl.tabsBar]}>
         {TABS.map((t) => (
@@ -130,7 +126,6 @@ export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack, onNavT
           />
         </View>
       </View>
-      <AppBottomNav activeTab="none" onNavTab={onNavTab} />
     </View>
   );
 };
@@ -138,8 +133,8 @@ export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack, onNavT
 // ── Coach chat ──────────────────────────────────────────────────────────
 
 const CoachTab: React.FC = () => {
-  const dark = useDarkMode();
   const insets = useSafeAreaInsets();
+  const dark = useDarkMode();
   const [messages, setMessages] = useState<SellerBotCoachMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
