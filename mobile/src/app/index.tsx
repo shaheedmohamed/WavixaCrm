@@ -348,9 +348,12 @@ export default function IndexPage() {
     [closeOverlay, openOverlay]
   );
 
+  // isRTL() is a JS-thread call — it can't run inside the UI-thread worklet,
+  // so the slide direction is captured here as a plain constant.
+  const overlaySlideSign = isRTL() ? -1 : 1;
   const overlayStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (isRTL() ? -1 : 1) * slideProgress.value * screenWidth }],
-  }), [screenWidth]);
+    transform: [{ translateX: overlaySlideSign * slideProgress.value * screenWidth }],
+  }), [screenWidth, overlaySlideSign]);
 
   const insets = useSafeAreaInsets();
   const chromeVisible = CHROME_OVERLAYS.has(overlayView);

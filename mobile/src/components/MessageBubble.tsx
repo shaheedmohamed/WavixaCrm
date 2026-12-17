@@ -108,12 +108,15 @@ const SENDER_COLORS_DARK = [
 
 // Slide-in entry for messages that arrive while the chat is open — the bubble
 // rises from the composer's edge with a soft spring, like WhatsApp's send.
-const bubbleEntry = (direction: 'incoming' | 'outgoing') => () => {
-  'worklet';
+// bubbleEntry() itself runs on the JS thread while building the `entering`
+// prop, so isRTL() is resolved there and the worklet captures a plain sign.
+const bubbleEntry = (direction: 'incoming' | 'outgoing') => {
   const sign = isRTL()
     ? direction === 'outgoing' ? -1 : 1
     : direction === 'outgoing' ? 1 : -1;
-  return {
+  return () => {
+    'worklet';
+    return {
     initialValues: {
       opacity: 0,
       transform: [
@@ -130,6 +133,7 @@ const bubbleEntry = (direction: 'incoming' | 'outgoing') => () => {
         { scale: withSpring(1, { damping: 16, stiffness: 260, mass: 0.65 }) },
       ],
     },
+    };
   };
 };
 
