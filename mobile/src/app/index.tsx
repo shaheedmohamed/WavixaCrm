@@ -12,6 +12,7 @@ import {
   StyleSheet,
   AppState,
   BackHandler,
+
   useWindowDimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -57,6 +58,7 @@ import { GesturesGuideScreen } from '../screens/GesturesGuideScreen';
 import { Conversation } from '../types/crm';
 import { Colors, ChatDark} from '../constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 type OverlayView =
   | 'none'
@@ -87,6 +89,8 @@ const navTabFor = (v: OverlayView): BottomTabType | 'none' =>
   : 'none';
 
 export default function IndexPage() {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { user, token, isLoading } = useAuth();
   // Warm the AsyncStorage chat snapshot BEFORE any screen mounts — every
   // cache read (chat list, room threads) is synchronous in-memory, so the
@@ -345,7 +349,7 @@ export default function IndexPage() {
   );
 
   const overlayStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -slideProgress.value * screenWidth }],
+    transform: [{ translateX: (isRTL() ? -1 : 1) * slideProgress.value * screenWidth }],
   }), [screenWidth]);
 
   const insets = useSafeAreaInsets();
@@ -495,6 +499,7 @@ export default function IndexPage() {
 // Same 3-stop gradient as the login/list headers so the app opens on one
 // continuous identity instead of a flat screen + bare spinner.
 const BootSplash: React.FC = () => {
+  const styles = useDirStyles(baseStyles);
   const enter = useSharedValue(0);
   const slide = useSharedValue(0);
 
@@ -531,7 +536,7 @@ const BootSplash: React.FC = () => {
           />
         </View>
         <Text style={styles.splashBrand}>CareBot</Text>
-        <Text style={styles.splashTag}>مساحة عمل موحدة لفريقك</Text>
+        <Text style={styles.splashTag}>{t('مساحة عمل موحدة لفريقك')}</Text>
       </ReAnimated.View>
 
       <View style={styles.splashTrack}>
@@ -541,7 +546,7 @@ const BootSplash: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',
@@ -616,7 +621,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   root: { backgroundColor: ChatDark.bg },
   overlayLayer: { backgroundColor: ChatDark.surface },
 });

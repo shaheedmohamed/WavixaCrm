@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { AuditLogRow, adminAuditLogs, getAuditLogs } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, formatDayTime } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { dirStyles, isRTL, t, tf, useDirStyles } from '../../services/i18n';
 
 interface AuditLogScreenProps {
   onBack: () => void;
@@ -21,18 +22,20 @@ interface AuditLogScreenProps {
 }
 
 const ACTION_LABELS: Record<string, string> = {
-  'message.send': 'إرسال رسالة',
-  'message.forward': 'تمرير رسالة',
-  'message.delete': 'حذف رسالة',
-  'message.edit': 'تعديل رسالة',
-  'conversation.resolve': 'إنهاء محادثة',
-  'conversation.reopen': 'إعادة فتح',
-  'conversation.claim': 'استلام محادثة',
-  'conversation.transfer': 'تحويل محادثة',
-  'conversation.assign': 'إسناد محادثة',
+  'message.send': t('إرسال رسالة'),
+  'message.forward': t('تمرير رسالة'),
+  'message.delete': t('حذف رسالة'),
+  'message.edit': t('تعديل رسالة'),
+  'conversation.resolve': t('إنهاء محادثة'),
+  'conversation.reopen': t('إعادة فتح'),
+  'conversation.claim': t('استلام محادثة'),
+  'conversation.transfer': t('تحويل محادثة'),
+  'conversation.assign': t('إسناد محادثة'),
 };
 
 export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [logs, setLogs] = useState<AuditLogRow[]>([]);
   const dark = useDarkMode();
   const [actions, setActions] = useState<string[]>([]);
@@ -66,28 +69,28 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
   }, [action]);
 
   const renderLog = useCallback(({ item }: { item: AuditLogRow }) => (
-    <View style={[styles.card, dark && dl.card]}>
-      <View style={styles.cardHead}>
-        <Text style={[styles.actor, dark && dl.actor]} numberOfLines={1}>{item.actor_name || `مستخدم ${item.actor_id ?? ''}`}</Text>
-        <Text style={[styles.time, dark && dl.time]}>{formatDayTime(item.created_at)}</Text>
+    <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
+      <View style={dirStyles(baseStyles).cardHead}>
+        <Text style={[dirStyles(baseStyles).actor, dark && dirStyles(baseDl).actor]} numberOfLines={1}>{item.actor_name || tf('مستخدم {}', item.actor_id ?? '')}</Text>
+        <Text style={[dirStyles(baseStyles).time, dark && dirStyles(baseDl).time]}>{formatDayTime(item.created_at)}</Text>
       </View>
-      <Text style={styles.action}>
+      <Text style={dirStyles(baseStyles).action}>
         {ACTION_LABELS[item.action] ?? item.action}
-        {item.conversation_id ? ` • محادثة #${item.conversation_id}` : ''}
+        {item.conversation_id ? tf(' • محادثة #{}', item.conversation_id) : ''}
       </Text>
       {item.meta ? (
-        <Text style={[styles.meta, dark && dl.meta]} numberOfLines={2}>
+        <Text style={[dirStyles(baseStyles).meta, dark && dirStyles(baseDl).meta]} numberOfLines={2}>
           {Object.entries(item.meta).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('  ')}
         </Text>
       ) : null}
     </View>
-  ), [dark]);
+  ), [dark,]);
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="سجل التدقيق"
-        sub={admin ? 'كل حسابات المنصة' : 'نشاط حسابك'}
+        title={t('سجل التدقيق')}
+        sub={admin ? t('كل حسابات المنصة') : t('نشاط حسابك')}
         onBack={onBack}
         icon="document-text"
         iconColor="#DDD6FE"
@@ -99,8 +102,8 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
           value={q}
           onChangeText={setQ}
           onSubmitEditing={() => load('initial')}
-          placeholder="دوّر باسم اللي عمل الحركة"
-          textAlign="right"
+          placeholder={t('دوّر باسم اللي عمل الحركة')}
+          textAlign={isRTL() ? 'right' : 'left'}
           returnKeyType="search"
         />
         <TouchableOpacity style={styles.searchBtn} onPress={() => load('initial')}>
@@ -109,7 +112,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
       </View>
 
       <View style={styles.filtersRow}>
-        <Pill label="الكل" active={action == null} onPress={() => setAction(null)} />
+        <Pill label={t('الكل')} active={action == null} onPress={() => setAction(null)} />
         <FlatList
           horizontal
           data={actions.slice(0, 12)}
@@ -123,9 +126,9 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
       </View>
 
       {loading ? (
-        <LoadingCenter label="جاري تحميل السجل..." />
+        <LoadingCenter label={t('جاري تحميل السجل...')} />
       ) : logs.length === 0 ? (
-        <EmptyState icon="document-text-outline" title="السجل فاضي" sub="مفيش حركات مسجلة بالفلاتر دي" />
+        <EmptyState icon="document-text-outline" title={t('السجل فاضي')} sub={t('مفيش حركات مسجلة بالفلاتر دي')} />
       ) : (
         <FlatList
           data={logs}
@@ -142,7 +145,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   searchWrap: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 14, paddingTop: 12 },
   searchInput: {
@@ -174,7 +177,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   searchInput: { backgroundColor: ChatDark.surface, color: ChatDark.text, borderColor: ChatDark.hairline },
   card: { backgroundColor: ChatDark.surface },

@@ -13,6 +13,7 @@ import { KeyboardSafeView } from './KeyboardSafeView';
 import { chatService } from '../services/chatService';
 import { ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 interface ResolveModalProps {
   visible: boolean;
@@ -27,6 +28,8 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
   onClose,
   onResolved,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [rating, setRating] = useState<number>(5);
   const [note, setNote] = useState('');
@@ -43,10 +46,10 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
         onClose();
         onResolved();
       } else {
-        setError(res.message || 'فشل إنهاء المحادثة');
+        setError(res.message || t('فشل إنهاء المحادثة'));
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'حدث خطأ أثناء الاتصال بالخادم');
+      setError(err.response?.data?.message || t('حدث خطأ أثناء الاتصال بالخادم'));
     } finally {
       setSubmitting(false);
     }
@@ -56,15 +59,15 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardSafeView style={styles.overlay}>
         <View style={[styles.card, dark && dl.card]}>
-          <Text style={[styles.title, dark && dl.title]}>إنهاء وتوثيق المحادثة</Text>
+          <Text style={[styles.title, dark && dl.title]}>{t('إنهاء وتوثيق المحادثة')}</Text>
           <Text style={[styles.subTitle, dark && dl.subTitle]}>
-            هل تم حل استفسار أو طلب العميل بنجاح؟ يمكنك تقييم التجربة وتوثيق النتيجة.
+            {t('هل تم حل استفسار أو طلب العميل بنجاح؟ يمكنك تقييم التجربة وتوثيق النتيجة.')}
           </Text>
 
           {error ? <Text style={[styles.errorText, dark && dl.errorText]}>{error}</Text> : null}
 
           {/* Star Rating */}
-          <Text style={[styles.label, dark && dl.label]}>تقييم المحادثة:</Text>
+          <Text style={[styles.label, dark && dl.label]}>{t('تقييم المحادثة:')}</Text>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) => (
               <TouchableOpacity
@@ -83,16 +86,16 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
           </View>
 
           {/* Rating note */}
-          <Text style={[styles.label, dark && dl.label]}>ملاحظة أو ملخص (اختياري):</Text>
+          <Text style={[styles.label, dark && dl.label]}>{t('ملاحظة أو ملخص (اختياري):')}</Text>
           <TextInput
             style={[styles.input, dark && dl.input]}
-            placeholder="مثال: تم إرسال الطلبية وتأكيد الدفع مع العميل..."
+            placeholder={t('مثال: تم إرسال الطلبية وتأكيد الدفع مع العميل...')}
             placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
             multiline
             numberOfLines={2}
             value={note}
             onChangeText={setNote}
-            textAlign="right"
+            textAlign={isRTL() ? 'right' : 'left'}
           />
 
           {/* Actions */}
@@ -102,7 +105,7 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
               onPress={onClose}
               disabled={submitting}
             >
-              <Text style={[styles.cancelText, dark && dl.cancelText]}>إلغاء</Text>
+              <Text style={[styles.cancelText, dark && dl.cancelText]}>{t('إلغاء')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -114,7 +117,7 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
               {submitting ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Text style={styles.confirmText}>إنهاء المحادثة</Text>
+                <Text style={styles.confirmText}>{t('إنهاء المحادثة')}</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -124,7 +127,7 @@ export const ResolveModal: React.FC<ResolveModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -229,7 +232,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   title: { color: ChatDark.text },
   subTitle: { color: ChatDark.textSub },

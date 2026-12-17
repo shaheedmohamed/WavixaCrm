@@ -4,6 +4,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { formatAudioSeconds } from '../services/media';
+import { t, useDirStyles } from '../services/i18n';
 
 interface VideoMessageBubbleProps {
   uri: string;
@@ -23,6 +24,7 @@ const VideoMessageBubbleComponent: React.FC<VideoMessageBubbleProps> = ({
   onLongPress,
   disabled = false,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const [posterFailed, setPosterFailed] = React.useState(false);
   return (
     <Pressable
@@ -60,7 +62,7 @@ const VideoMessageBubbleComponent: React.FC<VideoMessageBubbleProps> = ({
           <Text style={styles.durationText}>
             {durationSeconds && durationSeconds > 0
               ? formatAudioSeconds(durationSeconds)
-              : 'فيديو'}
+              : t('فيديو')}
           </Text>
         </View>
         {fileName ? (
@@ -73,7 +75,7 @@ const VideoMessageBubbleComponent: React.FC<VideoMessageBubbleProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: {
     width: 226,
     height: 162,

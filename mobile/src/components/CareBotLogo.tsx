@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
+import { useDirStyles } from '../services/i18n';
 
 interface CareBotLogoProps {
   size?: 'small' | 'medium' | 'large';
@@ -10,6 +11,11 @@ export const CareBotLogo: React.FC<CareBotLogoProps> = ({
   size = 'medium',
   lightText = true,
 }) => {
+  // Brand lockup is pinned LTR (direction:'ltr' on the base styles) — never
+  // mirrored, so the logo mark always leads the wordmark.
+  const styles = useDirStyles(baseStyles, {
+    skip: ['container', 'containerStacked', 'icon', 'brandTitle'],
+  });
   const isSmall = size === 'small';
   const isLarge = size === 'large';
 
@@ -42,7 +48,7 @@ export const CareBotLogo: React.FC<CareBotLogoProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     direction: 'ltr',

@@ -6,6 +6,7 @@ import { useNow } from '../hooks/useNow';
 import { useDraft } from '../services/drafts';
 import { Conversation } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
+import { t, tf, useDirStyles } from '../services/i18n';
 
 export const CHAT_LIST_ITEM_HEIGHT = 78;
 
@@ -43,14 +44,14 @@ const formatTime = (isoString?: string | null) => {
     if (isToday) {
       let hours = date.getHours();
       const minutes = date.getMinutes().toString().padStart(2, '0');
-      const ampm = hours >= 12 ? 'م' : 'ص';
+      const ampm = hours >= 12 ? t('م') : t('ص');
       hours = hours % 12 || 12;
       return `${hours}:${minutes} ${ampm}`;
     }
     const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
-    if (diffDays === 1) return 'أمس';
+    if (diffDays === 1) return t('أمس');
     if (diffDays >= 0 && diffDays < 7) {
-      const days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+      const days = [t('الأحد'), t('الاثنين'), t('الثلاثاء'), t('الأربعاء'), t('الخميس'), t('الجمعة'), t('السبت')];
       return days[date.getDay()];
     }
     return `${date.getDate()}/${date.getMonth() + 1}`;
@@ -74,10 +75,12 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   isSelected = false,
   dark = false,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const title =
     conversation.contact_name ||
     (conversation.contact_username ? `@${conversation.contact_username}` : null) ||
-    (conversation.contact_phone ? `+${conversation.contact_phone}` : 'عميل واتساب');
+    (conversation.contact_phone ? `+${conversation.contact_phone}` : t('عميل واتساب'));
 
   const timeDisplay = formatTime(conversation.last_message_at);
   const unreadTotal = conversation.unread_count || 0;
@@ -116,23 +119,23 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
 
   const isTyping = Boolean(conversation.typing);
   const typingLabel = conversation.typing?.by
-    ? `${conversation.typing.by} يكتب الآن…`
-    : 'يكتب الآن…';
+    ? tf('{} يكتب الآن…', conversation.typing.by)
+    : t('يكتب الآن…');
 
   const previewText = () => {
-    const t = conversation.last_message_type;
-    if (t === 'image') return '📷 صورة';
-    if (t === 'video') return '🎥 فيديو';
-    if (t === 'audio' || t === 'voice') return '🎤 تسجيل صوتي';
-    if (t === 'document') return '📄 مستند';
-    if (t === 'sticker') return 'ملصق';
-    if (t === 'location') return '📍 موقع';
-    if (t === 'contact') return '👤 جهة اتصال';
-    if (t === 'call') return '📞 مكالمة';
-    if (t === 'poll') return '📊 استطلاع رأي';
-    if (t === 'event') return '📅 حدث';
-    if (t === 'invite') return '👥 دعوة مجموعة';
-    return conversation.last_message || 'بدء المحادثة';
+    const mtype = conversation.last_message_type;
+    if (mtype === 'image') return t('📷 صورة');
+    if (mtype === 'video') return t('🎥 فيديو');
+    if (mtype === 'audio' || mtype === 'voice') return t('🎤 تسجيل صوتي');
+    if (mtype === 'document') return t('📄 مستند');
+    if (mtype === 'sticker') return t('ملصق');
+    if (mtype === 'location') return t('📍 موقع');
+    if (mtype === 'contact') return t('👤 جهة اتصال');
+    if (mtype === 'call') return t('📞 مكالمة');
+    if (mtype === 'poll') return t('📊 استطلاع رأي');
+    if (mtype === 'event') return t('📅 حدث');
+    if (mtype === 'invite') return t('👥 دعوة مجموعة');
+    return conversation.last_message || t('بدء المحادثة');
   };
 
   // Unsent text parked in this chat — WhatsApp's red "مسودة:" prefix.
@@ -209,7 +212,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
               typingLabel
             ) : draft ? (
               <>
-                <Text style={styles.draftLabel}>مسودة: </Text>
+                <Text style={styles.draftLabel}>{t('مسودة:')} </Text>
                 {draft}
               </>
             ) : (
@@ -243,7 +246,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                {isAssignedToMe ? 'معي' : conversation.assigned_agent.name}
+                {isAssignedToMe ? t('معي') : conversation.assigned_agent.name}
               </Text>
             </View>
           ) : null}
@@ -251,7 +254,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
           {transferredFrom && (
             <View style={[styles.transferredTag, dark && dl.transferredTag]}>
               <Text style={[styles.transferredTagText, dark && dl.transferredTagText]} numberOfLines={1}>
-                ↩ محولة من {transferredFrom}
+                {t('↩ محولة من')} {transferredFrom}
               </Text>
             </View>
           )}
@@ -259,7 +262,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
           {conversation.resolved_at ? (
             <View style={[styles.resolvedTag, dark && dl.resolvedTag]}>
               <Text style={[styles.resolvedTagText, dark && dl.tagText]} numberOfLines={1}>
-                ✓ مكتمل
+                {t('✓ مكتمل')}
               </Text>
             </View>
           ) : null}
@@ -268,7 +271,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             <View style={[styles.snoozedTag, dark && dl.snoozedTag]}>
               <MaterialCommunityIcons name="sleep" size={10} color={dark ? '#8B8FF8' : '#6366F1'} />
               <Text style={[styles.snoozedTagText, dark && dl.snoozedTagText]} numberOfLines={1}>
-                مؤجلة
+                {t('مؤجلة')}
               </Text>
             </View>
           )}
@@ -277,9 +280,9 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
             <View style={[styles.waitingTag, dark && dl.waitingTag]}>
               <Ionicons name="time-outline" size={10} color={dark ? '#F87171' : '#DC2626'} />
               <Text style={[styles.waitingTagText, dark && dl.waitingTagText]} numberOfLines={1}>
-                من {waitingMinutes >= 60
-                  ? `${Math.floor(waitingMinutes / 60)}س${waitingMinutes % 60 ? ` ${waitingMinutes % 60}د` : ''}`
-                  : `${waitingMinutes} د`}
+                {t('من')} {waitingMinutes >= 60
+                  ? tf('{}س{}', Math.floor(waitingMinutes / 60), waitingMinutes % 60 ? tf(' {}د', waitingMinutes % 60) : '')
+                  : tf('{} د', waitingMinutes)}
               </Text>
             </View>
           )}
@@ -344,7 +347,7 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   card: {
     height: CHAT_LIST_ITEM_HEIGHT,
     flexDirection: 'row-reverse',
@@ -585,7 +588,7 @@ const styles = StyleSheet.create({
 // «الوضع الداكن» — rows ride on the ChatDark canvas; semantic accents
 // (unread green, typing green, favorite heart, warning red) keep their
 // colors, surfaces and text move to the shared palette.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   unreadBadgeMuted: { backgroundColor: ChatDark.surfaceAlt },
   card: { backgroundColor: ChatDark.bg, borderBottomColor: ChatDark.hairline },
   cardSelected: { backgroundColor: 'rgba(0,168,132,0.16)' },

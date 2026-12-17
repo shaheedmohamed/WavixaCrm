@@ -14,6 +14,7 @@ import { useNow } from '../hooks/useNow';
 import { Conversation } from '../types/crm';
 import { ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, tf, useDirStyles } from '../services/i18n';
 
 interface SnoozeModalProps {
   conversation: Conversation | null;
@@ -23,11 +24,11 @@ interface SnoozeModalProps {
 }
 
 const PRESETS: { label: string; sub: string; minutes: number }[] = [
-  { label: 'بعد ساعة', sub: 'ترجع المحادثة للقائمة تلقائياً', minutes: 60 },
-  { label: 'بعد ساعتين', sub: 'تذكير سريع خلال الشيفت', minutes: 120 },
-  { label: 'بعد ٤ ساعات', sub: 'نهاية الشيفت تقريباً', minutes: 240 },
-  { label: 'بكرة الصبح', sub: 'ترجع الساعة ٨ صباحاً', minutes: -1 }, // special
-  { label: 'بعد أسبوع', sub: 'متابعة بعيدة المدى', minutes: 7 * 24 * 60 },
+  { label: t('بعد ساعة'), sub: t('ترجع المحادثة للقائمة تلقائياً'), minutes: 60 },
+  { label: t('بعد ساعتين'), sub: t('تذكير سريع خلال الشيفت'), minutes: 120 },
+  { label: t('بعد ٤ ساعات'), sub: t('نهاية الشيفت تقريباً'), minutes: 240 },
+  { label: t('بكرة الصبح'), sub: t('ترجع الساعة ٨ صباحاً'), minutes: -1 }, // special
+  { label: t('بعد أسبوع'), sub: t('متابعة بعيدة المدى'), minutes: 7 * 24 * 60 },
 ];
 
 const minutesUntilTomorrow8am = () => {
@@ -45,9 +46,9 @@ const snoozeUntilLabel = (iso?: string | null) => {
     const isToday = d.toDateString() === now.toDateString();
     const hh = d.getHours();
     const mm = String(d.getMinutes()).padStart(2, '0');
-    const ampm = hh >= 12 ? 'م' : 'ص';
+    const ampm = hh >= 12 ? t('م') : t('ص');
     const h12 = hh % 12 || 12;
-    return `${isToday ? 'اليوم' : `${d.getDate()}/${d.getMonth() + 1}`} ${h12}:${mm} ${ampm}`;
+    return tf('{} {}:{} {}', isToday ? t('اليوم') : `${d.getDate()}/${d.getMonth() + 1}`, h12, mm, ampm);
   } catch {
     return '';
   }
@@ -58,6 +59,8 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
   onClose,
   onSnooze,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const now = useNow(30_000, !!conversation);
@@ -66,7 +69,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
   const title =
     conversation.contact_name ||
     (conversation.contact_username ? `@${conversation.contact_username}` : null) ||
-    (conversation.contact_phone ? `+${conversation.contact_phone}` : 'عميل واتساب');
+    (conversation.contact_phone ? `+${conversation.contact_phone}` : t('عميل واتساب'));
 
   const isSnoozed =
     !!conversation.snoozed_until &&
@@ -95,8 +98,8 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
               </Text>
               <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>
                 {isSnoozed
-                  ? `مؤجلة حتى ${snoozeUntilLabel(conversation.snoozed_until)}`
-                  : 'هتختفي من قائمة الشاتات وترجع لوحدها'}
+                  ? tf('مؤجلة حتى {}', snoozeUntilLabel(conversation.snoozed_until))
+                  : t('هتختفي من قائمة الشاتات وترجع لوحدها')}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
@@ -104,7 +107,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>ذكّرني بالمحادثة دي بعد...</Text>
+          <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('ذكّرني بالمحادثة دي بعد...')}</Text>
 
           {PRESETS.map((opt) => (
             <TouchableOpacity
@@ -136,8 +139,8 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
                 <MaterialCommunityIcons name="alarm-off" size={20} color="#DC2626" />
               </View>
               <View style={styles.optTextWrap}>
-                <Text style={[styles.optLabel, { color: '#DC2626' }]}>إلغاء التأجيل</Text>
-                <Text style={[styles.optSub, dark && dl.optSub]}>ترجع المحادثة للقائمة فوراً</Text>
+                <Text style={[styles.optLabel, { color: '#DC2626' }]}>{t('إلغاء التأجيل')}</Text>
+                <Text style={[styles.optSub, dark && dl.optSub]}>{t('ترجع المحادثة للقائمة فوراً')}</Text>
               </View>
             </TouchableOpacity>
           )}
@@ -147,7 +150,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(11, 20, 26, 0.5)',
@@ -251,7 +254,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   handle: { backgroundColor: ChatDark.hairline },
   convHeader: { borderBottomColor: ChatDark.hairline },

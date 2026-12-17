@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   Linking,
   ActivityIndicator,
- I18nManager,
+
 } from 'react-native';
 import ReAnimated, { withSpring, withTiming } from 'react-native-reanimated';
 // expo-image decodes at the VIEW size with a real disk+memory cache — stock
@@ -27,12 +27,15 @@ import {
   isDocMessage,
   isPlaceholderText,
   mediaSrc,
+  resolveUrl,
   senderAvatarSrc,
   videoThumbSrc,
 } from '../services/media';
-import { Conversation, MentionRef, Message } from '../types/crm';
+import { Conversation, MentionRef, Message, StatusQuoteRef } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
+import { Config } from '../constants/config';
 import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
+import { isRTL, locale, t, tf, useDirStyles } from '../services/i18n';
 
 interface MessageBubbleProps {
   message: Message;
@@ -52,6 +55,8 @@ interface MessageBubbleProps {
   onActions?: (msg: Message) => void; // kept for callers — long-press now selects instead
   onViewMedia?: (msg: Message, kind: 'image' | 'video') => void;
   onPressQuoted?: (replyToId: string) => void;
+  // Status-reply quote card tap — opens the status viewer (deep link).
+  onPressStatusQuote?: (ref: StatusQuoteRef) => void;
   onRetry?: (msg: Message) => void;
   // Tap on a call-log bubble redials the contact — WhatsApp's "call back".
   onCallBack?: () => void;
@@ -105,7 +110,7 @@ const SENDER_COLORS_DARK = [
 // rises from the composer's edge with a soft spring, like WhatsApp's send.
 const bubbleEntry = (direction: 'incoming' | 'outgoing') => () => {
   'worklet';
-  const sign = I18nManager.isRTL
+  const sign = isRTL()
     ? direction === 'outgoing' ? -1 : 1
     : direction === 'outgoing' ? 1 : -1;
   return {
@@ -133,7 +138,7 @@ const formatTime = (ts: string) => {
     const d = new Date(ts);
     let hours = d.getHours();
     const minutes = d.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'م' : 'ص';
+    const ampm = hours >= 12 ? t('م') : t('ص');
     hours = hours % 12 || 12;
     return `${hours}:${minutes} ${ampm}`;
   } catch {
@@ -145,20 +150,20 @@ const quotedLabel = (m: Message): string => {
   const raw = (m.message || '').trim();
   if (raw && !/^\[.+\]$/.test(raw)) return m.message!;
   const labels: Record<string, string> = {
-    image: '📷 صورة',
-    video: '🎥 فيديو',
-    audio: '🎤 تسجيل صوتي',
-    voice: '🎤 تسجيل صوتي',
-    document: '📄 ملف',
-    sticker: 'ملصق',
-    location: '📍 موقع',
-    contact: '👤 جهة اتصال',
-    call: '📞 مكالمة',
-    poll: '📊 استطلاع رأي',
-    event: '📅 حدث',
-    invite: '👥 دعوة مجموعة',
+    image: t('📷 صورة'),
+    video: t('🎥 فيديو'),
+    audio: t('🎤 تسجيل صوتي'),
+    voice: t('🎤 تسجيل صوتي'),
+    document: t('📄 ملف'),
+    sticker: t('ملصق'),
+    location: t('📍 موقع'),
+    contact: t('👤 جهة اتصال'),
+    call: t('📞 مكالمة'),
+    poll: t('📊 استطلاع رأي'),
+    event: t('📅 حدث'),
+    invite: t('👥 دعوة مجموعة'),
   };
-  return labels[m.message_type] || m.message || 'رسالة';
+  return labels[m.message_type] || m.message || t('رسالة');
 };
 
 const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
@@ -172,6 +177,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   quoted,
   onViewMedia,
   onPressQuoted,
+  onPressStatusQuote,
   onRetry,
   onDismissFailed,
   onCallBack,
@@ -185,6 +191,8 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   onToggleSelect,
   dark = false,
 }) => {
+  const d = useDirStyles(baseD);
+  const styles = useDirStyles(baseStyles);
   const { token, user, isAgent } = useAuth();
   const lastTapRef = useRef(0);
   const [likePulse] = useState(() => new Animated.Value(1));
@@ -232,7 +240,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   // extra chrome (they only work their own queue anyway).
   const sentByLabel =
     isOutgoing && !isAgent && message.status !== 'failed'
-      ? message.sent_by?.name || 'من الواتساب'
+      ? message.sent_by?.name || t('من الواتساب')
       : null;
   // WhatsApp shows the sender's avatar + name only on the first message of
   // a consecutive run; later ones just get the avatar-width indent.
@@ -268,7 +276,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
     const f = (message.from || '').replace(/\D/g, '');
     return f.length >= 6 && f.length <= 15 && f !== groupDigits ? f : null;
   })();
-  const senderInitials = (senderDisplayName || 'ع').slice(0, 1).toUpperCase();
+  const senderInitials = (senderDisplayName || t('ع')).slice(0, 1).toUpperCase();
   const [senderAvatarFailed, setSenderAvatarFailed] = useState(false);
   const senderAvatarUri = isGroupIncoming
     ? senderAvatarSrc(message, conversation?.session_id, token, groupDigits)
@@ -391,11 +399,11 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           : '💬';
   const pillLabel =
     type === 'location'
-      ? message.message || 'موقع'
+      ? message.message || t('موقع')
       : type === 'contact'
-        ? message.message || 'جهة اتصال'
+        ? message.message || t('جهة اتصال')
         : type === 'call'
-          ? message.message || 'مكالمة صوتية'
+          ? message.message || t('مكالمة صوتية')
           : '';
 
   const doc = isDoc ? docInfo(message) : null;
@@ -403,7 +411,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   const audioAvatarUri = isOutgoing ? null : contactAvatarUri;
   const audioAvatarFallback = isOutgoing
     ? user?.name || 'U'
-    : contactTitle || message.sender_name || 'ع';
+    : contactTitle || message.sender_name || t('ع');
 
   const renderMediaUploadOverlay = () => {
     if (!isUploading && !isFailed) return null;
@@ -424,7 +432,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             activeOpacity={0.85}
           >
             <Ionicons name="refresh" size={20} color="#FFFFFF" />
-            <Text style={styles.failedOverlayText}>إعادة الرفع</Text>
+            <Text style={styles.failedOverlayText}>{t('إعادة الرفع')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -434,10 +442,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   // WhatsApp keeps the outer-top corner tight — which corner that is follows
   // the layout direction, so flip it on RTL builds.
   const tightCorner = isOutgoing
-    ? I18nManager.isRTL
+    ? isRTL()
       ? styles.tightCornerTopLeft
       : styles.tightCornerTopRight
-    : I18nManager.isRTL
+    : isRTL()
       ? styles.tightCornerTopRight
       : styles.tightCornerTopLeft;
 
@@ -535,42 +543,106 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {message.is_forwarded ? (
             <View style={styles.forwardedRow}>
               <Ionicons name="arrow-redo" size={11} color="#8696A0" />
-              <Text style={[styles.forwardedText, dark && d.forwardedText]}>مُعاد توجيهها</Text>
+              <Text style={[styles.forwardedText, dark && d.forwardedText]}>{t('مُعاد توجيهها')}</Text>
             </View>
           ) : null}
 
-          {message.reply_to_id ? (
-            <TouchableOpacity
-              style={[styles.quoteBox, dark && d.quoteBox]}
-              onPress={() =>
-                message.reply_to_id && onPressQuoted?.(String(message.reply_to_id))
-              }
-              activeOpacity={0.75}
-            >
-              {quoted ? (
-                <>
-                  <Text style={styles.quoteSender} numberOfLines={1}>
-                    {quoted.direction === 'outgoing'
-                      ? 'أنت'
-                      : quoted.sender_name || contactTitle || 'العميل'}
-                  </Text>
-                  <Text style={[styles.quoteText, dark && d.quoteText]} numberOfLines={1}>
-                    {quotedLabel(quoted)}
-                  </Text>
-                </>
-              ) : (
-                <Text style={[styles.quoteText, dark && d.quoteText]}>رد على رسالة</Text>
-              )}
-            </TouchableOpacity>
-          ) : null}
+          {(() => {
+            // Reply-to-a-status — WhatsApp renders a "الحالة" card with the
+            // story thumbnail, and tapping it opens the status viewer.
+            const sq =
+              message.payload?.status_reply ?? message.payload?.status_quote ?? null;
+            if (sq) {
+              const sqThumb = sq.media_url
+                ? resolveUrl(sq.media_url)
+                : sq.status_id && token
+                  ? Config.getStatusMediaUrl(sq.status_id, token)
+                  : null;
+              const sqIcon =
+                sq.type === 'video'
+                  ? 'videocam'
+                  : sq.type === 'image'
+                    ? 'image'
+                    : sq.type === 'voice' || sq.type === 'audio'
+                      ? 'mic'
+                      : 'text';
+              return (
+                <TouchableOpacity
+                  style={[styles.quoteBox, dark && d.quoteBox, styles.statusQuoteBox]}
+                  onPress={() => onPressStatusQuote?.(sq)}
+                  activeOpacity={0.75}
+                >
+                  <View style={styles.statusQuoteCol}>
+                    <View style={styles.statusQuoteTitleRow}>
+                      <MaterialCommunityIcons
+                        name="circle-slice-8"
+                        size={12}
+                        color="#25D366"
+                      />
+                      <Text style={styles.statusQuoteTitle} numberOfLines={1}>
+                        {sq.is_mine ? t('حالتي') : t('الحالة')}
+                        {sq.deleted_at ? ` · ${t('محذوفة')}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={[styles.quoteText, dark && d.quoteText]} numberOfLines={1}>
+                      {sq.body?.trim()
+                        ? sq.body
+                        : sq.type === 'image'
+                          ? t('📷 صورة')
+                          : sq.type === 'video'
+                            ? t('🎥 فيديو')
+                            : sq.type === 'voice' || sq.type === 'audio'
+                              ? t('🎤 حالة صوتية')
+                              : t('حالة')}
+                    </Text>
+                  </View>
+                  {sqThumb ? (
+                    <ExpoImage
+                      source={{ uri: sqThumb }}
+                      style={styles.statusQuoteThumb}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <View style={styles.statusQuoteThumbIcon}>
+                      <Ionicons name={sqIcon} size={16} color="#FFFFFF" />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            }
+            return message.reply_to_id ? (
+              <TouchableOpacity
+                style={[styles.quoteBox, dark && d.quoteBox]}
+                onPress={() =>
+                  message.reply_to_id && onPressQuoted?.(String(message.reply_to_id))
+                }
+                activeOpacity={0.75}
+              >
+                {quoted ? (
+                  <>
+                    <Text style={styles.quoteSender} numberOfLines={1}>
+                      {quoted.direction === 'outgoing'
+                        ? t('أنت')
+                        : quoted.sender_name || contactTitle || t('العميل')}
+                    </Text>
+                    <Text style={[styles.quoteText, dark && d.quoteText]} numberOfLines={1}>
+                      {quotedLabel(quoted)}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={[styles.quoteText, dark && d.quoteText]}>{t('رد على رسالة')}</Text>
+                )}
+              </TouchableOpacity>
+            ) : null;
+          })()}
 
           {message.revoked_at ? (
             <View style={[styles.revokedBox, dark && d.revokedBox]}>
               <MaterialCommunityIcons name="cancel" size={14} color="#EF4444" />
               <Text style={[styles.revokedText, dark && d.revokedText]}>
                 {isOutgoing
-                  ? 'حذفتَ هذه الرسالة لدى الجميع'
-                  : 'العميل حذف هذه الرسالة — المحتوى محفوظ'}
+                  ? t('حذفتَ هذه الرسالة لدى الجميع')
+                  : t('العميل حذف هذه الرسالة — المحتوى محفوظ')}
               </Text>
             </View>
           ) : null}
@@ -579,9 +651,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <View style={styles.viewOnceRow}>
               <Ionicons name="eye" size={13} color={isOutgoing ? '#BBF7D0' : Colors.primary} />
               <Text style={[styles.viewOnceText, isOutgoing && styles.viewOnceTextOut]}>
-                {type === 'video' ? 'فيديو لمرة واحدة' : 'صورة لمرة واحدة'}
+                {type === 'video' ? t('فيديو لمرة واحدة') : t('صورة لمرة واحدة')}
                 {' — '}
-                محفوظة في السجل
+                {t('محفوظة في السجل')}
               </Text>
             </View>
           ) : null}
@@ -590,9 +662,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <View style={styles.pollCard}>
               <View style={styles.pollHeader}>
                 <Ionicons name="stats-chart" size={15} color={Colors.primary} />
-                <Text style={styles.pollHeaderText}>استطلاع رأي</Text>
+                <Text style={styles.pollHeaderText}>{t('استطلاع رأي')}</Text>
               </View>
-              <Text style={[styles.pollQuestion, dark && d.pollQuestion]}>{pollData?.name || message.message || 'استطلاع رأي'}</Text>
+              <Text style={[styles.pollQuestion, dark && d.pollQuestion]}>{pollData?.name || message.message || t('استطلاع رأي')}</Text>
               {(pollData?.options || []).map((opt, i) => (
                 <View key={i} style={[styles.pollOption, dark && d.pollOption]}>
                   <View style={styles.pollOptionDot} />
@@ -600,7 +672,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 </View>
               ))}
               {pollData && pollData.selectableCount > 1 ? (
-                <Text style={[styles.pollHint, dark && d.pollHint, dark && d.pollHint]}>اختيار {pollData.selectableCount} إجابات</Text>
+                <Text style={[styles.pollHint, dark && d.pollHint, dark && d.pollHint]}>{t('اختيار')} {pollData.selectableCount} {t('إجابات')}</Text>
               ) : null}
             </View>
           ) : null}
@@ -610,20 +682,20 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               <View style={styles.pollHeader}>
                 <Ionicons name="calendar" size={15} color={Colors.primary} />
                 <Text style={styles.pollHeaderText}>
-                  {eventData?.isCanceled ? 'حدث — أُلغي' : 'حدث'}
+                  {eventData?.isCanceled ? t('حدث — أُلغي') : t('حدث')}
                 </Text>
               </View>
               <Text style={[styles.pollQuestion, dark && d.pollQuestion, eventData?.isCanceled && { textDecorationLine: 'line-through' }]}>
-                {eventData?.name || message.message || 'حدث'}
+                {eventData?.name || message.message || t('حدث')}
               </Text>
               {eventData?.description ? (
                 <Text style={[styles.eventDesc, dark && d.eventDesc]}>{eventData.description}</Text>
               ) : null}
               {eventData?.startTime ? (
                 <Text style={[styles.eventMeta, dark && d.eventMeta]}>
-                  📅 {new Date(eventData.startTime * 1000).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+                  📅 {new Date(eventData.startTime * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}
                   {eventData.endTime
-                    ? ` — ${new Date(eventData.endTime * 1000).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}`
+                    ? ` — ${new Date(eventData.endTime * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}`
                     : ''}
                 </Text>
               ) : null}
@@ -641,13 +713,13 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             >
               <View style={styles.pollHeader}>
                 <Ionicons name="people" size={15} color={Colors.primary} />
-                <Text style={styles.pollHeaderText}>دعوة مجموعة</Text>
+                <Text style={styles.pollHeaderText}>{t('دعوة مجموعة')}</Text>
               </View>
               <Text style={[styles.pollQuestion, dark && d.pollQuestion]}>
-                {inviteData?.groupName || message.message || 'دعوة مجموعة'}
+                {inviteData?.groupName || message.message || t('دعوة مجموعة')}
               </Text>
               {inviteData?.caption ? <Text style={[styles.eventDesc, dark && d.eventDesc]}>{inviteData.caption}</Text> : null}
-              {inviteLink ? <Text style={[styles.inviteLink, dark && d.inviteLink]}>اضغط لفتح الدعوة</Text> : null}
+              {inviteLink ? <Text style={[styles.inviteLink, dark && d.inviteLink]}>{t('اضغط لفتح الدعوة')}</Text> : null}
             </TouchableOpacity>
           ) : null}
 
@@ -655,7 +727,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <View style={styles.unsupportedRow}>
               <Ionicons name="alert-circle-outline" size={14} color="#8696A0" />
               <Text style={[styles.unsupportedText, dark && d.unsupportedText, dark && d.unsupportedText]}>
-                نوع رسالة غير مدعوم — شوفها في واتساب
+                {t('نوع رسالة غير مدعوم — شوفها في واتساب')}
               </Text>
             </View>
           ) : null}
@@ -707,7 +779,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   }}
                 >
                   <Ionicons name="refresh" size={22} color="#8696A0" />
-                  <Text style={[styles.mediaMissingText, dark && d.mediaMissingText, dark && d.mediaMissingText]}>اضغط لإعادة التحميل</Text>
+                  <Text style={[styles.mediaMissingText, dark && d.mediaMissingText, dark && d.mediaMissingText]}>{t('اضغط لإعادة التحميل')}</Text>
                 </TouchableOpacity>
               ) : null}
               {renderMediaUploadOverlay()}
@@ -717,7 +789,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
           {isImage && !displayImageUri ? (
             <View style={[type === 'sticker' ? styles.stickerWrap : styles.imageWrap, dark && type !== 'sticker' && d.imageWrap, styles.mediaMissingWrap]}>
               <Ionicons name="image-outline" size={26} color="#8696A0" />
-              <Text style={[styles.mediaMissingText, dark && d.mediaMissingText, dark && d.mediaMissingText]}>الصورة غير متاحة</Text>
+              <Text style={[styles.mediaMissingText, dark && d.mediaMissingText, dark && d.mediaMissingText]}>{t('الصورة غير متاحة')}</Text>
             </View>
           ) : null}
 
@@ -758,7 +830,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                     </Text>
                     {renderTicks()}
                     {message.starred_at ? (
-                      <Ionicons name="star" size={11} color="#F59E0B" style={{ marginLeft: 3 }} />
+                      <Ionicons name="star" size={11} color="#F59E0B" style={isRTL() ? { marginLeft: 3 } : { marginRight: 3 }} />
                     ) : null}
                     {sentByLabel ? (
                       <Text style={[styles.sentByText, dark && d.sentByText, dark && d.sentByText]} numberOfLines={1}>
@@ -807,7 +879,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                   </Text>
                   <Text style={[styles.docSub, dark && d.docSub]}>
                     {isUploading
-                      ? `جاري الرفع ${progressPct}%${message.media_size ? ` • ${formatBytes(message.media_size)}` : ''}`
+                      ? tf('جاري الرفع {}%{}', progressPct, message.media_size ? ` • ${formatBytes(message.media_size)}` : '')
                       : doc.sub}
                   </Text>
                 </View>
@@ -878,10 +950,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
                 {formatTime(message.timestamp)}
               </Text>
               {message.edited_at ? (
-                <Text style={[styles.editedText, dark && d.editedText, dark && d.editedText]}>معدّلة</Text>
+                <Text style={[styles.editedText, dark && d.editedText, dark && d.editedText]}>{t('معدّلة')}</Text>
               ) : null}
               {message.starred_at ? (
-                <Ionicons name="star" size={11} color="#F59E0B" style={{ marginLeft: 3 }} />
+                <Ionicons name="star" size={11} color="#F59E0B" style={isRTL() ? { marginLeft: 3 } : { marginRight: 3 }} />
               ) : null}
               {sentByLabel ? (
                 <Text style={[styles.sentByText, dark && d.sentByText, dark && d.sentByText]} numberOfLines={1}>
@@ -904,10 +976,10 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <Ionicons name="refresh" size={13} color="#FFFFFF" />
             <Text style={styles.retryChipText} numberOfLines={1}>
               {isAmbiguous
-                ? 'جاري التأكد من الإرسال • تحقق / إعادة'
+                ? t('جاري التأكد من الإرسال • تحقق / إعادة')
                 : message.error_message
-                  ? `${message.error_message.slice(0, 42)} • إعادة`
-                  : 'فشل الإرسال • إعادة المحاولة'}
+                  ? tf('{} • إعادة', message.error_message.slice(0, 42))
+                  : t('فشل الإرسال • إعادة المحاولة')}
             </Text>
           </TouchableOpacity>
 
@@ -947,7 +1019,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     paddingHorizontal: 8,
     marginBottom: 1.5,
@@ -1076,6 +1148,36 @@ const styles = StyleSheet.create({
     color: '#54656F',
     textAlign: 'right',
     marginTop: 1,
+  },
+  // Status-reply card: green "الحالة" title + story thumbnail at the end
+  // edge — WhatsApp's exact layout for replies to a status.
+  statusQuoteBox: { flexDirection: 'row', alignItems: 'center' },
+  statusQuoteCol: { flex: 1, paddingStart: 2 },
+  statusQuoteTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    justifyContent: 'flex-end',
+  },
+  statusQuoteTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#25D366',
+  },
+  statusQuoteThumb: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    marginStart: 8,
+  },
+  statusQuoteThumbIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    marginStart: 8,
+    backgroundColor: '#075E54',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   metaRow: {
     flexDirection: 'row',
@@ -1451,7 +1553,7 @@ const styles = StyleSheet.create({
 // WhatsApp dark-theme overrides — applied over the light styles when the
 // waDark wallpaper is on. Colors come from the shared ChatDark palette so
 // the bubbles stay inside the header's green hue family.
-const d = StyleSheet.create({
+const baseD = StyleSheet.create({
   pollHint: { color: ChatDark.meta },
   unsupportedText: { color: ChatDark.meta },
   mediaMissingText: { color: ChatDark.meta },

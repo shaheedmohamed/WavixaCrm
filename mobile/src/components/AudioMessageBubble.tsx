@@ -7,6 +7,7 @@ import { Message } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { formatAudioSeconds, waveformBars } from '../services/media';
 import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
+import { useDirStyles } from '../services/i18n';
 
 // Only one voice note plays at a time — starting one pauses the previous.
 let activePlayer: { key: string; pause: () => void } | null = null;
@@ -58,6 +59,7 @@ const AudioMessageBubbleComponent: React.FC<AudioMessageBubbleProps> = ({
   footer,
   dark = false,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const key = String(message.id || message.message_id);
   // The prefetch cache drops the file on disk ahead of the tap — a file://
   // player loads instantly where the remote URI would buffer first.
@@ -342,6 +344,9 @@ const WaveBars: React.FC<{
   thumbBorder: string;
   onSeek: (evt: any, width: number) => void;
 }> = ({ bars, playedRatio, showThumb, played, dim, thumbBorder, onSeek }) => {
+  // Waveform is a physical time axis — plays left→right in every language
+  // (the seek thumb is positioned by physical `left:` px), so keep the row.
+  const styles = useDirStyles(baseStyles, { keepRow: ['barsTrack'] });
   const [width, setWidth] = useState(0);
   // Fit as many bars as the real width allows (capped to keep row views lean).
   const count = Math.max(14, Math.min(38, Math.floor((width + BAR_GAP) / (BAR_W + BAR_GAP))));
@@ -385,7 +390,7 @@ const WaveBars: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -15,6 +15,7 @@ import { avatarSrc } from '../services/media';
 import { Conversation } from '../types/crm';
 import { ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { useDirStyles } from '../services/i18n';
 
 interface AvatarPeekModalProps {
   conversation: Conversation | null;
@@ -38,6 +39,8 @@ export const AvatarPeekModal: React.FC<AvatarPeekModalProps> = ({
   onOpenChat,
   onOpenInfo,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { token } = useAuth();
   const dark = useDarkMode();
   if (!conversation) return null;
@@ -110,7 +113,7 @@ export const AvatarPeekModal: React.FC<AvatarPeekModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   scrim: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
@@ -174,7 +177,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   nameStrip: { backgroundColor: 'rgba(23,50,42,0.92)' },
   nameText: { color: ChatDark.text },

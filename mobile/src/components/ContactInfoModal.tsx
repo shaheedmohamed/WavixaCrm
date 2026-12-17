@@ -30,6 +30,7 @@ import { useAuth } from '../context/AuthContext';
 import { avatarSrc, mediaSrc } from '../services/media';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { dirIcon, t, tf, useDirStyles } from '../services/i18n';
 
 interface ContactInfoModalProps {
   visible: boolean;
@@ -48,6 +49,8 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
   onWallpaperChanged,
   onContactRenamed,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { token } = useAuth();
   const dark = useDarkMode();
   const insets = useSafeAreaInsets();
@@ -129,10 +132,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
         setIsEditingName(false);
         onContactRenamed?.(trimmed);
       } else {
-        Alert.alert('خطأ', res?.message || 'تعذر تعديل الاسم');
+        Alert.alert(t('خطأ'), res?.message || t('تعذر تعديل الاسم'));
       }
     } catch (err: any) {
-      Alert.alert('خطأ', err.response?.data?.message || 'تعذر تعديل الاسم');
+      Alert.alert(t('خطأ'), err.response?.data?.message || t('تعذر تعديل الاسم'));
     } finally {
       setSavingName(false);
     }
@@ -147,10 +150,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
       const uri = result.assets[0].uri;
       if (forAllChats) {
         await AsyncStorage.setItem('default_chat_wallpaper', uri);
-        Alert.alert('تم التغيير', 'تم تعيين خلفية جديدة لجميع المحادثات بنجاح');
+        Alert.alert(t('تم التغيير'), t('تم تعيين خلفية جديدة لجميع المحادثات بنجاح'));
       } else {
         await AsyncStorage.setItem(`chat_wallpaper_${conversation.id}`, uri);
-        Alert.alert('تم التغيير', 'تم تعيين خلفية جديدة لهذه المحادثة بنجاح');
+        Alert.alert(t('تم التغيير'), t('تم تعيين خلفية جديدة لهذه المحادثة بنجاح'));
       }
       onWallpaperChanged?.();
     }
@@ -159,13 +162,13 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
   const handleResetWallpaper = async () => {
     await AsyncStorage.removeItem(`chat_wallpaper_${conversation.id}`);
     await AsyncStorage.removeItem('default_chat_wallpaper');
-    Alert.alert('تمت الاستعادة', 'تمت استعادة الخلفية الافتراضية المزخرفة بنجاح');
+    Alert.alert(t('تمت الاستعادة'), t('تمت استعادة الخلفية الافتراضية المزخرفة بنجاح'));
     onWallpaperChanged?.();
   };
 
   const handleOpenAvatar = () => {
     if (!fullAvatarUri) {
-      Alert.alert('الصورة الشخصية', 'لا توجد صورة شخصية متاحة لجهة الاتصال هذه حالياً');
+      Alert.alert(t('الصورة الشخصية'), t('لا توجد صورة شخصية متاحة لجهة الاتصال هذه حالياً'));
       return;
     }
     setAvatarViewerOpen(true);
@@ -177,7 +180,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
     try {
       await Linking.openURL(target);
     } catch {
-      Alert.alert('تنبيه', 'تعذر بدء تحميل الصورة');
+      Alert.alert(t('تنبيه'), t('تعذر بدء تحميل الصورة'));
     }
   };
 
@@ -191,14 +194,14 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
     } catch {}
   };
 
-  const displayName = conversation.contact_name || conversation.contact_phone || 'جهة الاتصال';
+  const displayName = conversation.contact_name || conversation.contact_phone || t('جهة الاتصال');
   const displayPhone = conversation.contact_phone ? `+${conversation.contact_phone}` : '';
-  const sessionLabel = conversation.session?.device_name || `جهاز #${conversation.session_id}`;
+  const sessionLabel = conversation.session?.device_name || tf('جهاز #{}', conversation.session_id);
 
   const copyPhone = async () => {
     if (!displayPhone) return;
     await Clipboard.setStringAsync(displayPhone).catch(() => {});
-    Alert.alert('تم', 'اتنسخ الرقم');
+    Alert.alert(t('تم'), t('اتنسخ الرقم'));
   };
 
   return (
@@ -216,9 +219,9 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
           style={[styles.header, { paddingTop: Math.max(insets.top + 6, 14) }]}
         >
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={10}>
-            <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+            <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={24} color="#FFFFFF" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>معلومات جهة الاتصال</Text>
+          <Text style={styles.headerTitle}>{t('معلومات جهة الاتصال')}</Text>
           <View style={{ width: 32 }} />
         </LinearGradient>
 
@@ -256,7 +259,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   value={editNameText}
                   onChangeText={setEditNameText}
                   autoFocus
-                  placeholder="اسم جهة الاتصال"
+                  placeholder={t('اسم جهة الاتصال')}
                   placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
                 />
                 <TouchableOpacity
@@ -306,11 +309,11 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
 
             <View style={[styles.sessionBadge, dark && dl.sessionBadge]}>
               <Ionicons name="phone-portrait-outline" size={11} color={dark ? '#00A884' : '#008069'} />
-              <Text style={[styles.sessionText, dark && dl.sessionText]}>عبر: {sessionLabel}</Text>
+              <Text style={[styles.sessionText, dark && dl.sessionText]}>{t('عبر:')} {sessionLabel}</Text>
             </View>
 
             {fullAvatarUri ? (
-              <Text style={[styles.tapToZoomHint, dark && dl.tapToZoomHint]}>اضغط على الصورة لتكبيرها أو حفظها</Text>
+              <Text style={[styles.tapToZoomHint, dark && dl.tapToZoomHint]}>{t('اضغط على الصورة لتكبيرها أو حفظها')}</Text>
             ) : null}
           </View>
 
@@ -320,7 +323,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 <View style={styles.cardTitleIcon}>
                   <Ionicons name="images-outline" size={13} color={dark ? '#00A884' : '#008069'} />
                 </View>
-                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>الوسائط واللينكات</Text>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('الوسائط واللينكات')}</Text>
               </View>
               <View style={[styles.countPill, dark && dl.countPill]}>
                 <Text style={[styles.countPillText, dark && dl.countPillText]}>
@@ -330,21 +333,21 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
             </View>
 
             <View style={[styles.segTrack, dark && dl.segTrack]}>
-              {(['media', 'links'] as const).map((t) => (
+              {(['media', 'links'] as const).map((tab) => (
                 <TouchableOpacity
-                  key={t}
-                  style={[styles.segBtn, mediaTab === t && (dark ? dl.segBtnActive : styles.segBtnActive)]}
+                  key={tab}
+                  style={[styles.segBtn, mediaTab === tab && (dark ? dl.segBtnActive : styles.segBtnActive)]}
                   onPress={() => {
-                    setMediaTab(t);
-                    if (t === 'links' && !linksLoadedRef.current) {
+                    setMediaTab(tab);
+                    if (tab === 'links' && !linksLoadedRef.current) {
                       linksLoadedRef.current = true;
                       loadLinks();
                     }
                   }}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.segText, dark && dl.segText, mediaTab === t && (dark ? dl.segTextActive : styles.segTextActive)]}>
-                    {t === 'media' ? 'وسائط' : 'لينكات'}
+                  <Text style={[styles.segText, dark && dl.segText, mediaTab === tab && (dark ? dl.segTextActive : styles.segTextActive)]}>
+                    {tab === 'media' ? t('وسائط') : t('لينكات')}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -354,10 +357,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               loadingLinks ? (
                 <View style={styles.mediaLoadingWrap}>
                   <ActivityIndicator size="small" color="#00A884" />
-                  <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>جاري تحميل اللينكات...</Text>
+                  <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>{t('جاري تحميل اللينكات...')}</Text>
                 </View>
               ) : linkItems.length === 0 ? (
-                <Text style={[styles.noMediaText, dark && dl.noMediaText]}>لا توجد لينكات مشاركة في هذه المحادثة</Text>
+                <Text style={[styles.noMediaText, dark && dl.noMediaText]}>{t('لا توجد لينكات مشاركة في هذه المحادثة')}</Text>
               ) : (
                 <View>
                   {linkItems.map((m, idx) => {
@@ -385,10 +388,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
             ) : loadingMedia ? (
               <View style={styles.mediaLoadingWrap}>
                 <ActivityIndicator size="small" color="#00A884" />
-                <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>جاري تحميل الوسائط...</Text>
+                <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>{t('جاري تحميل الوسائط...')}</Text>
               </View>
             ) : mediaItems.length === 0 ? (
-              <Text style={[styles.noMediaText, dark && dl.noMediaText]}>لا توجد وسائط مشاركة في هذه المحادثة</Text>
+              <Text style={[styles.noMediaText, dark && dl.noMediaText]}>{t('لا توجد وسائط مشاركة في هذه المحادثة')}</Text>
             ) : (
               <View style={styles.mediaGrid}>
                 {mediaItems.map((m, idx) => {
@@ -409,18 +412,18 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                       ) : isVid ? (
                         <View style={[styles.cellPlaceholder, { backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }]}>
                           <Ionicons name="videocam" size={20} color="#00A884" />
-                          <Text style={[styles.cellDocLabel, dark && dl.cellDocLabel]}>فيديو</Text>
+                          <Text style={[styles.cellDocLabel, dark && dl.cellDocLabel]}>{t('فيديو')}</Text>
                         </View>
                       ) : isAud ? (
                         <View style={[styles.cellPlaceholder, { backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }]}>
                           <Ionicons name="musical-notes" size={20} color="#A78BFA" />
-                          <Text style={[styles.cellAudioLabel, dark && dl.cellAudioLabel]}>صوت</Text>
+                          <Text style={[styles.cellAudioLabel, dark && dl.cellAudioLabel]}>{t('صوت')}</Text>
                         </View>
                       ) : (
                         <View style={[styles.cellPlaceholder, { backgroundColor: dark ? ChatDark.surfaceAlt : '#E9EDEF' }]}>
                           <FontAwesome5 name="file-alt" size={18} color="#00A884" />
                           <Text style={[styles.cellDocLabel, dark && dl.cellDocLabel]} numberOfLines={1}>
-                            {m.media_mime_type?.split('/')[1]?.toUpperCase() || 'ملف'}
+                            {m.media_mime_type?.split('/')[1]?.toUpperCase() || t('ملف')}
                           </Text>
                         </View>
                       )}
@@ -438,7 +441,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   <View style={styles.cardTitleIcon}>
                     <Ionicons name="people-outline" size={13} color={dark ? '#00A884' : '#008069'} />
                   </View>
-                  <Text style={[styles.cardTitle, dark && dl.cardTitle]}>أعضاء الجروب</Text>
+                  <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('أعضاء الجروب')}</Text>
                 </View>
                 <View style={[styles.countPill, dark && dl.countPill]}>
                   <Text style={[styles.countPillText, dark && dl.countPillText]}>
@@ -450,10 +453,10 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               {loadingMembers ? (
                 <View style={styles.mediaLoadingWrap}>
                   <ActivityIndicator size="small" color="#00A884" />
-                  <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>جاري تحميل الأعضاء...</Text>
+                  <Text style={[styles.mediaLoadingText, dark && dl.mediaLoadingText]}>{t('جاري تحميل الأعضاء...')}</Text>
                 </View>
               ) : !groupInfo || groupInfo.members.length === 0 ? (
-                <Text style={[styles.noMediaText, dark && dl.noMediaText]}>تعذر تحميل قائمة الأعضاء</Text>
+                <Text style={[styles.noMediaText, dark && dl.noMediaText]}>{t('تعذر تحميل قائمة الأعضاء')}</Text>
               ) : (
                 <View>
                   {groupInfo.members.map((m, idx) => (
@@ -468,7 +471,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   ))}
                   {groupInfo.past?.length ? (
                     <Text style={[styles.pastMembersLine, dark && dl.pastMembersLine]}>
-                      {groupInfo.past.length} غادر أو أُزيل من الجروب
+                      {groupInfo.past.length} {t('غادر أو أُزيل من الجروب')}
                     </Text>
                   ) : null}
                 </View>
@@ -482,7 +485,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                 <View style={styles.cardTitleIcon}>
                   <Ionicons name="color-palette-outline" size={13} color={dark ? '#00A884' : '#008069'} />
                 </View>
-                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>خلفية المحادثة</Text>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('خلفية المحادثة')}</Text>
               </View>
             </View>
 
@@ -494,8 +497,8 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               <View style={styles.prefIconWrap}>
                 <MaterialCommunityIcons name="image-plus" size={15} color={dark ? '#00A884' : '#008069'} />
               </View>
-              <Text style={[styles.prefText, dark && dl.prefText]}>خلفية لهذا الشات فقط</Text>
-              <Ionicons name="chevron-back" size={14} color={dark ? ChatDark.meta : '#9AA7AD'} />
+              <Text style={[styles.prefText, dark && dl.prefText]}>{t('خلفية لهذا الشات فقط')}</Text>
+              <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={14} color={dark ? ChatDark.meta : '#9AA7AD'} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -506,8 +509,8 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               <View style={styles.prefIconWrap}>
                 <MaterialCommunityIcons name="image-multiple" size={15} color={dark ? '#00A884' : '#008069'} />
               </View>
-              <Text style={[styles.prefText, dark && dl.prefText]}>خلفية لكل المحادثات</Text>
-              <Ionicons name="chevron-back" size={16} color={dark ? ChatDark.meta : '#9AA7AD'} />
+              <Text style={[styles.prefText, dark && dl.prefText]}>{t('خلفية لكل المحادثات')}</Text>
+              <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={16} color={dark ? ChatDark.meta : '#9AA7AD'} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -518,7 +521,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
               <View style={[styles.prefIconWrap, styles.prefIconWrapDanger]}>
                 <MaterialCommunityIcons name="restore" size={15} color="#EF4444" />
               </View>
-              <Text style={[styles.prefText, { color: '#EF4444' }]}>استعادة الخلفية الافتراضية</Text>
+              <Text style={[styles.prefText, { color: '#EF4444' }]}>{t('استعادة الخلفية الافتراضية')}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -537,7 +540,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   style={styles.viewerIconBtn}
                   hitSlop={10}
                 >
-                  <Ionicons name="arrow-forward" size={23} color="#FFFFFF" />
+                  <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={23} color="#FFFFFF" />
                 </TouchableOpacity>
                 <View style={styles.viewerTitleWrap}>
                   <Text style={styles.viewerTitle} numberOfLines={1}>
@@ -556,7 +559,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                   activeOpacity={0.8}
                 >
                   <Ionicons name="download-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.downloadPillText}>حفظ</Text>
+                  <Text style={styles.downloadPillText}>{t('حفظ')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -588,12 +591,14 @@ const MemberRow: React.FC<{
   dark?: boolean;
   isLast?: boolean;
 }> = ({ member, sessionId, token, dark, isLast }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const avatarUri =
     member.jid && sessionId && token
       ? Config.getSenderAvatarUrl(sessionId, member.jid, token)
       : null;
-  const label = member.name || (member.phone ? `+${member.phone}` : 'عضو');
+  const label = member.name || (member.phone ? `+${member.phone}` : t('عضو'));
   const color =
     MEMBER_COLORS[
       Math.abs((member.jid || '').split('').reduce((a, c) => a + c.charCodeAt(0), 0)) %
@@ -602,7 +607,7 @@ const MemberRow: React.FC<{
   return (
     <View style={[styles.memberRow, !isLast && (dark ? dl.memberRowBorder : styles.memberRowBorder)]}>
       <View style={[styles.memberAvatar, { backgroundColor: color }]}>
-        <Text style={styles.memberAvatarText}>{(label || 'ع').slice(0, 1).toUpperCase()}</Text>
+        <Text style={styles.memberAvatarText}>{(label || t('ع')).slice(0, 1).toUpperCase()}</Text>
         {avatarUri && !avatarFailed ? (
           <Image
             source={{ uri: avatarUri }}
@@ -623,7 +628,7 @@ const MemberRow: React.FC<{
       </View>
       {member.superadmin || member.admin ? (
         <View style={[styles.adminBadge, dark && dl.adminBadge]}>
-          <Text style={[styles.adminBadgeText, dark && dl.adminBadgeText]}>مسؤول</Text>
+          <Text style={[styles.adminBadgeText, dark && dl.adminBadgeText]}>{t('مسؤول')}</Text>
         </View>
       ) : null}
     </View>
@@ -633,7 +638,7 @@ const MemberRow: React.FC<{
 const { width } = Dimensions.get('window');
 const cellWidth = (width - 24 - 24 - 16) / 3;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F0F2F5',
@@ -1098,7 +1103,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   mediaCell: { backgroundColor: ChatDark.insetBg },
   container: { backgroundColor: ChatDark.bg },
   card: { backgroundColor: ChatDark.surface },

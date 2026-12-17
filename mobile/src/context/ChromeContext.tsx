@@ -3,6 +3,7 @@ import { StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-nativ
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/theme';
+import { dirIcon, useDirStyles } from '../services/i18n';
 
 // App-shell chrome. Overlay screens used to each render their own header +
 // BottomNav INSIDE the slide-animated layer, so the bars visibly moved on
@@ -39,6 +40,7 @@ export const ChromeProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 export const useAppChrome = () => useContext(ChromeContext);
 
 const AppHeader: React.FC<{ cfg: ChromeConfig | null }> = ({ cfg }) => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   if (!cfg) return null;
   return (
@@ -46,7 +48,7 @@ const AppHeader: React.FC<{ cfg: ChromeConfig | null }> = ({ cfg }) => {
       <StatusBar barStyle="light-content" />
       {cfg.onBack ? (
         <TouchableOpacity onPress={cfg.onBack} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+          <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={24} color="#FFFFFF" />
         </TouchableOpacity>
       ) : null}
       <View style={styles.titleWrap}>
@@ -58,7 +60,7 @@ const AppHeader: React.FC<{ cfg: ChromeConfig | null }> = ({ cfg }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   bar: {
     position: 'absolute',
     top: 0,

@@ -17,6 +17,7 @@ import {
 } from '../services/appUpdate';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, tf, useDirStyles } from '../services/i18n';
 
 const RECHECK_MS = 5 * 60 * 1000;
 // "لاحقاً" isn't forever — the strip comes back after this so a delayed
@@ -36,6 +37,8 @@ type GatePhase = 'idle' | 'downloading' | 'ready' | 'install_blocked' | 'error';
  * Android only — iOS builds ignore the gate entirely.
  */
 export const UpdateGate: React.FC = () => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const { token } = useAuth();
@@ -254,14 +257,14 @@ export const UpdateGate: React.FC = () => {
         />
         <View style={styles.textWrap}>
           <Text style={[styles.title, dark && dl.title]}>
-            {blocked ? 'محتاج إذن التثبيت' : `تحديث ${latest.version_name} متاح`}
+            {blocked ? t('محتاج إذن التثبيت') : tf('تحديث {} متاح', latest.version_name)}
           </Text>
           <Text style={[styles.sub, dark && dl.sub]}>
             {blocked
-              ? 'فعّل «تثبيت من مصادر غير معروفة» من الإعدادات'
+              ? t('فعّل «تثبيت من مصادر غير معروفة» من الإعدادات')
               : phase === 'downloading'
-                ? 'جاري تحميل التحديث…'
-                : `~${Math.max(1, Math.round((latest.size_bytes || 0) / 1048576))}MB — ثبّته لما تكون فاضي`}
+                ? t('جاري تحميل التحديث…')
+                : tf('~{}MB — ثبّته لما تكون فاضي', Math.max(1, Math.round((latest.size_bytes || 0) / 1048576)))}
           </Text>
         </View>
         <TouchableOpacity
@@ -280,12 +283,12 @@ export const UpdateGate: React.FC = () => {
         >
           <Text style={styles.actionText}>
             {blocked
-              ? 'الإعدادات'
+              ? t('الإعدادات')
               : phase === 'downloading'
-                ? 'بيحمّل…'
+                ? t('بيحمّل…')
                 : installBusy
-                  ? 'جاري…'
-                  : 'ثبّت'}
+                  ? t('جاري…')
+                  : t('ثبّت')}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -300,7 +303,7 @@ export const UpdateGate: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: {
     position: 'absolute',
     top: 0,
@@ -339,7 +342,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   title: { color: ChatDark.text },
   sub: { color: ChatDark.textSub },

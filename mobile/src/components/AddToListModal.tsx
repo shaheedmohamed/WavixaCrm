@@ -18,6 +18,7 @@ import { ChatList, Conversation } from '../types/crm';
 import { FAVORITES_LIST_NAME } from '../services/chatPrefs';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 // WhatsApp-Business-style label colors — the picked swatch tints the
 // list's tag on every conversation row (and the web UI shares the column).
@@ -62,6 +63,8 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
   onClaimToMine,
   onToggleArchive,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [newListName, setNewListName] = useState('');
@@ -111,12 +114,12 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
 
   const confirmDelete = (list: ChatList) => {
     Alert.alert(
-      'حذف القائمة',
-      `هل تريد حذف قائمة "${list.name}"؟ لن يتم حذف المحادثات الموجودة بداخلها.`,
+      t('حذف القائمة'),
+      tf('هل تريد حذف قائمة "{}"؟ لن يتم حذف المحادثات الموجودة بداخلها.', list.name),
       [
-        { text: 'إلغاء', style: 'cancel' },
+        { text: t('إلغاء'), style: 'cancel' },
         {
-          text: 'حذف',
+          text: t('حذف'),
           style: 'destructive',
           onPress: () => onDeleteList(list),
         },
@@ -140,16 +143,16 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
             <View style={styles.headerTextWrap}>
               <Text style={[styles.title, dark && dl.title]}>
                 {initialCreateOnly && convIds.length === 0
-                  ? 'إنشاء قائمة محادثات جديدة'
-                  : 'إضافة إلى قائمة أو فلتر'}
+                  ? t('إنشاء قائمة محادثات جديدة')
+                  : t('إضافة إلى قائمة أو فلتر')}
               </Text>
               <Text style={[styles.subtitle, dark && dl.subtitle]}>
                 {convIds.length > 1
-                  ? `${convIds.length} محادثات محددة`
+                  ? tf('{} محادثات محددة', convIds.length)
                   : singleConv
                     ? singleConv.contact_name ||
-                      (singleConv.contact_phone ? `+${singleConv.contact_phone}` : 'محادثة')
-                    : 'تنظيم المحادثات المتزامن مع الويب'}
+                      (singleConv.contact_phone ? `+${singleConv.contact_phone}` : t('محادثة'))
+                    : t('تنظيم المحادثات المتزامن مع الويب')}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
@@ -165,7 +168,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
           >
             {singleConv && !initialCreateOnly && (
               <View style={styles.section}>
-                <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>الفلاتر الأساسية في التطبيق</Text>
+                <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('الفلاتر الأساسية في التطبيق')}</Text>
 
                 <View style={[styles.listRow, dark && dl.listRow, styles.listRowStatic]}>
                   <View style={[styles.iconCircle, { backgroundColor: dark ? 'rgba(0,168,132,0.16)' : '#E8F8F5' }]}>
@@ -176,11 +179,11 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                     />
                   </View>
                   <View style={styles.rowTextWrap}>
-                    <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{isGroup ? 'المجموعات' : 'الشاتات'}</Text>
-                    <Text style={[styles.rowSub, dark && dl.rowSub]}>مصنفة تلقائياً حسب نوع المحادثة</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{isGroup ? t('المجموعات') : t('الشاتات')}</Text>
+                    <Text style={[styles.rowSub, dark && dl.rowSub]}>{t('مصنفة تلقائياً حسب نوع المحادثة')}</Text>
                   </View>
                   <View style={[styles.badgeChip, { backgroundColor: dark ? 'rgba(0,168,132,0.16)' : '#E8F8F5' }]}>
-                    <Text style={[styles.badgeChipText, { color: dark ? '#00A884' : Colors.primaryDark }]}>مُضمنة</Text>
+                    <Text style={[styles.badgeChipText, { color: dark ? '#00A884' : Colors.primaryDark }]}>{t('مُضمنة')}</Text>
                   </View>
                 </View>
 
@@ -197,8 +200,8 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                     />
                   </View>
                   <View style={styles.rowTextWrap}>
-                    <Text style={[styles.rowTitle, dark && dl.rowTitle]}>المفضلة</Text>
-                    <Text style={[styles.rowSub, dark && dl.rowSub]}>وصول سريع من شريط الفلاتر العلوي</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{t('المفضلة')}</Text>
+                    <Text style={[styles.rowSub, dark && dl.rowSub]}>{t('وصول سريع من شريط الفلاتر العلوي')}</Text>
                   </View>
                   <View style={[styles.checkbox, dark && dl.checkbox, isFav && styles.checkboxChecked]}>
                     {isFav && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
@@ -228,9 +231,9 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       />
                     </View>
                     <View style={styles.rowTextWrap}>
-                      <Text style={[styles.rowTitle, dark && dl.rowTitle]}>محادثاتي</Text>
+                      <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{t('محادثاتي')}</Text>
                       <Text style={[styles.rowSub, dark && dl.rowSub]}>
-                        {isMine ? 'هذه المحادثة مسندة إليك حالياً' : 'استلام المحادثة وإضافتها لقسم محادثاتي'}
+                        {isMine ? t('هذه المحادثة مسندة إليك حالياً') : t('استلام المحادثة وإضافتها لقسم محادثاتي')}
                       </Text>
                     </View>
                     {busyListId === 'mine' ? (
@@ -257,8 +260,8 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       />
                     </View>
                     <View style={styles.rowTextWrap}>
-                      <Text style={[styles.rowTitle, dark && dl.rowTitle]}>المؤرشفة</Text>
-                      <Text style={[styles.rowSub, dark && dl.rowSub]}>نقل المحادثة إلى صندوق الأرشيف</Text>
+                      <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{t('المؤرشفة')}</Text>
+                      <Text style={[styles.rowSub, dark && dl.rowSub]}>{t('نقل المحادثة إلى صندوق الأرشيف')}</Text>
                     </View>
                     <View style={[styles.checkbox, dark && dl.checkbox, isArchived && styles.checkboxChecked]}>
                       {isArchived && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
@@ -270,29 +273,29 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
 
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>القوائم المخصصة (متزامنة مع الويب)</Text>
+                <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('القوائم المخصصة (متزامنة مع الويب)')}</Text>
                 {!showCreateBox && (
                   <TouchableOpacity
                     style={[styles.addSmallBtn, dark && dl.addSmallBtn]}
                     onPress={() => setShowCreateBox(true)}
                   >
                     <Ionicons name="add" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
-                    <Text style={[styles.addSmallBtnText, dark && dl.addSmallBtnText]}>قائمة جديدة</Text>
+                    <Text style={[styles.addSmallBtnText, dark && dl.addSmallBtnText]}>{t('قائمة جديدة')}</Text>
                   </TouchableOpacity>
                 )}
               </View>
 
               {showCreateBox && (
                 <View style={[styles.createCard, dark && dl.createCard]}>
-                  <Text style={[styles.createLabel, dark && dl.createLabel]}>اسم القائمة الجديدة:</Text>
+                  <Text style={[styles.createLabel, dark && dl.createLabel]}>{t('اسم القائمة الجديدة:')}</Text>
                   <View style={styles.createInputRow}>
                     <TextInput
                       style={[styles.createInput, dark && dl.createInput]}
-                      placeholder="مثال: عملاء VIP، متابعة اليوم..."
+                      placeholder={t('مثال: عملاء VIP، متابعة اليوم...')}
                       placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
                       value={newListName}
                       onChangeText={setNewListName}
-                      textAlign="right"
+                      textAlign={isRTL() ? 'right' : 'left'}
                       autoFocus={initialCreateOnly}
                       onSubmitEditing={handleCreate}
                     />
@@ -307,11 +310,11 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                       {creating ? (
                         <ActivityIndicator size="small" color="#FFFFFF" />
                       ) : (
-                        <Text style={styles.createSubmitText}>إنشاء</Text>
+                        <Text style={styles.createSubmitText}>{t('إنشاء')}</Text>
                       )}
                     </TouchableOpacity>
                   </View>
-                  <Text style={[styles.createLabel, dark && dl.createLabel]}>لون التاج (اختياري):</Text>
+                  <Text style={[styles.createLabel, dark && dl.createLabel]}>{t('لون التاج (اختياري):')}</Text>
                   <View style={styles.swatchRow}>
                     <TouchableOpacity
                       style={[styles.swatch, styles.swatchNone, dark && dl.swatchNone, !newListColor && styles.swatchSelected]}
@@ -342,7 +345,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                 <View style={styles.emptyListsBox}>
                   <MaterialCommunityIcons name="playlist-star" size={32} color={dark ? ChatDark.meta : '#8696A0'} />
                   <Text style={[styles.emptyListsText, dark && dl.emptyListsText]}>
-                    لا توجد قوائم مخصصة بعد. أنشئ قائمة بالأعلى لتظهر هنا وفي نسخة الويب تلقائياً.
+                    {t('لا توجد قوائم مخصصة بعد. أنشئ قائمة بالأعلى لتظهر هنا وفي نسخة الويب تلقائياً.')}
                   </Text>
                 </View>
               ) : (
@@ -403,7 +406,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
                         <View style={styles.rowTextWrap}>
                           <Text style={[styles.rowTitle, dark && dl.rowTitle]}>{list.name}</Text>
                           <Text style={[styles.rowSub, dark && dl.rowSub]}>
-                            {list.conversation_ids?.length || 0} محادثة
+                            {list.conversation_ids?.length || 0} {t('محادثة')}
                           </Text>
                         </View>
 
@@ -469,7 +472,7 @@ export const AddToListModal: React.FC<AddToListModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(11, 20, 26, 0.52)',
@@ -721,7 +724,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   handle: { backgroundColor: ChatDark.hairline },
   header: { borderBottomColor: ChatDark.hairline },

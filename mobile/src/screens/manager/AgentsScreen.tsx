@@ -28,6 +28,7 @@ import {
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { dirStyles, isRTL, t, tf, useDirStyles } from '../../services/i18n';
 
 interface AgentsScreenProps {
   onBack: () => void;
@@ -36,6 +37,8 @@ interface AgentsScreenProps {
 const emptyForm: AgentPayload = { name: '', email: '', password: '', assigned_sessions: [], group_id: null, max_active_chats: null };
 
 export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [agents, setAgents] = useState<ManagerAgent[]>([]);
   const dark = useDarkMode();
   const [groups, setGroups] = useState<CrmGroup[]>([]);
@@ -84,11 +87,11 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
 
   const save = useCallback(async () => {
     if (!form.name.trim() || !form.email.trim()) {
-      Alert.alert('بيانات ناقصة', 'الاسم والإيميل مطلوبين');
+      Alert.alert(t('بيانات ناقصة'), t('الاسم والإيميل مطلوبين'));
       return;
     }
     if (editing === 'new' && !(form.password ?? '').trim()) {
-      Alert.alert('بيانات ناقصة', 'الباسورد مطلوب للعضو الجديد');
+      Alert.alert(t('بيانات ناقصة'), t('الباسورد مطلوب للعضو الجديد'));
       return;
     }
     setSaving(true);
@@ -103,24 +106,24 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
       setEditing(null);
       load('refresh');
     } catch {
-      Alert.alert('خطأ', 'الحفظ فشل — اتأكد من البيانات (الإيميل ممكن يكون متاخد)');
+      Alert.alert(t('خطأ'), t('الحفظ فشل — اتأكد من البيانات (الإيميل ممكن يكون متاخد)'));
     } finally {
       setSaving(false);
     }
   }, [editing, form, load]);
 
   const doDelete = useCallback((agent: ManagerAgent) => {
-    Alert.alert('حذف العضو', `هتشيل ${agent.name} خالص وترجع محادثاته للانتظار. متأكد؟`, [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('حذف العضو'), tf('هتشيل {} خالص وترجع محادثاته للانتظار. متأكد؟', agent.name), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'حذف',
+        text: t('حذف'),
         style: 'destructive',
         onPress: async () => {
           try {
             await deleteAgent(agent.id);
             load('refresh');
           } catch {
-            Alert.alert('خطأ', 'الحذف فشل');
+            Alert.alert(t('خطأ'), t('الحذف فشل'));
           }
         },
       },
@@ -135,32 +138,32 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
   }, []);
 
   const renderAgent = useCallback(({ item }: { item: ManagerAgent }) => (
-    <View style={[styles.card, dark && dl.card]}>
-      <View style={[styles.avatar, dark && dl.avatar]}>
-        <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
+    <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
+      <View style={[dirStyles(baseStyles).avatar, dark && dirStyles(baseDl).avatar]}>
+        <Text style={dirStyles(baseStyles).avatarText}>{(item.name || t('؟')).slice(0, 2)}</Text>
       </View>
-      <View style={styles.cardBody}>
-        <Text style={[styles.agentName, dark && dl.agentName]} numberOfLines={1}>{item.name}</Text>
-        <Text style={[styles.agentMeta, dark && dl.agentMeta]} numberOfLines={1}>{item.email}</Text>
-        <Text style={[styles.agentMeta, dark && dl.agentMeta]} numberOfLines={1}>
-          {item.group_name || 'من غير جروب'} • {item.active_chats ?? 0}/{item.max_active_chats ?? '∞'} محادثة
-          {item.status === 'inactive' ? ' • موقوف' : ''}
+      <View style={dirStyles(baseStyles).cardBody}>
+        <Text style={[dirStyles(baseStyles).agentName, dark && dirStyles(baseDl).agentName]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[dirStyles(baseStyles).agentMeta, dark && dirStyles(baseDl).agentMeta]} numberOfLines={1}>{item.email}</Text>
+        <Text style={[dirStyles(baseStyles).agentMeta, dark && dirStyles(baseDl).agentMeta]} numberOfLines={1}>
+          {item.group_name || t('من غير جروب')} • {item.active_chats ?? 0}/{item.max_active_chats ?? '∞'} {t('محادثة')}
+          {item.status === 'inactive' ? t(' • موقوف') : ''}
         </Text>
       </View>
-      <TouchableOpacity style={styles.iconBtn} onPress={() => openEdit(item)} hitSlop={8}>
+      <TouchableOpacity style={dirStyles(baseStyles).iconBtn} onPress={() => openEdit(item)} hitSlop={8}>
         <Ionicons name="create-outline" size={19} color={Colors.primary} />
       </TouchableOpacity>
-      <TouchableOpacity style={styles.iconBtn} onPress={() => doDelete(item)} hitSlop={8}>
+      <TouchableOpacity style={dirStyles(baseStyles).iconBtn} onPress={() => doDelete(item)} hitSlop={8}>
         <Ionicons name="trash-outline" size={19} color="#DC2626" />
       </TouchableOpacity>
     </View>
-  ), [openEdit, doDelete, dark]);
+  ), [openEdit, doDelete, dark,]);
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="الموظفون"
-        sub={`${agents.length} عضو في الفريق`}
+        title={t('الموظفون')}
+        sub={tf('{} عضو في الفريق', agents.length)}
         onBack={onBack}
         icon="people"
         iconColor="#93C5FD"
@@ -172,9 +175,9 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
       />
 
       {loading ? (
-        <LoadingCenter label="جاري تحميل الفريق..." />
+        <LoadingCenter label={t('جاري تحميل الفريق...')} />
       ) : agents.length === 0 ? (
-        <EmptyState icon="people-outline" title="مفيش موظفين لسه" sub="اضغط + فوق عشان تضيف أول عضو" />
+        <EmptyState icon="people-outline" title={t('مفيش موظفين لسه')} sub={t('اضغط + فوق عشان تضيف أول عضو')} />
       ) : (
         <FlatList
           data={agents}
@@ -189,30 +192,30 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
       <Modal visible={!!editing} transparent animationType="slide" onRequestClose={() => setEditing(null)}>
         <KeyboardSafeView style={styles.modalWrap}>
           <View style={[styles.modalCard, dark && dl.modalCard]}>
-            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{editing === 'new' ? 'عضو جديد' : 'تعديل العضو'}</Text>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{editing === 'new' ? t('عضو جديد') : t('تعديل العضو')}</Text>
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 460 }}>
-              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الاسم</Text>
-              <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم الموظف" textAlign="right" />
-              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الإيميل</Text>
-              <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="email@example.com" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
-              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{editing === 'new' ? 'الباسورد' : 'باسورد جديد (اتركه فاضي لو مش هتغيره)'}</Text>
-              <TextInput style={[styles.input, dark && dl.input]} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="••••••" secureTextEntry textAlign="right" />
-              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>حد المحادثات المفتوحة</Text>
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{t('الاسم')}</Text>
+              <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder={t('اسم الموظف')} textAlign={isRTL() ? 'right' : 'left'} />
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{t('الإيميل')}</Text>
+              <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="email@example.com" keyboardType="email-address" autoCapitalize="none" textAlign={isRTL() ? 'right' : 'left'} />
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{editing === 'new' ? t('الباسورد') : t('باسورد جديد (اتركه فاضي لو مش هتغيره)')}</Text>
+              <TextInput style={[styles.input, dark && dl.input]} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="••••••" secureTextEntry textAlign={isRTL() ? 'right' : 'left'} />
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{t('حد المحادثات المفتوحة')}</Text>
               <TextInput
                 style={[styles.input, dark && dl.input]}
                 value={form.max_active_chats != null ? String(form.max_active_chats) : ''}
                 onChangeText={(t) => setForm((f) => ({ ...f, max_active_chats: t ? parseInt(t, 10) || null : null }))}
-                placeholder="5 (الافتراضي)"
+                placeholder={t('5 (الافتراضي)')}
                 keyboardType="number-pad"
-                textAlign="right"
+                textAlign={isRTL() ? 'right' : 'left'}
               />
-              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الجروب</Text>
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{t('الجروب')}</Text>
               <View style={styles.chipsWrap}>
                 <TouchableOpacity
                   style={[styles.chip, dark && dl.chip, form.group_id == null && styles.chipActive]}
                   onPress={() => setForm((f) => ({ ...f, group_id: null }))}
                 >
-                  <Text style={[styles.chipText, dark && dl.chipText, form.group_id == null && styles.chipTextActive]}>من غير جروب</Text>
+                  <Text style={[styles.chipText, dark && dl.chipText, form.group_id == null && styles.chipTextActive]}>{t('من غير جروب')}</Text>
                 </TouchableOpacity>
                 {groups.map((g) => (
                   <TouchableOpacity
@@ -224,19 +227,19 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
                   </TouchableOpacity>
                 ))}
               </View>
-              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>الأجهزة المسموح بيها</Text>
+              <Text style={[styles.fieldLabel, dark && dl.fieldLabel]}>{t('الأجهزة المسموح بيها')}</Text>
               <View style={styles.chipsWrap}>
                 {devices.map((d) => {
                   const on = (form.assigned_sessions ?? []).includes(d.id);
                   return (
                     <TouchableOpacity key={d.id} style={[styles.chip, dark && dl.chip, on && styles.chipActive]} onPress={() => toggleSession(d.id)}>
                       <Text style={[styles.chipText, dark && dl.chipText, on && styles.chipTextActive]}>
-                        {d.device_name || d.phone_number || `جهاز ${d.id}`}
+                        {d.device_name || d.phone_number || tf('جهاز {}', d.id)}
                       </Text>
                     </TouchableOpacity>
                   );
                 })}
-                {devices.length === 0 ? <Text style={[styles.agentMeta, dark && dl.agentMeta]}>مفيش أجهزة</Text> : null}
+                {devices.length === 0 ? <Text style={[styles.agentMeta, dark && dl.agentMeta]}>{t('مفيش أجهزة')}</Text> : null}
               </View>
               {editing !== 'new' && editing ? (
                 <TouchableOpacity
@@ -244,17 +247,17 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
                   onPress={() => setForm((f) => ({ ...f, status: f.status === 'inactive' ? 'active' : 'inactive' }))}
                 >
                   <Text style={[styles.chipText, dark && dl.chipText, form.status === 'inactive' && { color: '#FFFFFF' }]}>
-                    {form.status === 'inactive' ? 'موقوف — اضغط للتفعيل' : 'شغال — اضغط للإيقاف'}
+                    {form.status === 'inactive' ? t('موقوف — اضغط للتفعيل') : t('شغال — اضغط للإيقاف')}
                   </Text>
                 </TouchableOpacity>
               ) : null}
             </ScrollView>
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={save}>
-                <Text style={styles.saveBtnText}>{saving ? 'جاري الحفظ...' : 'حفظ'}</Text>
+                <Text style={styles.saveBtnText}>{saving ? t('جاري الحفظ...') : t('حفظ')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.cancelBtn, dark && dl.cancelBtn]} onPress={() => setEditing(null)}>
-                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>إلغاء</Text>
+                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>{t('إلغاء')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -264,7 +267,7 @@ export const AgentsScreen: React.FC<AgentsScreenProps> = ({ onBack }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   addBtn: {
     width: 38,
@@ -347,7 +350,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   card: { backgroundColor: ChatDark.surface },
   avatar: { backgroundColor: 'rgba(59,130,246,0.18)' },

@@ -554,6 +554,14 @@ class WhatsAppWebhookController extends Controller
             ]);
 
             $ids = $data['messageIds'] ?? [$data['messageId']];
+
+            // Status view receipts: from=status@broadcast with participant=
+            // the VIEWER's device jid — these ack our own story posts and
+            // fill the "شوهدت من" sheet, not the messages table.
+            if (str_ends_with((string) $request->input('from', ''), '@broadcast')) {
+                return $this->recordStatusViewers($request, $status, $ids);
+            }
+
             $rank = WhatsAppEngineReconciler::STATUS_RANK;
             $tsColumn = $status === WhatsAppMessage::STATUS_READ ? 'read_at' : 'delivered_at';
             $eventName = $status === WhatsAppMessage::STATUS_READ ? 'message.read' : 'message.delivered';
@@ -702,6 +710,67 @@ class WhatsAppWebhookController extends Controller
                 'message' => 'Error processing webhook',
                 'error' => $e->getMessage(),
             ], 500);
+        }
+    }
+
+    /**
+     * Receipts addressed to status@broadcast — each id is a status message_id
+     * and `participant` is the VIEWER's device jid. Delivered receipts mean
+     * the story reached their device; only 'read' makes them a viewer (what
+     * WhatsApp lists under "شوهدت من").
+     */
+    private function recordStatusViewers(Request $request, string $status, array $ids)
+    {
+        try {
+            $session = !empty($request->input('userId'))
+                ? $this->resolveSession((string) $request->input('userId')) : null;
+            if (!$session) {
+                return response()->json(['success' => false, 'message' => 'Session not found'], 404);
+            }
+            if ($status !== WhatsAppMessage::STATUS_READ) {
+                return response()->json(['success' => true, 'ignored' => 'delivered']);
+            }
+
+            // participant = viewing device jid — strip :device, resolve LID.
+            $participant = (string) $request->input('participant', '');
+            $viewerPhone = '';
+            if ($participant !== '') {
+                $bare = preg_replace('/:\d+@/', '@', $participant);
+                if (str_ends_with($bare, '@lid')) {
+                    $pn = DB::table('whatsapp_lid_mappings')->where('lid', $bare)->value('pn');
+                    $viewerPhone = preg_replace('/\D/', '', explode('@', (string) $pn)[0]);
+                }
+                if ($viewerPhone === '') {
+                    $viewerPhone = preg_replace('/\D/', '', explode('@', $bare)[0]);
+                }
+            }
+            if ($viewerPhone === '') {
+                return response()->json(['success' => true, 'ignored' => 'no participant']);
+            }
+
+            $statuses = \App\Models\WhatsAppStatus::where('user_id', $session->user_id)
+                ->where('is_mine', true)
+                ->whereIn('message_id', $ids)
+                ->get(['id', 'user_id', 'message_id', 'poster_phone']);
+            foreach ($statuses as $st) {
+                \App\Models\WhatsAppStatusViewer::updateOrCreate(
+                    ['status_id' => $st->id, 'viewer_phone' => $viewerPhone],
+                    ['viewed_at' => now()]
+                );
+                try {
+                    event(new \App\Events\CrmRealtimeEvent($st->user_id, 'status.viewer', [
+                        'status_id' => $st->id,
+                        'viewer_phone' => $viewerPhone,
+                        'viewed_at' => now()->toIso8601String(),
+                    ]));
+                } catch (\Throwable $e) {
+                    Log::debug('CRM broadcast (status.viewer) failed: ' . $e->getMessage());
+                }
+            }
+            return response()->json(['success' => true, 'matched' => $statuses->count()]);
+        } catch (\Throwable $e) {
+            Log::error('recordStatusViewers failed: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
     }
 
@@ -1032,6 +1101,45 @@ class WhatsAppWebhookController extends Controller
                       ->orWhere('id', $data['targetMessageId']);
                 })
                 ->first();
+
+            // Reactions keyed to status@broadcast target OUR story posts —
+            // they land as a like/emoji in the viewers sheet, not a message.
+            if (!$message && !$fromMe) {
+                $statusRow = \App\Models\WhatsAppStatus::where('user_id', $session->user_id)
+                    ->where('is_mine', true)
+                    ->where('message_id', $data['targetMessageId'])
+                    ->first();
+                if ($statusRow) {
+                    $vPhone = preg_replace('/\D/', '', $sender);
+                    if ($vPhone !== '') {
+                        $emoji = trim((string) ($data['emoji'] ?? ''));
+                        $viewer = \App\Models\WhatsAppStatusViewer::firstOrNew([
+                            'status_id' => $statusRow->id,
+                            'viewer_phone' => $vPhone,
+                        ]);
+                        if ($emoji !== '') {
+                            $viewer->reaction = $emoji;
+                            $viewer->liked_at = $viewer->liked_at ?: now();
+                        } else {
+                            // Empty reaction text = the viewer un-reacted.
+                            $viewer->reaction = null;
+                            $viewer->liked_at = null;
+                        }
+                        $viewer->save();
+                        try {
+                            event(new \App\Events\CrmRealtimeEvent($session->user_id, 'status.viewer', [
+                                'status_id' => $statusRow->id,
+                                'viewer_phone' => $vPhone,
+                                'liked_at' => $viewer->liked_at?->toIso8601String(),
+                                'reaction' => $viewer->reaction,
+                            ]));
+                        } catch (\Throwable $e) {
+                            Log::debug('CRM broadcast (status.viewer) failed: ' . $e->getMessage());
+                        }
+                    }
+                    return response()->json(['success' => true, 'status' => true]);
+                }
+            }
 
             if ($message) {
                 $reactions = is_array($message->reactions) ? $message->reactions : [];
@@ -2040,6 +2148,19 @@ public function messageRevoked(Request $request)
                         'timestamp' => $ts,
                     ];
 
+                    // Reply-to-a-status: the quoted stanza id is a status row,
+                    // not a chat message — the bubble needs the status card
+                    // (thumbnail + "الحالة" + deep-link), not a quote lookup.
+                    $sq = $this->statusQuotePayload(
+                        $session,
+                        $m['quotedMessageId'] ?? null,
+                        $m['quotedRemoteJid'] ?? null,
+                        $fromMe,
+                    );
+                    if ($sq) {
+                        $values['payload'] = ['status_quote' => $sq];
+                    }
+
                     // Re-synced rows already carry the edited body (the
                     // upsert overwrites `message`) — stamp the flag so the
                     // UI shows the "Edited" badge too.
@@ -2348,6 +2469,9 @@ public function messageRevoked(Request $request)
                 'messageId' => 'nullable|string',
                 'isGroup' => 'nullable|boolean',
                 'replyToId' => 'nullable|string',
+                // contextInfo.remoteJid — 'status@broadcast' marks a reply
+                // to a status (engine forwards it as quotedRemoteJid).
+                'replyToRemoteJid' => 'nullable|string',
                 'adContext' => 'nullable|array',
                 'isForwarded' => 'nullable|boolean',
                 'pin' => 'nullable|array',
@@ -2726,6 +2850,15 @@ public function messageRevoked(Request $request)
                     // Click-to-WhatsApp ad context — the bot reads this to
                     // know exactly which product the customer tapped in on.
                     'ad' => $data['adContext'] ?? null,
+                    // Reply-to-a-status (someone answered OUR story, or a
+                    // phone echo of our reply): bubble renders the status
+                    // card + deep-link instead of a missing quote.
+                    'status_quote' => $this->statusQuotePayload(
+                        $session,
+                        $data['replyToId'] ?? null,
+                        $data['replyToRemoteJid'] ?? null,
+                        $fromMe,
+                    ),
                 ], fn ($v) => $v !== null);
                 if ($payloadExtra) {
                     $msgValues['payload'] = $payloadExtra;
@@ -3330,5 +3463,40 @@ public function messageRevoked(Request $request)
         } catch (\Throwable $e) {
             Log::warning("Webhook presence failed for {$contactJid}: " . $e->getMessage());
         }
+    }
+
+    /**
+     * Reply-to-a-status detection for chat bubbles. Two signals:
+     *  - the quoted stanza id matches a whatsapp_statuses.message_id on this
+     *    session (covers replies to our story AND phone echoes of our reply
+     *    to someone else's — both rows live in the same table);
+     *  - contextInfo.remoteJid === 'status@broadcast' (the wire marker the
+     *    engine forwards as replyToRemoteJid) — catches statuses we never
+     *    stored, e.g. a reply to a story posted from the phone app.
+     * Returns null for ordinary chat quotes. `is_mine_guess` lets the app
+     * deep-link into the حالتي ring even without a row match: an incoming
+     * reply is always to OUR status.
+     */
+    private function statusQuotePayload(WhatsAppSession $session, ?string $stanzaId, ?string $remoteJid, bool $fromMe): ?array
+    {
+        if (!$stanzaId && $remoteJid !== 'status@broadcast') {
+            return null;
+        }
+        $status = $stanzaId
+            ? \App\Models\WhatsAppStatus::where('session_id', $session->id)
+                ->where('message_id', $stanzaId)->first()
+            : null;
+        if (!$status && $remoteJid !== 'status@broadcast') {
+            return null;
+        }
+        return [
+            'status_id' => $status?->id,
+            'is_mine' => $status ? (bool) $status->is_mine : !$fromMe,
+            'type' => $status?->type,
+            'body' => $status?->body,
+            'media_url' => $status?->media_url,
+            'poster_name' => $status?->poster_name,
+            'deleted_at' => $status?->deleted_at?->toIso8601String(),
+        ];
     }
 }

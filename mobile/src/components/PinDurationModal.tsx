@@ -3,6 +3,7 @@ import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, useDirStyles } from '../services/i18n';
 
 interface PinDurationModalProps {
   visible: boolean;
@@ -15,11 +16,13 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
   onClose,
   onSelectDuration,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const options = [
-    { label: '٢٤ ساعة', seconds: 86400 },
-    { label: '٧ أيام (مستحسن)', seconds: 604800, recommended: true },
-    { label: '٣٠ يوم', seconds: 2592000 },
+    { label: t('٢٤ ساعة'), seconds: 86400 },
+    { label: t('٧ أيام (مستحسن)'), seconds: 604800, recommended: true },
+    { label: t('٣٠ يوم'), seconds: 2592000 },
   ];
 
   return (
@@ -29,8 +32,8 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
           <View style={[styles.iconWrap, dark && dl.iconWrap]}>
             <MaterialCommunityIcons name="pin" size={26} color={Colors.primary} />
           </View>
-          <Text style={[styles.title, dark && dl.title]}>مدة تثبيت الرسالة</Text>
-          <Text style={[styles.subtitle, dark && dl.subtitle]}>يمكنك إلغاء تثبيت الرسالة في أي وقت</Text>
+          <Text style={[styles.title, dark && dl.title]}>{t('مدة تثبيت الرسالة')}</Text>
+          <Text style={[styles.subtitle, dark && dl.subtitle]}>{t('يمكنك إلغاء تثبيت الرسالة في أي وقت')}</Text>
 
           <View style={styles.optionsWrap}>
             {options.map((opt) => (
@@ -57,7 +60,7 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
           </View>
 
           <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
-            <Text style={[styles.cancelText, dark && dl.cancelText]}>إلغاء</Text>
+            <Text style={[styles.cancelText, dark && dl.cancelText]}>{t('إلغاء')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -65,7 +68,7 @@ export const PinDurationModal: React.FC<PinDurationModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -146,7 +149,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   iconWrap: { backgroundColor: 'rgba(0,168,132,0.16)' },
   title: { color: ChatDark.text },

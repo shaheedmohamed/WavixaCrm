@@ -13,12 +13,15 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { chatService } from '../services/chatService';
 import { useAuth } from '../context/AuthContext';
 import { Colors, ChatDark} from '../constants/theme';
+import { t, useDirStyles } from '../services/i18n';
 
 interface StatsScreenProps {
   onBack: () => void;
 }
 
 export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
@@ -29,7 +32,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
   const { setHeader } = useAppChrome();
 
   useEffect(() => {
-    setHeader({ title: 'إحصائيات المحادثات والعمل', onBack });
+    setHeader({ title: t('إحصائيات المحادثات والعمل'), onBack });
     return () => setHeader(null);
   }, [onBack, setHeader]);
 
@@ -61,7 +64,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
         {loading ? (
           <View style={styles.centerLoading}>
             <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={[styles.loadingText, dark && dl.loadingText]}>جاري حساب الإحصائيات...</Text>
+            <Text style={[styles.loadingText, dark && dl.loadingText]}>{t('جاري حساب الإحصائيات...')}</Text>
           </View>
         ) : (
           <View style={styles.grid}>
@@ -71,9 +74,9 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
                 <MaterialCommunityIcons name="chat-processing" size={24} color={Colors.primary} />
               </View>
               <Text style={[styles.statNumber, dark && dl.statNumber]}>{user?.active_chats || 0}</Text>
-              <Text style={[styles.statLabel, dark && dl.statLabel]}>المحادثات المفتوحة معك</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>{t('المحادثات المفتوحة معك')}</Text>
               {user?.max_active_chats ? (
-                <Text style={[styles.statSub, dark && dl.statSub]}>من أصل {user.max_active_chats} كحد أقصى</Text>
+                <Text style={[styles.statSub, dark && dl.statSub]}>{t('من أصل')} {user.max_active_chats} {t('كحد أقصى')}</Text>
               ) : null}
             </View>
 
@@ -83,8 +86,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
                 <Ionicons name="chatbubbles" size={24} color="#3B82F6" />
               </View>
               <Text style={[styles.statNumber, dark && dl.statNumber]}>{totalChats}</Text>
-              <Text style={[styles.statLabel, dark && dl.statLabel]}>إجمالي محادثات النظام</Text>
-              <Text style={[styles.statSub, dark && dl.statSub]}>ضمن الأجهزة المخصصة لك</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>{t('إجمالي محادثات النظام')}</Text>
+              <Text style={[styles.statSub, dark && dl.statSub]}>{t('ضمن الأجهزة المخصصة لك')}</Text>
             </View>
 
             {/* Unread Chats */}
@@ -93,8 +96,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
                 <MaterialCommunityIcons name="email-alert" size={24} color="#D97706" />
               </View>
               <Text style={[styles.statNumber, dark && dl.statNumber]}>{unreadChats}</Text>
-              <Text style={[styles.statLabel, dark && dl.statLabel]}>محادثات بها رسائل جديدة</Text>
-              <Text style={[styles.statSub, dark && dl.statSub]}>بانتظار الرد على العملاء</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>{t('محادثات بها رسائل جديدة')}</Text>
+              <Text style={[styles.statSub, dark && dl.statSub]}>{t('بانتظار الرد على العملاء')}</Text>
             </View>
 
             {/* Resolved Chats */}
@@ -103,8 +106,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
                 <MaterialCommunityIcons name="check-decagram" size={24} color="#10B981" />
               </View>
               <Text style={[styles.statNumber, dark && dl.statNumber]}>{resolvedChats}</Text>
-              <Text style={[styles.statLabel, dark && dl.statLabel]}>المحادثات المكتملة</Text>
-              <Text style={[styles.statSub, dark && dl.statSub]}>تم توثيقها بنجاح</Text>
+              <Text style={[styles.statLabel, dark && dl.statLabel]}>{t('المحادثات المكتملة')}</Text>
+              <Text style={[styles.statSub, dark && dl.statSub]}>{t('تم توثيقها بنجاح')}</Text>
             </View>
           </View>
         )}
@@ -113,7 +116,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onBack }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.headerBg,
@@ -193,7 +196,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   content: { backgroundColor: ChatDark.insetBg },
   loadingText: { color: ChatDark.meta },
   statCard: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },

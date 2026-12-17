@@ -34,6 +34,7 @@ import { useAuth } from '../context/AuthContext';
 import { SupportModal } from '../components/SupportModal';
 import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
 import { Colors, ChatDark} from '../constants/theme';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 interface LoginScreenProps {
   onLoginSuccess: () => void;
@@ -52,6 +53,8 @@ const ScrollShell: React.FC<{
   bottomPad: number;
   children: React.ReactNode;
 }> = ({ dark, bottomPad, children }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const sharedProps = {
     contentContainerStyle: [styles.scrollContent, { paddingBottom: bottomPad }] as StyleProp<ViewStyle>,
     keyboardShouldPersistTaps: 'handled' as const,
@@ -93,6 +96,8 @@ const Reveal: React.FC<{
 };
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const { login } = useAuth();
@@ -134,7 +139,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
-      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور');
+      setError(t('يرجى إدخال البريد الإلكتروني وكلمة المرور'));
       triggerShake();
       return;
     }
@@ -148,7 +153,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     if (res.success) {
       onLoginSuccess();
     } else {
-      setError(res.message || 'بيانات الدخول غير صحيحة');
+      setError(res.message || t('بيانات الدخول غير صحيحة'));
       triggerShake();
     }
   };
@@ -175,15 +180,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 <Image source={require('../../assets/logo.png')} style={styles.logoImg} />
               </View>
               <Text style={styles.brandName}>CareBot</Text>
-              <Text style={styles.tagline}>منصة خدمة عملاء واتساب</Text>
+              <Text style={styles.tagline}>{t('منصة خدمة عملاء واتساب')}</Text>
             </Reveal>
           </LinearGradient>
 
           {/* Form */}
           <View style={[styles.formContainer, dark && dl.formContainer]}>
             <Reveal progress={intro} at={0.16}>
-              <Text style={[styles.welcomeTitle, dark && dl.welcomeTitle]}>مرحباً بك</Text>
-              <Text style={[styles.welcomeSub, dark && dl.welcomeSub]}>سجّل دخولك لمتابعة محادثات عملائك</Text>
+              <Text style={[styles.welcomeTitle, dark && dl.welcomeTitle]}>{t('مرحباً بك')}</Text>
+              <Text style={[styles.welcomeSub, dark && dl.welcomeSub]}>{t('سجّل دخولك لمتابعة محادثات عملائك')}</Text>
             </Reveal>
 
             <ReAnimated.View style={shakeStyle}>
@@ -196,7 +201,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
               {/* Email field */}
               <Reveal progress={intro} at={0.26}>
-                <Text style={[styles.label, dark && dl.label]}>البريد الإلكتروني</Text>
+                <Text style={[styles.label, dark && dl.label]}>{t('البريد الإلكتروني')}</Text>
                 <View style={[styles.inputWrap, dark && dl.inputWrap, focused === 'email' && (dark ? dl.inputWrapFocused : styles.inputWrapFocused)]}>
                   <Ionicons
                     name="mail-outline"
@@ -214,14 +219,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     onChangeText={setEmail}
                     onFocus={() => setFocused('email')}
                     onBlur={() => setFocused(null)}
-                    textAlign="right"
+                    textAlign={isRTL() ? 'right' : 'left'}
                   />
                 </View>
               </Reveal>
 
               {/* Password field */}
               <Reveal progress={intro} at={0.34}>
-                <Text style={[styles.label, dark && dl.label]}>كلمة المرور</Text>
+                <Text style={[styles.label, dark && dl.label]}>{t('كلمة المرور')}</Text>
                 <View style={[styles.inputWrap, dark && dl.inputWrap, focused === 'password' && (dark ? dl.inputWrapFocused : styles.inputWrapFocused)]}>
                   <Ionicons
                     name="lock-closed-outline"
@@ -239,7 +244,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     onFocus={() => setFocused('password')}
                     onBlur={() => setFocused(null)}
                     onSubmitEditing={handleSubmit}
-                    textAlign="right"
+                    textAlign={isRTL() ? 'right' : 'left'}
                   />
                   <TouchableOpacity
                     onPress={() => setShowPassword(!showPassword)}
@@ -273,7 +278,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                     {loading ? (
                       <ActivityIndicator color="#FFFFFF" size="small" />
                     ) : (
-                      <Text style={styles.submitText}>تسجيل الدخول</Text>
+                      <Text style={styles.submitText}>{t('تسجيل الدخول')}</Text>
                     )}
                   </TouchableOpacity>
                 </ReAnimated.View>
@@ -287,7 +292,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 activeOpacity={0.7}
               >
                 <Ionicons name="headset-outline" size={16} color={Colors.secondary} />
-                <Text style={styles.supportText}>مش قادر تدخل؟ تواصل مع دعم التطبيق</Text>
+                <Text style={styles.supportText}>{t('مش قادر تدخل؟ تواصل مع دعم التطبيق')}</Text>
               </TouchableOpacity>
             </Reveal>
 
@@ -304,7 +309,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.headerBg,
@@ -515,7 +520,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   container: { backgroundColor: ChatDark.bg },
   logoTile: { backgroundColor: ChatDark.surface },
   formContainer: { backgroundColor: ChatDark.bg },

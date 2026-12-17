@@ -14,6 +14,7 @@ import { useNow } from '../hooks/useNow';
 import { Conversation } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { dirIcon, isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 interface ChatContextMenuModalProps {
   conversations: Conversation[];
@@ -64,6 +65,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   currentUserId,
   isAgent,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [showMuteStep, setShowMuteStep] = useState(false);
@@ -82,8 +85,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   const title = single
     ? single.contact_name ||
       (single.contact_username ? `@${single.contact_username}` : null) ||
-      (single.contact_phone ? `+${single.contact_phone}` : 'عميل واتساب')
-    : `${count} محادثة محددة`;
+      (single.contact_phone ? `+${single.contact_phone}` : t('عميل واتساب'))
+    : tf('{} محادثة محددة', count);
 
   // Multi-select semantics: a toggle acts on every selected chat — when the
   // flag differs inside the set, the action sets it for all (WhatsApp rule).
@@ -108,9 +111,9 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   const canResolve = Boolean(single && !isGroup && onResolve && (!isAgent || heldByMe));
 
   const muteDurations: { label: string; sub: string; value: number | 'forever' }[] = [
-    { label: '٨ ساعات', sub: 'كتم الإشعارات مؤقتاً خلال الدوام', value: 8 * 3600 * 1000 },
-    { label: 'أسبوع واحد', sub: 'إيقاف التنبيهات لمدة ٧ أيام', value: 7 * 24 * 3600 * 1000 },
-    { label: 'دائماً', sub: 'كتم مستمر حتى تقوم بإلغائه', value: 'forever' },
+    { label: t('٨ ساعات'), sub: t('كتم الإشعارات مؤقتاً خلال الدوام'), value: 8 * 3600 * 1000 },
+    { label: t('أسبوع واحد'), sub: t('إيقاف التنبيهات لمدة ٧ أيام'), value: 7 * 24 * 3600 * 1000 },
+    { label: t('دائماً'), sub: t('كتم مستمر حتى تقوم بإلغائه'), value: 'forever' },
   ];
 
   return (
@@ -130,7 +133,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 {conversations.slice(0, 3).map((c, i) => (
                   <View
                     key={c.id}
-                    style={[styles.stackItem, dark && dl.stackItem, i > 0 && { marginRight: -14 }]}
+                    style={[styles.stackItem, dark && dl.stackItem, i > 0 && isRTL() ? { marginRight: -14 } : { marginLeft: -14 }]}
                   >
                     <ChatAvatar conversation={c} title={c.contact_name || ' '} size={34} dark={dark} />
                   </View>
@@ -143,8 +146,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
               </Text>
               <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>
                 {single
-                  ? `${single.contact_phone ? `+${single.contact_phone}` : 'محادثة واتساب'}${single.session?.device_name ? ` • ${single.session.device_name}` : ''}`
-                  : 'إجراءات جماعية على كل المحدد'}
+                  ? tf('{}{}', single.contact_phone ? `+${single.contact_phone}` : t('محادثة واتساب'), single.session?.device_name ? ` • ${single.session.device_name}` : '')
+                  : t('إجراءات جماعية على كل المحدد')}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
@@ -160,9 +163,9 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                   style={styles.backSubBtn}
                   hitSlop={8}
                 >
-                  <Ionicons name="arrow-forward" size={20} color={dark ? ChatDark.text : '#111B21'} />
+                  <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={20} color={dark ? ChatDark.text : '#111B21'} />
                 </TouchableOpacity>
-                <Text style={[styles.muteTitle, dark && dl.muteTitle]}>كتم إشعارات هذه المحادثة لمدة...</Text>
+                <Text style={[styles.muteTitle, dark && dl.muteTitle]}>{t('كتم إشعارات هذه المحادثة لمدة...')}</Text>
               </View>
 
               {muteDurations.map((opt) => (
@@ -204,7 +207,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                       color={dark ? '#00A884' : Colors.primaryDark}
                     />
                   </View>
-                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>استلام المحادثة</Text>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>{t('استلام المحادثة')}</Text>
                 </TouchableOpacity>
               )}
 
@@ -224,7 +227,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                       color="#4F46E5"
                     />
                   </View>
-                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>تحويل لموظف</Text>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>{t('تحويل لموظف')}</Text>
                 </TouchableOpacity>
               )}
 
@@ -244,7 +247,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                       color="#059669"
                     />
                   </View>
-                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>إنهاء المحادثة (مكتمل)</Text>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>{t('إنهاء المحادثة (مكتمل)')}</Text>
                 </TouchableOpacity>
               )}
 
@@ -267,8 +270,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 </View>
                 <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
                   {single
-                    ? isPinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة'
-                    : isPinned ? 'إلغاء تثبيت المحددة' : 'تثبيت المحددة'}
+                    ? isPinned ? t('إلغاء تثبيت المحادثة') : t('تثبيت المحادثة')
+                    : isPinned ? t('إلغاء تثبيت المحددة') : t('تثبيت المحددة')}
                 </Text>
               </TouchableOpacity>
 
@@ -289,8 +292,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 </View>
                 <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
                   {anyCustomAvatar
-                    ? single ? 'تغيير صورة التمييز' : 'تغيير صورة التمييز للمحددة'
-                    : single ? 'تميّز بصورة' : 'تميّز المحددة بصورة واحدة'}
+                    ? single ? t('تغيير صورة التمييز') : t('تغيير صورة التمييز للمحددة')
+                    : single ? t('تميّز بصورة') : t('تميّز المحددة بصورة واحدة')}
                 </Text>
               </TouchableOpacity>
 
@@ -311,7 +314,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                     />
                   </View>
                   <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
-                    {single ? 'إزالة صورة التمييز' : 'إزالة صورة التمييز عن المحددة'}
+                    {single ? t('إزالة صورة التمييز') : t('إزالة صورة التمييز عن المحددة')}
                   </Text>
                 </TouchableOpacity>
               ) : null}
@@ -334,8 +337,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                   </View>
                   <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
                     {isArchived
-                      ? single ? 'إلغاء الأرشفة' : 'إلغاء أرشفة المحددة'
-                      : single ? 'أرشفة المحادثة' : 'أرشفة المحددة'}
+                      ? single ? t('إلغاء الأرشفة') : t('إلغاء أرشفة المحددة')
+                      : single ? t('أرشفة المحادثة') : t('أرشفة المحددة')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -360,10 +363,10 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                   />
                 </View>
                 <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
-                  {isMuted ? 'إلغاء كتم الإشعارات' : single ? 'كتم الإشعارات' : 'كتم إشعارات المحددة'}
+                  {isMuted ? t('إلغاء كتم الإشعارات') : single ? t('كتم الإشعارات') : t('كتم إشعارات المحددة')}
                 </Text>
                 {!isMuted && (
-                  <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
+                  <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={18} color={dark ? ChatDark.meta : '#8696A0'} />
                 )}
               </TouchableOpacity>
 
@@ -384,8 +387,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                 </View>
                 <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
                   {isFavorite
-                    ? single ? 'إزالة من المفضلة' : 'إزالة المحددة من المفضلة'
-                    : single ? 'إضافة إلى المفضلة' : 'إضافة المحددة إلى المفضلة'}
+                    ? single ? t('إزالة من المفضلة') : t('إزالة المحددة من المفضلة')
+                    : single ? t('إضافة إلى المفضلة') : t('إضافة المحددة إلى المفضلة')}
                 </Text>
               </TouchableOpacity>
 
@@ -406,9 +409,9 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                     />
                   </View>
                   <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
-                    {isSnoozed ? 'إدارة التأجيل / إلغاؤه' : 'ذكّرني لاحقاً (تأجيل)'}
+                    {isSnoozed ? t('إدارة التأجيل / إلغاؤه') : t('ذكّرني لاحقاً (تأجيل)')}
                   </Text>
-                  <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
+                  <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={18} color={dark ? ChatDark.meta : '#8696A0'} />
                 </TouchableOpacity>
               )}
 
@@ -428,8 +431,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                       color={dark ? '#E3B94F' : '#92700C'}
                     />
                   </View>
-                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>ملاحظات داخلية</Text>
-                  <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>{t('ملاحظات داخلية')}</Text>
+                  <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={18} color={dark ? ChatDark.meta : '#8696A0'} />
                 </TouchableOpacity>
               )}
 
@@ -449,9 +452,9 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                   />
                 </View>
                 <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
-                  {single ? 'إضافة إلى قائمة أو فلتر' : 'إضافة المحددة إلى قائمة أو فلتر'}
+                  {single ? t('إضافة إلى قائمة أو فلتر') : t('إضافة المحددة إلى قائمة أو فلتر')}
                 </Text>
-                <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
+                <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={18} color={dark ? ChatDark.meta : '#8696A0'} />
               </TouchableOpacity>
 
               {conversations.every((c) => (c.unread_count || 0) === 0) && (
@@ -472,8 +475,8 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                   </View>
                   <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
                     {hasUnread
-                      ? single ? 'تمييز كمقروءة' : 'تمييز المحددة كمقروءة'
-                      : single ? 'تمييز كغير مقروءة' : 'تمييز المحددة كغير مقروءة'}
+                      ? single ? t('تمييز كمقروءة') : t('تمييز المحددة كمقروءة')
+                      : single ? t('تمييز كغير مقروءة') : t('تمييز المحددة كغير مقروءة')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -496,7 +499,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                         color={dark ? ChatDark.text : '#111B21'}
                       />
                     </View>
-                    <Text style={[styles.actionLabel, dark && dl.actionLabel]}>تحديد عدة محادثات</Text>
+                    <Text style={[styles.actionLabel, dark && dl.actionLabel]}>{t('تحديد عدة محادثات')}</Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -508,7 +511,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(11, 20, 26, 0.5)',
@@ -662,7 +665,7 @@ const styles = StyleSheet.create({
 
 // «الوضع الداكن» — the sheet lifts to ChatDark.surface; pastel icon chips
 // become translucent accent tints so they still read on the dark panel.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   handle: { backgroundColor: ChatDark.hairline },
   convTitle: { color: ChatDark.text },

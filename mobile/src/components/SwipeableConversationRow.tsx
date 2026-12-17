@@ -22,6 +22,7 @@ import Animated, {
 import type { SharedValue } from 'react-native-reanimated';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ChatDark } from '../constants/theme';
+import { dirStyles, useDirStyles } from '../services/i18n';
 
 export interface ConvSwipeAction {
   key: string;
@@ -70,7 +71,7 @@ const ActionButton: React.FC<{ action: ConvSwipeAction; onPress: () => void; dar
   dark = false,
 }) => (
   <TouchableOpacity
-    style={[styles.actionBtn, { backgroundColor: action.bg || (dark ? ChatDark.surfaceAlt : '#F0F2F5') }]}
+    style={[dirStyles(baseStyles).actionBtn, { backgroundColor: action.bg || (dark ? ChatDark.surfaceAlt : '#F0F2F5') }]}
     onPress={onPress}
     activeOpacity={0.82}
   >
@@ -83,7 +84,7 @@ const ActionButton: React.FC<{ action: ConvSwipeAction; onPress: () => void; dar
     ) : (
       <Ionicons name={action.icon as never} size={20} color={action.color || (dark ? ChatDark.textSub : '#54656F')} />
     )}
-    <Text style={[styles.actionLabel, { color: action.color || (dark ? ChatDark.textSub : '#54656F') }]} numberOfLines={1}>
+    <Text style={[dirStyles(baseStyles).actionLabel, { color: action.color || (dark ? ChatDark.textSub : '#54656F') }]} numberOfLines={1}>
       {action.label}
     </Text>
   </TouchableOpacity>
@@ -97,6 +98,7 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
   dark = false,
   children,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const { width: screenW } = useWindowDimensions();
   const commitDist = screenW * COMMIT_FRACTION;
 
@@ -258,7 +260,7 @@ const SwipeableConversationRowComponent: React.FC<SwipeableConversationRowProps>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrapper: {
     position: 'relative',
     overflow: 'hidden',

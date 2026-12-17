@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, ChatDark} from '../../constants/theme';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill } from './managerUi';
 import { CrmPlan, getPlans, PlansData, purchaseAddon, subscribePlan } from '../../services/managerService';
+import { t, tf, useDirStyles } from '../../services/i18n';
 
 const featureList = (p: CrmPlan): string[] => {
   if (Array.isArray(p.features)) return p.features.filter((f): f is string => typeof f === 'string');
@@ -22,6 +23,8 @@ const featureList = (p: CrmPlan): string[] => {
 };
 
 export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const st = useDirStyles(baseSt);
   const [data, setData] = useState<PlansData | null>(null);
   const dark = useDarkMode();
   const [loading, setLoading] = useState(true);
@@ -41,32 +44,32 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   }, [load]);
 
   const subscribe = (plan: CrmPlan) =>
-    Alert.alert('تأكيد الاشتراك', `الاشتراك في باقة "${plan.name_ar || plan.name}"؟`, [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('تأكيد الاشتراك'), tf('الاشتراك في باقة "{}"؟', plan.name_ar || plan.name), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'اشتراك', onPress: async () => {
+        text: t('اشتراك'), onPress: async () => {
           setBusy(true);
           try {
             const r = await subscribePlan({ plan_id: plan.id, billing_period: period });
-            Alert.alert(r.message || (r.success ? 'تم الاشتراك' : 'تعذر الاشتراك'));
+            Alert.alert(r.message || (r.success ? t('تم الاشتراك') : t('تعذر الاشتراك')));
             void load();
-          } catch (e) { Alert.alert('فشل الاشتراك', e instanceof Error ? e.message : 'تواصل مع الدعم'); }
+          } catch (e) { Alert.alert(t('فشل الاشتراك'), e instanceof Error ? e.message : t('تواصل مع الدعم')); }
           setBusy(false);
         },
       },
     ]);
 
   const buyAddon = (key: string, name: string) =>
-    Alert.alert('شراء إضافة', `شراء "${name}"؟`, [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('شراء إضافة'), tf('شراء "{}"؟', name), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'شراء', onPress: async () => {
+        text: t('شراء'), onPress: async () => {
           setBusy(true);
           try {
             const r = await purchaseAddon({ addon: key });
-            Alert.alert(r.message || 'تم');
+            Alert.alert(r.message || t('تم'));
             void load();
-          } catch { Alert.alert('فشل الشراء'); }
+          } catch { Alert.alert(t('فشل الشراء')); }
           setBusy(false);
         },
       },
@@ -84,7 +87,7 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <View style={st.planHead}>
           <View style={st.priceWrap}>
             <Text style={st.price}>{p.price} <Text style={[st.currency, dark && dl.currency]}>{p.currency || 'EGP'}</Text></Text>
-            <Text style={[st.period, dark && dl.period]}>{period === 'monthly' ? '/ شهريًا' : '/ سنويًا'}</Text>
+            <Text style={[st.period, dark && dl.period]}>{period === 'monthly' ? t('/ شهريًا') : t('/ سنويًا')}</Text>
           </View>
           <Text style={[st.planName, dark && dl.planName]}>{p.name_ar || p.name}</Text>
         </View>
@@ -93,10 +96,10 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         ) : null}
         <View style={st.limitsRow}>
           {p.max_devices != null && (
-            <View style={[st.limitChip, dark && dl.limitChip]}><Text style={[st.limitText, dark && dl.limitText]}>{p.max_devices} أجهزة</Text></View>
+            <View style={[st.limitChip, dark && dl.limitChip]}><Text style={[st.limitText, dark && dl.limitText]}>{p.max_devices} {t('أجهزة')}</Text></View>
           )}
           {p.max_agents != null && (
-            <View style={[st.limitChip, dark && dl.limitChip]}><Text style={[st.limitText, dark && dl.limitText]}>{p.max_agents} موظفين</Text></View>
+            <View style={[st.limitChip, dark && dl.limitChip]}><Text style={[st.limitText, dark && dl.limitText]}>{p.max_agents} {t('موظفين')}</Text></View>
           )}
         </View>
         {feats.map((f) => (
@@ -106,7 +109,7 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           </View>
         ))}
         <TouchableOpacity style={[st.subBtn, busy && { opacity: 0.6 }]} disabled={busy} onPress={() => subscribe(p)}>
-          <Text style={st.subBtnText}>اشترك الآن</Text>
+          <Text style={st.subBtnText}>{t('اشترك الآن')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -114,7 +117,7 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   return (
     <View style={[st.safeArea, dark && dl.safeArea]}>
-      <ManagerHeader title="الباقات والاشتراك" sub="خطط أسعار CareBot" icon="diamond" onBack={onBack} />
+      <ManagerHeader title={t('الباقات والاشتراك')} sub={t('خطط أسعار CareBot')} icon="diamond" onBack={onBack} />
       {loading ? <LoadingCenter /> : (
         <ScrollView
           contentContainerStyle={st.wrap}
@@ -124,33 +127,33 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <View style={st.currentCard}>
               <Ionicons name="ribbon" size={22} color={Colors.primary} />
               <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                <Text style={[st.currentTitle, dark && dl.currentTitle]}>{data.current.plan_name || 'اشتراكك الحالي'}</Text>
+                <Text style={[st.currentTitle, dark && dl.currentTitle]}>{data.current.plan_name || t('اشتراكك الحالي')}</Text>
                 <Text style={[st.currentMeta, dark && dl.currentMeta]}>
                   {[
-                    data.current.devices_used != null && data.current.max_devices != null ? `أجهزة: ${data.current.devices_used}/${data.current.max_devices}` : null,
-                    data.current.agents_used != null && data.current.max_agents != null ? `موظفين: ${data.current.agents_used}/${data.current.max_agents}` : null,
-                  ].filter(Boolean).join('  •  ') || 'تفاصيل الاشتراك'}
+                    data.current.devices_used != null && data.current.max_devices != null ? tf('أجهزة: {}/{}', data.current.devices_used, data.current.max_devices) : null,
+                    data.current.agents_used != null && data.current.max_agents != null ? tf('موظفين: {}/{}', data.current.agents_used, data.current.max_agents) : null,
+                  ].filter(Boolean).join('  •  ') || t('تفاصيل الاشتراك')}
                 </Text>
               </View>
             </View>
           )}
 
           <View style={st.periodRow}>
-            <Pill label="شهري" active={period === 'monthly'} onPress={() => setPeriod('monthly')} />
-            <Pill label="سنوي" active={period === 'yearly'} onPress={() => setPeriod('yearly')} />
+            <Pill label={t('شهري')} active={period === 'monthly'} onPress={() => setPeriod('monthly')} />
+            <Pill label={t('سنوي')} active={period === 'yearly'} onPress={() => setPeriod('yearly')} />
           </View>
 
           {plans.length === 0
-            ? <EmptyState icon="diamond-outline" title="مفيش باقات" sub="الباقات مش متاحة دلوقتي" />
+            ? <EmptyState icon="diamond-outline" title={t('مفيش باقات')} sub={t('الباقات مش متاحة دلوقتي')} />
             : plans.map(renderPlan)}
 
           {addonList.length > 0 && (
             <>
-              <Text style={[st.sectionTitle, dark && dl.sectionTitle]}>الإضافات</Text>
+              <Text style={[st.sectionTitle, dark && dl.sectionTitle]}>{t('الإضافات')}</Text>
               {addonList.map((a, i) => (
                 <View key={a.key || i} style={[st.addonCard, dark && dl.addonCard]}>
                   <TouchableOpacity style={[st.addonBtn, dark && dl.addonBtn]} disabled={busy} onPress={() => buyAddon(a.key || '', a.name_ar || a.name || '')}>
-                    <Text style={st.addonBtnText}>شراء</Text>
+                    <Text style={st.addonBtnText}>{t('شراء')}</Text>
                   </TouchableOpacity>
                   <View style={{ flex: 1, alignItems: 'flex-end' }}>
                     <Text style={[st.addonName, dark && dl.addonName]}>{a.name_ar || a.name}</Text>
@@ -165,7 +168,7 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           {data?.whatsappUrl && (
             <TouchableOpacity style={st.salesCard} onPress={() => void Linking.openURL(data.whatsappUrl!)}>
               <Ionicons name="logo-whatsapp" size={20} color="#25D366" />
-              <Text style={st.salesText}>محتاج باقة مخصصة؟ كلم المبيعات واتساب</Text>
+              <Text style={st.salesText}>{t('محتاج باقة مخصصة؟ كلم المبيعات واتساب')}</Text>
             </TouchableOpacity>
           )}
         </ScrollView>
@@ -174,7 +177,7 @@ export const PlansScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   );
 };
 
-const st = StyleSheet.create({
+const baseSt = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   wrap: { padding: 14, gap: 12, paddingBottom: 30 },
   currentCard: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12, backgroundColor: '#FFF', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: Colors.primary + '55' },
@@ -207,7 +210,7 @@ const st = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   currentTitle: { color: ChatDark.text },
   currentMeta: { color: ChatDark.textSub },

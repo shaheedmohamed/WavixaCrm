@@ -19,6 +19,7 @@ import { chatService } from '../services/chatService';
 import { Conversation, ScheduledMessageItem } from '../types/crm';
 import { ChatAvatar } from '../components/ChatAvatar';
 import { Colors, ChatDark} from '../constants/theme';
+import { dirStyles, t, tf, useDirStyles } from '../services/i18n';
 
 interface ScheduledMessagesScreenProps {
   onBack: () => void;
@@ -26,11 +27,11 @@ interface ScheduledMessagesScreenProps {
 }
 
 const chatTitleOf = (conv?: Conversation | null): string => {
-  if (!conv) return 'محادثة';
+  if (!conv) return t('محادثة');
   return (
     conv.contact_name ||
     (conv.contact_username ? `@${conv.contact_username}` : null) ||
-    (conv.contact_phone ? `+${conv.contact_phone}` : 'عميل')
+    (conv.contact_phone ? `+${conv.contact_phone}` : t('عميل'))
   );
 };
 
@@ -45,16 +46,16 @@ const formatDayTime = (iso?: string | null): string => {
       date.getFullYear() === now.getFullYear();
     let hours = date.getHours();
     const minutes = date.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'م' : 'ص';
+    const ampm = hours >= 12 ? t('م') : t('ص');
     hours = hours % 12 || 12;
     const hm = `${hours}:${minutes} ${ampm}`;
-    if (isToday) return `اليوم ${hm}`;
+    if (isToday) return tf('اليوم {}', hm);
     const tomorrow = new Date(now.getTime() + 86400000);
     const isTomorrow =
       date.getDate() === tomorrow.getDate() &&
       date.getMonth() === tomorrow.getMonth() &&
       date.getFullYear() === tomorrow.getFullYear();
-    if (isTomorrow) return `غداً ${hm}`;
+    if (isTomorrow) return tf('غداً {}', hm);
     const y = date.getFullYear();
     const mo = (date.getMonth() + 1).toString().padStart(2, '0');
     const d = date.getDate().toString().padStart(2, '0');
@@ -65,9 +66,9 @@ const formatDayTime = (iso?: string | null): string => {
 };
 
 const RESCHEDULE_PRESETS: { label: string; at: () => Date }[] = [
-  { label: 'بعد ساعة', at: () => new Date(Date.now() + 3600_000) },
+  { label: t('بعد ساعة'), at: () => new Date(Date.now() + 3600_000) },
   {
-    label: 'غداً 9 صباحاً',
+    label: t('غداً 9 صباحاً'),
     at: () => {
       const d = new Date();
       d.setDate(d.getDate() + 1);
@@ -76,7 +77,7 @@ const RESCHEDULE_PRESETS: { label: string; at: () => Date }[] = [
     },
   },
   {
-    label: 'غداً 6 مساءً',
+    label: t('غداً 6 مساءً'),
     at: () => {
       const d = new Date();
       d.setDate(d.getDate() + 1);
@@ -85,7 +86,7 @@ const RESCHEDULE_PRESETS: { label: string; at: () => Date }[] = [
     },
   },
   {
-    label: 'بعد 3 أيام 9 صباحاً',
+    label: t('بعد 3 أيام 9 صباحاً'),
     at: () => {
       const d = new Date();
       d.setDate(d.getDate() + 3);
@@ -99,6 +100,8 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
   onBack,
   onOpenConversation,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [items, setItems] = useState<ScheduledMessageItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,8 +112,8 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
 
   useEffect(() => {
     setHeader({
-      title: 'الرسائل المجدولة',
-      sub: items.length > 0 ? `${items.length} رسالة منتظرة` : 'كل الرسايل المجدولة في كل المحادثات',
+      title: t('الرسائل المجدولة'),
+      sub: items.length > 0 ? tf('{} رسالة منتظرة', items.length) : t('كل الرسايل المجدولة في كل المحادثات'),
       onBack,
       right: <Ionicons name="alarm-outline" size={22} color="#FBBF24" />,
     });
@@ -137,10 +140,10 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
   }, [load]);
 
   const cancelItem = useCallback((item: ScheduledMessageItem) => {
-    Alert.alert('إلغاء الرسالة المجدولة', 'متأكد إنك عايز تلغي الرسالة دي؟', [
-      { text: 'رجوع', style: 'cancel' },
+    Alert.alert(t('إلغاء الرسالة المجدولة'), t('متأكد إنك عايز تلغي الرسالة دي؟'), [
+      { text: t('رجوع'), style: 'cancel' },
       {
-        text: 'إلغاء الرسالة',
+        text: t('إلغاء الرسالة'),
         style: 'destructive',
         onPress: async () => {
           setItems((prev) => prev.filter((s) => s.id !== item.id));
@@ -168,10 +171,10 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
               .sort((a, b) => a.send_at.localeCompare(b.send_at))
           );
         } else {
-          Alert.alert('خطأ', res?.message || 'تعذر إعادة الجدولة');
+          Alert.alert(t('خطأ'), res?.message || t('تعذر إعادة الجدولة'));
         }
       } catch (err: any) {
-        Alert.alert('خطأ', err?.response?.data?.message || 'تعذر إعادة الجدولة');
+        Alert.alert(t('خطأ'), err?.response?.data?.message || t('تعذر إعادة الجدولة'));
       } finally {
         setBusyId(null);
       }
@@ -185,11 +188,11 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
       const title = chatTitleOf(conv);
       return (
         <TouchableOpacity
-          style={[styles.row, dark && dl.row]}
+          style={[dirStyles(baseStyles).row, dark && dirStyles(baseDl).row]}
           activeOpacity={0.65}
           onPress={() => conv && onOpenConversation(conv)}
         >
-          <View style={styles.rowInner}>
+          <View style={dirStyles(baseStyles).rowInner}>
             <ChatAvatar
               conversation={{
                 id: conv?.id ?? 0,
@@ -200,47 +203,47 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
               size={46}
             />
 
-            <View style={styles.rowBody}>
-              <View style={styles.rowTop}>
-                <Text style={[styles.chatTitle, dark && dl.chatTitle]} numberOfLines={1}>
+            <View style={dirStyles(baseStyles).rowBody}>
+              <View style={dirStyles(baseStyles).rowTop}>
+                <Text style={[dirStyles(baseStyles).chatTitle, dark && dirStyles(baseDl).chatTitle]} numberOfLines={1}>
                   {title}
-                  {conv?.is_group ? '  (مجموعة)' : ''}
+                  {conv?.is_group ? t('  (مجموعة)') : ''}
                 </Text>
-                <View style={[styles.timeChip, dark && dl.timeChip]}>
+                <View style={[dirStyles(baseStyles).timeChip, dark && dirStyles(baseDl).timeChip]}>
                   <Ionicons name="time-outline" size={12} color={Colors.primary} />
-                  <Text style={styles.timeText}>{formatDayTime(item.send_at)}</Text>
+                  <Text style={dirStyles(baseStyles).timeText}>{formatDayTime(item.send_at)}</Text>
                 </View>
               </View>
 
-              <Text style={[styles.previewText, dark && dl.previewText]} numberOfLines={2}>
+              <Text style={[dirStyles(baseStyles).previewText, dark && dirStyles(baseDl).previewText]} numberOfLines={2}>
                 {item.body}
               </Text>
 
-              <View style={styles.metaRow}>
+              <View style={dirStyles(baseStyles).metaRow}>
                 {item.by ? (
-                  <Text style={[styles.byText, dark && dl.byText]} numberOfLines={1}>
-                    جدولها {item.by}
+                  <Text style={[dirStyles(baseStyles).byText, dark && dirStyles(baseDl).byText]} numberOfLines={1}>
+                    {t('جدولها')} {item.by}
                   </Text>
                 ) : null}
                 {busyId === item.id ? (
                   <ActivityIndicator size="small" color={Colors.primary} />
                 ) : (
-                  <View style={styles.actionsRow}>
+                  <View style={dirStyles(baseStyles).actionsRow}>
                     <TouchableOpacity
-                      style={styles.actionBtn}
+                      style={dirStyles(baseStyles).actionBtn}
                       onPress={() => setRescheduling(item)}
                       hitSlop={6}
                     >
                       <Ionicons name="calendar-outline" size={15} color={Colors.primary} />
-                      <Text style={styles.actionText}>إعادة جدولة</Text>
+                      <Text style={dirStyles(baseStyles).actionText}>{t('إعادة جدولة')}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={styles.actionBtn}
+                      style={dirStyles(baseStyles).actionBtn}
                       onPress={() => cancelItem(item)}
                       hitSlop={6}
                     >
                       <Ionicons name="close-circle-outline" size={15} color="#EF4444" />
-                      <Text style={[styles.actionText, { color: '#EF4444' }]}>إلغاء</Text>
+                      <Text style={[dirStyles(baseStyles).actionText, { color: '#EF4444' }]}>{t('إلغاء')}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -250,7 +253,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
         </TouchableOpacity>
       );
     },
-    [busyId, cancelItem, onOpenConversation, dark]
+    [busyId, cancelItem, onOpenConversation, dark,]
   );
 
   return (
@@ -262,16 +265,16 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الرسائل المجدولة...</Text>
+          <Text style={[styles.centerText, dark && dl.centerText]}>{t('جاري تحميل الرسائل المجدولة...')}</Text>
         </View>
       ) : items.length === 0 ? (
         <View style={styles.centerBox}>
           <View style={[styles.emptyWrap, dark && dl.emptyWrap]}>
             <Ionicons name="alarm-outline" size={44} color={dark ? ChatDark.meta : '#C2C9CE'} />
           </View>
-          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد رسائل مجدولة</Text>
+          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>{t('لا توجد رسائل مجدولة')}</Text>
           <Text style={[styles.emptySub, dark && dl.emptySub]}>
-            اضغط مطولًا على زر الإرسال داخل أي محادثة لجدولة رسالة — هتلاقيها هنا
+            {t('اضغط مطولًا على زر الإرسال داخل أي محادثة لجدولة رسالة — هتلاقيها هنا')}
           </Text>
         </View>
       ) : (
@@ -302,7 +305,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setRescheduling(null)}>
           <Pressable style={[styles.sheet, dark && dl.sheet]}>
-            <Text style={[styles.sheetTitle, dark && dl.sheetTitle]}>إعادة جدولة الإرسال</Text>
+            <Text style={[styles.sheetTitle, dark && dl.sheetTitle]}>{t('إعادة جدولة الإرسال')}</Text>
             {RESCHEDULE_PRESETS.map((p) => (
               <TouchableOpacity
                 key={p.label}
@@ -320,7 +323,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F0F2F5',
@@ -502,7 +505,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   separator: { backgroundColor: ChatDark.hairline },
   safeArea: { backgroundColor: ChatDark.bg },
   centerText: { color: ChatDark.textSub },

@@ -12,6 +12,7 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { dirIcon, isRTL, useDirStyles } from '../services/i18n';
 
 interface SlideToConfirmProps {
   label: string;
@@ -28,10 +29,11 @@ const TRACK_PAD = 4;
 const DONE_FRACTION = 0.82;
 const SPRING = { damping: 20, stiffness: 300, mass: 0.7, overshootClamping: true };
 
-// RTL "slide to confirm": the thumb starts at the right edge of the track and
-// the user drags it left. Committing past 82% fires onConfirm; releasing early
-// springs the thumb home. Used on destructive actions so a stray tap can't
-// trigger them.
+// "Slide to confirm": the thumb starts at the reading-start edge of the track
+// and the user drags it toward the end edge. Committing past 82% fires
+// onConfirm; releasing early springs the thumb home. DIR signs the drag —
+// RTL slides leftward, LTR rightward. Used on destructive actions so a stray
+// tap can't trigger them.
 const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
   label,
   onConfirm,
@@ -41,9 +43,12 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
   thumbColor = Colors.primary,
   height = 52,
 }) => {
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
+  const styles = useDirStyles(baseStyles, { skip: ['labelWrap', 'label', 'chev'] });
   const [trackW, setTrackW] = useState(0);
   const travel = Math.max(0, trackW - THUMB - TRACK_PAD * 2);
+  const dirSign = isRTL() ? -1 : 1;
 
   const tx = useSharedValue(0);
   const fired = useSharedValue(false);
@@ -64,16 +69,15 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
     })
     .onUpdate((e) => {
       'worklet';
-      // Dragging leftward = negative translationX.
-      const clamped = Math.max(-travel, Math.min(0, e.translationX));
-      tx.value = clamped;
+      const fwd = dirSign * e.translationX;
+      tx.value = dirSign * Math.max(0, Math.min(travel, fwd));
     })
     .onEnd(() => {
       'worklet';
-      const progress = travel > 0 ? -tx.value / travel : 0;
+      const progress = travel > 0 ? (dirSign * tx.value) / travel : 0;
       if (progress >= DONE_FRACTION && !fired.value) {
         fired.value = true;
-        tx.value = withTiming(-travel, { duration: 120 });
+        tx.value = withTiming(dirSign * travel, { duration: 120 });
         runOnJS(handleConfirm)();
       } else {
         tx.value = withSpring(0, SPRING);
@@ -91,11 +95,11 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
   }));
 
   const labelStyle = useAnimatedStyle(() => ({
-    opacity: travel > 0 ? interpolate(-tx.value / travel, [0, 0.55], [1, 0], 'clamp') : 1,
+    opacity: travel > 0 ? interpolate((dirSign * tx.value) / travel, [0, 0.55], [1, 0], 'clamp') : 1,
   }));
 
   const fillStyle = useAnimatedStyle(() => ({
-    width: interpolate(tx.value, [-travel, 0], [trackW, THUMB + TRACK_PAD], 'clamp'),
+    width: interpolate(dirSign * tx.value, [0, travel], [trackW, THUMB + TRACK_PAD], 'clamp'),
   }));
 
   return (
@@ -113,8 +117,8 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
 
       <Animated.View style={[styles.labelWrap, labelStyle]} pointerEvents="none">
         <Text style={[styles.label, dark && dl.label]}>{label}</Text>
-        <Ionicons name="chevron-back" size={15} color={dark ? ChatDark.meta : '#8696A0'} style={styles.chev} />
-        <Ionicons name="chevron-back" size={15} color={dark ? ChatDark.hairline : '#C0C7CC'} style={styles.chev} />
+        <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={15} color={dark ? ChatDark.meta : '#8696A0'} style={styles.chev} />
+        <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={15} color={dark ? ChatDark.hairline : '#C0C7CC'} style={styles.chev} />
       </Animated.View>
 
       <GestureDetector gesture={pan}>
@@ -129,7 +133,7 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
           {loading ? (
             <ActivityIndicator color="#FFFFFF" size="small" />
           ) : (
-            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+            <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={22} color="#FFFFFF" />
           )}
         </Animated.View>
       </GestureDetector>
@@ -137,7 +141,7 @@ const SlideToConfirmComponent: React.FC<SlideToConfirmProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   track: {
     borderRadius: 26,
     justifyContent: 'center',
@@ -184,6 +188,6 @@ export const SlideToConfirm = React.memo(SlideToConfirmComponent);
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   label: { color: ChatDark.textSub },
 });

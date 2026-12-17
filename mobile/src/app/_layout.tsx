@@ -2,7 +2,7 @@
 // module to initialize before anything else mounts on Android.
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import React, { useEffect } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Alert, BackHandler, I18nManager, Text, TouchableOpacity, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -22,8 +22,15 @@ import {
   handleInitialCallNotification,
   cancelCallNotificationOnIdle,
 } from '../services/callPush';
+import { init as initI18n, t, useLang } from '../services/i18n';
+
+// Lock native Yoga LTR (matching original app) — Arabic uses exact original
+// styles, English mirrors cleanly in JS without native restart/OS-locale bugs.
+I18nManager.allowRTL(false);
+I18nManager.forceRTL(false);
 
 installGlobalErrorReporter();
+void initI18n();
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -63,7 +70,7 @@ class AppErrorBoundary extends React.Component<
               textAlign: 'center',
             }}
           >
-            حدث خطأ غير متوقع في الواجهة
+            {t('حدث خطأ غير متوقع في الواجهة')}
           </Text>
           <Text
             style={{
@@ -73,7 +80,7 @@ class AppErrorBoundary extends React.Component<
               textAlign: 'center',
             }}
           >
-            اضغط لإعادة تحميل الشاشة بدون فقدان الجلسة
+            {t('اضغط لإعادة تحميل الشاشة بدون فقدان الجلسة')}
           </Text>
           <TouchableOpacity
             onPress={() => this.setState({ hasError: false, errorMsg: '' })}
@@ -85,7 +92,7 @@ class AppErrorBoundary extends React.Component<
             }}
           >
             <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>
-              إعادة المحاولة
+              {t('إعادة المحاولة')}
             </Text>
           </TouchableOpacity>
           {this.state.errorMsg ? (
@@ -108,26 +115,48 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+const RootShell: React.FC = () => {
+  const lang = useLang();
+  return (
+    <View key={lang} style={{ flex: 1 }}>
+      <StatusBar style="light" />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          animation: lang === 'ar' ? 'slide_from_left' : 'slide_from_right',
+        }}
+      >
+        <Stack.Screen name="index" />
+      </Stack>
+      <RealtimeGate />
+      <CallScreen />
+      <UpdateGate />
+      <ConnectionBanner />
+    </View>
+  );
+};
+
 export default function RootLayout() {
+  useEffect(() => {
+    // Safety net for devices that had native forceRTL=true persisted from an
+    // earlier test build — forceRTL(false) above already cleared SharedPrefs;
+    // one full app close clears the stale native Yoga direction.
+    if (I18nManager.isRTL) {
+      Alert.alert(
+        t('إعادة ضبط الاتجاه'),
+        t('اضغط موافق واقفل التطبيق من الـ Recent Apps وافتحه مرة واحدة عشان الاتجاه يتظبط.'),
+        [{ text: t('موافق'), onPress: () => BackHandler.exitApp() }]
+      );
+    }
+  }, []);
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <AppErrorBoundary>
           <MaybeKeyboardProvider>
             <AuthProvider>
-              <StatusBar style="light" />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  animation: 'slide_from_right',
-                }}
-              >
-                <Stack.Screen name="index" />
-              </Stack>
-              <RealtimeGate />
-              <CallScreen />
-              <UpdateGate />
-              <ConnectionBanner />
+              <RootShell />
             </AuthProvider>
           </MaybeKeyboardProvider>
         </AppErrorBoundary>

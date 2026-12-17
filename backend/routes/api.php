@@ -297,6 +297,17 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::get('/statuses', [\App\Http\Controllers\Api\CrmController::class, 'getStatuses']);
         Route::get('/statuses/items', [\App\Http\Controllers\Api\CrmController::class, 'getStatusItems']);
         Route::post('/statuses/{id}/view', [\App\Http\Controllers\Api\CrmController::class, 'viewStatus']);
+        // WhatsApp-status parity: posting, delete-for-everyone, viewers,
+        // reply/react, mute, audience privacy, forward.
+        Route::post('/statuses', [\App\Http\Controllers\Api\CrmController::class, 'postStatus']);
+        Route::delete('/statuses/{id}', [\App\Http\Controllers\Api\CrmController::class, 'deleteStatus']);
+        Route::get('/statuses/{id}/viewers', [\App\Http\Controllers\Api\CrmController::class, 'getStatusViewers']);
+        Route::post('/statuses/{id}/reply', [\App\Http\Controllers\Api\CrmController::class, 'replyStatus']);
+        Route::post('/statuses/{id}/react', [\App\Http\Controllers\Api\CrmController::class, 'reactStatus']);
+        Route::post('/statuses/{id}/forward', [\App\Http\Controllers\Api\CrmController::class, 'forwardStatus']);
+        Route::post('/statuses/mute', [\App\Http\Controllers\Api\CrmController::class, 'muteStatusPoster']);
+        Route::post('/statuses/unmute', [\App\Http\Controllers\Api\CrmController::class, 'unmuteStatusPoster']);
+        Route::post('/statuses/privacy', [\App\Http\Controllers\Api\CrmController::class, 'saveStatusPrivacy']);
 
         // Auto Reply (WhatsApp chatbot) — same engine as the platform's
         // /api/whatsapp/auto-reply, open to every CRM customer (no plan gate).

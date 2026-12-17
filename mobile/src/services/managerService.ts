@@ -1,5 +1,6 @@
 import { apiClient } from './api';
 import { Conversation } from '../types/crm';
+import { t } from './i18n';
 
 // ---- Team / agents ----------------------------------------------------------
 
@@ -545,11 +546,11 @@ export interface CrmApiKey {
 }
 
 export const API_KEY_PERMS = [
-  { key: 'send_messages', label: 'إرسال رسائل' },
-  { key: 'read_message_status', label: 'حالة الرسائل' },
-  { key: 'read_sessions', label: 'قراءة الأجهزة' },
-  { key: 'read_balance', label: 'قراءة الرصيد' },
-  { key: 'use_webhooks', label: 'ويبهوكات' },
+  { key: 'send_messages', label: t('إرسال رسائل') },
+  { key: 'read_message_status', label: t('حالة الرسائل') },
+  { key: 'read_sessions', label: t('قراءة الأجهزة') },
+  { key: 'read_balance', label: t('قراءة الرصيد') },
+  { key: 'use_webhooks', label: t('ويبهوكات') },
 ] as const;
 
 export async function getApiKeys(): Promise<CrmApiKey[]> {

@@ -4,6 +4,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, useDirStyles } from '../services/i18n';
 
 export type AttachmentKind = 'gallery' | 'camera' | 'document' | 'paste';
 
@@ -17,6 +18,8 @@ interface AttachmentSheetProps {
 
 /** WhatsApp-style attach sheet — gallery, camera, document. */
 export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClose, onSelect, hasClipboardImage }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
 
@@ -24,26 +27,26 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClo
     {
       kind: 'gallery',
       icon: <Ionicons name="images" size={26} color="#FFFFFF" />,
-      label: 'صور وفيديو',
+      label: t('صور وفيديو'),
       bg: '#7C5CFC',
     },
     {
       kind: 'camera',
       icon: <Ionicons name="camera" size={26} color="#FFFFFF" />,
-      label: 'كاميرا',
+      label: t('كاميرا'),
       bg: '#00A884',
     },
     {
       kind: 'document',
       icon: <MaterialCommunityIcons name="file-document" size={26} color="#FFFFFF" />,
-      label: 'مستند',
+      label: t('مستند'),
       bg: '#3B82F6',
     },
     ...(hasClipboardImage
       ? [{
           kind: 'paste' as AttachmentKind,
           icon: <Ionicons name="clipboard" size={24} color="#FFFFFF" />,
-          label: 'لصق صورة',
+          label: t('لصق صورة'),
           bg: '#F59E0B',
         }]
       : []),
@@ -76,7 +79,7 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({ visible, onClo
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -114,7 +117,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   label: { color: ChatDark.text },
 });

@@ -23,18 +23,21 @@ import {
 import { EmptyState, LoadingCenter, ManagerHeader, formatDayTime } from './managerUi';
 import { DeviceLinkScreen } from './DeviceLinkScreen';
 import { Colors, ChatDark} from '../../constants/theme';
+import { dirStyles, isRTL, t, tf, useDirStyles } from '../../services/i18n';
 
 interface DevicesScreenProps {
   onBack: () => void;
 }
 
 const statusMeta = (s: string): { label: string; color: string; icon: 'checkmark-circle' | 'alert-circle' | 'time' } => {
-  if (s === 'connected') return { label: 'متصل', color: '#059669', icon: 'checkmark-circle' };
-  if (s === 'connecting' || s === 'qr') return { label: 'بيحاول يتصل', color: '#D97706', icon: 'time' };
-  return { label: 'مقطوع', color: '#DC2626', icon: 'alert-circle' };
+  if (s === 'connected') return { label: t('متصل'), color: '#059669', icon: 'checkmark-circle' };
+  if (s === 'connecting' || s === 'qr') return { label: t('بيحاول يتصل'), color: '#D97706', icon: 'time' };
+  return { label: t('مقطوع'), color: '#DC2626', icon: 'alert-circle' };
 };
 
 export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [devices, setDevices] = useState<ManagerDevice[]>([]);
   const dark = useDarkMode();
   const [loading, setLoading] = useState(true);
@@ -66,16 +69,16 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
       await fn();
       load('refresh');
     } catch {
-      Alert.alert('خطأ', failMsg);
+      Alert.alert(t('خطأ'), failMsg);
     } finally {
       setBusyId(null);
     }
   }, [load]);
 
   const doDelete = useCallback((d: ManagerDevice) => {
-    Alert.alert('حذف الجهاز', `هتفصل وتحذف ${d.device_name || d.phone_number || 'الجهاز'} خالص. متأكد؟`, [
-      { text: 'إلغاء', style: 'cancel' },
-      { text: 'حذف', style: 'destructive', onPress: () => act(d.id, () => deleteDevice(d.id), 'الحذف فشل') },
+    Alert.alert(t('حذف الجهاز'), tf('هتفصل وتحذف {} خالص. متأكد؟', d.device_name || d.phone_number || t('الجهاز')), [
+      { text: t('إلغاء'), style: 'cancel' },
+      { text: t('حذف'), style: 'destructive', onPress: () => act(d.id, () => deleteDevice(d.id), t('الحذف فشل')) },
     ]);
   }, [act]);
 
@@ -84,79 +87,79 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
     const id = renamingId;
     const name = renameText.trim();
     setRenamingId(null);
-    if (name) act(id, () => updateDevice(id, { device_name: name }), 'تغيير الاسم فشل');
+    if (name) act(id, () => updateDevice(id, { device_name: name }), t('تغيير الاسم فشل'));
   }, [renamingId, renameText, act]);
 
   const renderDevice = useCallback(({ item }: { item: ManagerDevice }) => {
     const meta = statusMeta(item.status);
     const busy = busyId === item.id;
     return (
-      <View style={[styles.card, dark && dl.card]}>
-        <View style={styles.cardHead}>
-          <View style={[styles.iconWrap, { backgroundColor: meta.color + '1A' }]}>
+      <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
+        <View style={dirStyles(baseStyles).cardHead}>
+          <View style={[dirStyles(baseStyles).iconWrap, { backgroundColor: meta.color + '1A' }]}>
             <Ionicons name={meta.icon} size={22} color={meta.color} />
           </View>
-          <View style={styles.cardBody}>
-            <Text style={[styles.deviceName, dark && dl.deviceName]} numberOfLines={1}>{item.device_name || 'جهاز واتساب'}</Text>
-            <Text style={[styles.deviceMeta, dark && dl.deviceMeta]} numberOfLines={1}>
+          <View style={dirStyles(baseStyles).cardBody}>
+            <Text style={[dirStyles(baseStyles).deviceName, dark && dirStyles(baseDl).deviceName]} numberOfLines={1}>{item.device_name || t('جهاز واتساب')}</Text>
+            <Text style={[dirStyles(baseStyles).deviceMeta, dark && dirStyles(baseDl).deviceMeta]} numberOfLines={1}>
               {item.phone_number ? `+${item.phone_number}` : '—'} • <Text style={{ color: meta.color }}>{meta.label}</Text>
             </Text>
-            <Text style={[styles.deviceMeta, dark && dl.deviceMeta]} numberOfLines={1}>
-              {item.last_activity_at ? `آخر نشاط ${formatDayTime(item.last_activity_at)}` : 'مفيش نشاط'}
+            <Text style={[dirStyles(baseStyles).deviceMeta, dark && dirStyles(baseDl).deviceMeta]} numberOfLines={1}>
+              {item.last_activity_at ? tf('آخر نشاط {}', formatDayTime(item.last_activity_at)) : t('مفيش نشاط')}
             </Text>
           </View>
         </View>
 
         {renamingId === item.id ? (
-          <View style={styles.renameRow}>
+          <View style={dirStyles(baseStyles).renameRow}>
             <TextInput
-              style={[styles.renameInput, dark && dl.renameInput]}
+              style={[dirStyles(baseStyles).renameInput, dark && dirStyles(baseDl).renameInput]}
               value={renameText}
               onChangeText={setRenameText}
-              placeholder="اسم الجهاز"
-              textAlign="right"
+              placeholder={t('اسم الجهاز')}
+              textAlign={isRTL() ? 'right' : 'left'}
               autoFocus
               onSubmitEditing={saveRename}
             />
-            <TouchableOpacity style={styles.renameSave} onPress={saveRename}>
-              <Text style={styles.renameSaveText}>حفظ</Text>
+            <TouchableOpacity style={dirStyles(baseStyles).renameSave} onPress={saveRename}>
+              <Text style={dirStyles(baseStyles).renameSaveText}>{t('حفظ')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
 
-        <View style={[styles.actionsRow, dark && dl.actionsRow]}>
-          <TouchableOpacity style={[styles.action, dark && dl.action]} disabled={busy} onPress={() => act(item.id, () => reconnectDevice(item.id), 'إعادة الاتصال فشلت')}>
+        <View style={[dirStyles(baseStyles).actionsRow, dark && dirStyles(baseDl).actionsRow]}>
+          <TouchableOpacity style={[dirStyles(baseStyles).action, dark && dirStyles(baseDl).action]} disabled={busy} onPress={() => act(item.id, () => reconnectDevice(item.id), t('إعادة الاتصال فشلت'))}>
             <Ionicons name="refresh" size={14} color={Colors.primaryDark} />
-            <Text style={styles.actionText}>إعادة اتصال</Text>
+            <Text style={dirStyles(baseStyles).actionText}>{t('إعادة اتصال')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.action, dark && dl.action]} disabled={busy} onPress={() => act(item.id, () => syncDeviceHistory(item.id), 'المزامنة فشلت')}>
+          <TouchableOpacity style={[dirStyles(baseStyles).action, dark && dirStyles(baseDl).action]} disabled={busy} onPress={() => act(item.id, () => syncDeviceHistory(item.id), t('المزامنة فشلت'))}>
             <Ionicons name="sync" size={14} color={Colors.primaryDark} />
-            <Text style={styles.actionText}>مزامنة</Text>
+            <Text style={dirStyles(baseStyles).actionText}>{t('مزامنة')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.action, dark && dl.action]} disabled={busy} onPress={() => { setRenamingId(item.id); setRenameText(item.device_name || ''); }}>
+          <TouchableOpacity style={[dirStyles(baseStyles).action, dark && dirStyles(baseDl).action]} disabled={busy} onPress={() => { setRenamingId(item.id); setRenameText(item.device_name || ''); }}>
             <Ionicons name="create-outline" size={14} color={Colors.primaryDark} />
-            <Text style={styles.actionText}>إعادة تسمية</Text>
+            <Text style={dirStyles(baseStyles).actionText}>{t('إعادة تسمية')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.action, dark && dl.action]} disabled={busy} onPress={() => act(item.id, () => disconnectDevice(item.id), 'الفصل فشل')}>
+          <TouchableOpacity style={[dirStyles(baseStyles).action, dark && dirStyles(baseDl).action]} disabled={busy} onPress={() => act(item.id, () => disconnectDevice(item.id), t('الفصل فشل'))}>
             <Ionicons name="power" size={14} color="#D97706" />
-            <Text style={[styles.actionText, { color: '#B45309' }]}>فصل</Text>
+            <Text style={[dirStyles(baseStyles).actionText, { color: '#B45309' }]}>{t('فصل')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.action, dark && dl.action]} disabled={busy} onPress={() => doDelete(item)}>
+          <TouchableOpacity style={[dirStyles(baseStyles).action, dark && dirStyles(baseDl).action]} disabled={busy} onPress={() => doDelete(item)}>
             <Ionicons name="trash-outline" size={14} color="#DC2626" />
-            <Text style={[styles.actionText, { color: '#DC2626' }]}>حذف</Text>
+            <Text style={[dirStyles(baseStyles).actionText, { color: '#DC2626' }]}>{t('حذف')}</Text>
           </TouchableOpacity>
         </View>
       </View>
     );
-  }, [busyId, renamingId, renameText, act, doDelete, saveRename, dark]);
+  }, [busyId, renamingId, renameText, act, doDelete, saveRename, dark,]);
 
   if (linking) return <DeviceLinkScreen onBack={() => { setLinking(false); void load('refresh'); }} />;
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="أجهزة الواتساب"
-        sub={`${devices.filter((d) => d.status === 'connected').length} متصل من ${devices.length}`}
+        title={t('أجهزة الواتساب')}
+        sub={tf('{} متصل من {}', devices.filter((d) => d.status === 'connected').length, devices.length)}
         onBack={onBack}
         icon="phone-portrait"
         iconColor="#6EE7B7"
@@ -167,9 +170,9 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
         }
       />
       {loading ? (
-        <LoadingCenter label="جاري تحميل الأجهزة..." />
+        <LoadingCenter label={t('جاري تحميل الأجهزة...')} />
       ) : devices.length === 0 ? (
-        <EmptyState icon="phone-portrait-outline" title="مفيش أجهزة" sub="اضغط + لربط أول جهاز واتساب" />
+        <EmptyState icon="phone-portrait-outline" title={t('مفيش أجهزة')} sub={t('اضغط + لربط أول جهاز واتساب')} />
       ) : (
         <FlatList
           data={devices}
@@ -184,7 +187,7 @@ export const DevicesScreen: React.FC<DevicesScreenProps> = ({ onBack }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   listContent: { paddingHorizontal: 12, paddingTop: 12, paddingBottom: 24 },
   addBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
@@ -243,7 +246,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   card: { backgroundColor: ChatDark.surface },
   deviceName: { color: ChatDark.text },

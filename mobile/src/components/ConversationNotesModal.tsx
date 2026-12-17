@@ -18,6 +18,7 @@ import { Conversation, ConversationNote } from '../types/crm';
 import { chatService } from '../services/chatService';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 interface ConversationNotesModalProps {
   conversation: Conversation | null;
@@ -36,9 +37,9 @@ const noteTime = (iso?: string | null) => {
     const isToday = d.toDateString() === now.toDateString();
     const hh = d.getHours();
     const mm = String(d.getMinutes()).padStart(2, '0');
-    const ampm = hh >= 12 ? 'م' : 'ص';
+    const ampm = hh >= 12 ? t('م') : t('ص');
     const h12 = hh % 12 || 12;
-    return `${isToday ? 'اليوم' : `${d.getDate()}/${d.getMonth() + 1}`} ${h12}:${mm} ${ampm}`;
+    return tf('{} {}:{} {}', isToday ? t('اليوم') : `${d.getDate()}/${d.getMonth() + 1}`, h12, mm, ampm);
   } catch {
     return '';
   }
@@ -51,6 +52,8 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
   onClose,
   onChanged,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [notes, setNotes] = useState<ConversationNote[]>([]);
@@ -97,7 +100,7 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
   const title =
     conversation.contact_name ||
     (conversation.contact_username ? `@${conversation.contact_username}` : null) ||
-    (conversation.contact_phone ? `+${conversation.contact_phone}` : 'عميل واتساب');
+    (conversation.contact_phone ? `+${conversation.contact_phone}` : t('عميل واتساب'));
 
   const canDelete = (n: ConversationNote) =>
     !isAgent || n.author?.id === currentUserId;
@@ -113,24 +116,24 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
         setDraft('');
       }
     } catch (err: any) {
-      Alert.alert('خطأ', err?.response?.data?.message || 'تعذر حفظ الملاحظة');
+      Alert.alert(t('خطأ'), err?.response?.data?.message || t('تعذر حفظ الملاحظة'));
     } finally {
       setSaving(false);
     }
   };
 
   const remove = (n: ConversationNote) => {
-    Alert.alert('حذف الملاحظة', 'متأكد إنك عايز تحذف الملاحظة دي؟', [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('حذف الملاحظة'), t('متأكد إنك عايز تحذف الملاحظة دي؟'), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'حذف',
+        text: t('حذف'),
         style: 'destructive',
         onPress: async () => {
           try {
             await chatService.deleteNote(n.id);
             setNotes((prev) => prev.filter((x) => x.id !== n.id));
           } catch (err: any) {
-            Alert.alert('خطأ', err?.response?.data?.message || 'تعذر حذف الملاحظة');
+            Alert.alert(t('خطأ'), err?.response?.data?.message || t('تعذر حذف الملاحظة'));
           }
         },
       },
@@ -146,9 +149,9 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
 
           <View style={[styles.header, dark && dl.header]}>
             <View style={styles.headerTextWrap}>
-              <Text style={[styles.title, dark && dl.title]}>ملاحظات داخلية</Text>
+              <Text style={[styles.title, dark && dl.title]}>{t('ملاحظات داخلية')}</Text>
               <Text style={[styles.subtitle, dark && dl.subtitle]} numberOfLines={1}>
-                {title} — بيشوفها كل الفريق
+                {title} {t('— بيشوفها كل الفريق')}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, dark && dl.closeBtn]} hitSlop={8}>
@@ -164,7 +167,7 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
             <View style={styles.centerBox}>
               <MaterialCommunityIcons name="note-text-outline" size={34} color={dark ? ChatDark.meta : '#8696A0'} />
               <Text style={[styles.emptyText, dark && dl.emptyText]}>
-                مفيش ملاحظات لسه — اكتب حاجة يعرفها اللي جاي في الشيفت بعدك
+                {t('مفيش ملاحظات لسه — اكتب حاجة يعرفها اللي جاي في الشيفت بعدك')}
               </Text>
             </View>
           ) : (
@@ -178,7 +181,7 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
                   <View style={styles.noteBodyWrap}>
                     <Text style={[styles.noteText, dark && dl.noteText]}>{item.body}</Text>
                     <Text style={[styles.noteMeta, dark && dl.noteMeta]}>
-                      {item.author?.name || 'فريق'} • {noteTime(item.created_at)}
+                      {item.author?.name || t('فريق')} • {noteTime(item.created_at)}
                     </Text>
                   </View>
                   {canDelete(item) && (
@@ -194,12 +197,12 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
           <View style={[styles.composer, dark && dl.composer]}>
             <TextInput
               style={[styles.input, dark && dl.input]}
-              placeholder="اكتب ملاحظة للفريق…"
+              placeholder={t('اكتب ملاحظة للفريق…')}
               placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               value={draft}
               onChangeText={setDraft}
               multiline
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
             <TouchableOpacity
               style={[styles.sendBtn, (!draft.trim() || saving) && styles.sendBtnDisabled]}
@@ -209,7 +212,7 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
               {saving ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Ionicons name="send" size={18} color="#FFFFFF" style={{ transform: [{ scaleX: -1 }] }} />
+                <Ionicons name="send" size={18} color="#FFFFFF" style={isRTL() ? { transform: [{ scaleX: -1 }] } : undefined} />
               )}
             </TouchableOpacity>
           </View>
@@ -219,7 +222,7 @@ export const ConversationNotesModal: React.FC<ConversationNotesModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(11, 20, 26, 0.52)',
@@ -360,7 +363,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   handle: { backgroundColor: ChatDark.hairline },
   header: { borderBottomColor: ChatDark.hairline },

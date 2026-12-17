@@ -19,6 +19,7 @@ import {
   waRegisterSubmitCode,
   waRegisterNewSessionId,
 } from '../services/waRegister';
+import { dirIcon, t, tf, useDirStyles } from '../services/i18n';
 
 interface WaRegisterScreenProps {
   onBack: () => void;
@@ -29,20 +30,22 @@ type Step = 'phone' | 'otp' | 'done';
 const friendlyReason = (raw: string): string => {
   const r = raw.toLowerCase();
   if (r.includes('temporarily_unavailable') || r.includes('rate')) {
-    return 'واتساب طلب مهلة — انتظر دقائق ثم أعد المحاولة';
+    return t('واتساب طلب مهلة — انتظر دقائق ثم أعد المحاولة');
   }
   if (r.includes('blocked')) {
-    return 'واتساب رفض الطلب من هذا الجهاز — جرّب لاحقاً أو من جهاز آخر';
+    return t('واتساب رفض الطلب من هذا الجهاز — جرّب لاحقاً أو من جهاز آخر');
   }
   if (r.includes('bad_param') || r.includes('bad_format') || r.includes('missing')) {
-    return 'صيغة الرقم غير صحيحة — استخدم الصيغة الدولية مثل 2015xxxxxxx';
+    return t('صيغة الرقم غير صحيحة — استخدم الصيغة الدولية مثل 2015xxxxxxx');
   }
-  if (r.includes('incorrect')) return 'الرمز غير صحيح';
-  if (r.includes('mismatch')) return 'الرمز لا يطابق الرقم';
+  if (r.includes('incorrect')) return t('الرمز غير صحيح');
+  if (r.includes('mismatch')) return t('الرمز لا يطابق الرقم');
   return raw;
 };
 
 export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [step, setStep] = useState<Step>('phone');
@@ -58,7 +61,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
   const sendCode = async () => {
     const normalized = phone.replace(/[^\d]/g, '');
     if (normalized.length < 8) {
-      setError('أدخل الرقم بالصيغة الدولية بدون + مثل 2015xxxxxxx');
+      setError(t('أدخل الرقم بالصيغة الدولية بدون + مثل 2015xxxxxxx'));
       return;
     }
     setBusy(true);
@@ -71,7 +74,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
       await waRegisterSendCode(sessionId, prepared.authkey, prepared.enc);
       setStep('otp');
     } catch (e) {
-      setError(friendlyReason(e instanceof Error ? e.message : 'فشل إرسال الرمز'));
+      setError(friendlyReason(e instanceof Error ? e.message : t('فشل إرسال الرمز')));
     } finally {
       setBusy(false);
     }
@@ -80,13 +83,13 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
   const confirmOtp = async () => {
     const code = otp.replace(/[^\d]/g, '');
     if (code.length !== 6) {
-      setError('أدخل رمز التحقق المكوّن من 6 أرقام');
+      setError(t('أدخل رمز التحقق المكوّن من 6 أرقام'));
       return;
     }
     const sessionId = sessionIdRef.current;
     const authkey = authkeyRef.current;
     if (!sessionId || !authkey) {
-      setError('انتهت الجلسة — أعد إدخال الرقم');
+      setError(t('انتهت الجلسة — أعد إدخال الرقم'));
       setStep('phone');
       return;
     }
@@ -98,7 +101,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
       setResult({ phoneNumber: res.phoneNumber as string, me: res.me as string });
       setStep('done');
     } catch (e) {
-      setError(friendlyReason(e instanceof Error ? e.message : 'فشل تأكيد الرمز'));
+      setError(friendlyReason(e instanceof Error ? e.message : t('فشل تأكيد الرمز')));
     } finally {
       setBusy(false);
     }
@@ -108,9 +111,9 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
     <View style={styles.safeArea}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+          <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={24} color="#FFFFFF" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>تسجيل رقم واتساب</Text>
+        <Text style={styles.headerTitle}>{t('تسجيل رقم واتساب')}</Text>
         <View style={{ width: 32 }} />
       </View>
 
@@ -124,15 +127,15 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
             <MaterialCommunityIcons name="whatsapp" size={38} color="#25D366" />
           </View>
           <Text style={[styles.heroTitle, dark && dl.heroTitle]}>
-            {step === 'done' ? 'اكتمل التسجيل' : 'تسجيل رقم على المنصة'}
+            {step === 'done' ? t('اكتمل التسجيل') : t('تسجيل رقم على المنصة')}
           </Text>
           <Text style={[styles.heroSub, dark && dl.heroSub]}>
             {step === 'phone' &&
-              'سجّل رقم العميل كجهاز واتساب أساسي داخل المنصة. إن كان الرقم مسجلاً على هاتف آخر سيتم نقله تلقائياً بعد تأكيد الرمز.'}
+              t('سجّل رقم العميل كجهاز واتساب أساسي داخل المنصة. إن كان الرقم مسجلاً على هاتف آخر سيتم نقله تلقائياً بعد تأكيد الرمز.')}
             {step === 'otp' &&
-              `أُرسل رمز التحقق إلى ${phone} — أدخله خلال دقائق لإتمام التسجيل.`}
+              tf('أُرسل رمز التحقق إلى {} — أدخله خلال دقائق لإتمام التسجيل.', phone)}
             {step === 'done' &&
-              'الرقم أصبح مسجلاً على المنصة والاتصال جارٍ الآن — ستظهر المحادثات في القائمة فور اكتمال المزامنة.'}
+              t('الرقم أصبح مسجلاً على المنصة والاتصال جارٍ الآن — ستظهر المحادثات في القائمة فور اكتمال المزامنة.')}
           </Text>
         </View>
 
@@ -145,7 +148,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
 
         {step === 'phone' && (
           <View style={[styles.card, dark && dl.card]}>
-            <Text style={[styles.label, dark && dl.label]}>رقم الهاتف بالصيغة الدولية</Text>
+            <Text style={[styles.label, dark && dl.label]}>{t('رقم الهاتف بالصيغة الدولية')}</Text>
             <View style={[styles.inputRow, dark && dl.inputRow]}>
               <Text style={[styles.plus, dark && dl.plus]}>+</Text>
               <TextInput
@@ -160,7 +163,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
               />
             </View>
             <Text style={[styles.hint, dark && dl.hint]}>
-              بدون + أو أصفاف بادئة — الرقم سيصله رمز SMS على شريحته.
+              {t('بدون + أو أصفاف بادئة — الرقم سيصله رمز SMS على شريحته.')}
             </Text>
 
             <TouchableOpacity
@@ -171,7 +174,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
               {busy ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.primaryBtnText}>إرسال رمز التحقق</Text>
+                <Text style={styles.primaryBtnText}>{t('إرسال رمز التحقق')}</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -179,7 +182,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
 
         {step === 'otp' && (
           <View style={[styles.card, dark && dl.card]}>
-            <Text style={[styles.label, dark && dl.label]}>رمز التحقق (6 أرقام)</Text>
+            <Text style={[styles.label, dark && dl.label]}>{t('رمز التحقق (6 أرقام)')}</Text>
             <TextInput
               style={[styles.input, dark && dl.input, styles.otpInput, dark && dl.otpInput]}
               value={otp}
@@ -200,7 +203,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
               {busy ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
-                <Text style={styles.primaryBtnText}>تأكيد التسجيل</Text>
+                <Text style={styles.primaryBtnText}>{t('تأكيد التسجيل')}</Text>
               )}
             </TouchableOpacity>
 
@@ -213,7 +216,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
               }}
               disabled={busy}
             >
-              <Text style={styles.linkBtnText}>تغيير الرقم أو إعادة الإرسال</Text>
+              <Text style={styles.linkBtnText}>{t('تغيير الرقم أو إعادة الإرسال')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -225,7 +228,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
               <Text style={[styles.doneText, dark && dl.doneText]}>{result?.phoneNumber || phone}</Text>
             </View>
             {result?.me ? (
-              <Text style={[styles.doneSub, dark && dl.doneSub]}>معرّف الحساب: {result.me}</Text>
+              <Text style={[styles.doneSub, dark && dl.doneSub]}>{t('معرّف الحساب:')} {result.me}</Text>
             ) : null}
 
             <TouchableOpacity
@@ -238,11 +241,11 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
                 setError(null);
               }}
             >
-              <Text style={styles.primaryBtnText}>تسجيل رقم آخر</Text>
+              <Text style={styles.primaryBtnText}>{t('تسجيل رقم آخر')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.linkBtn} onPress={onBack}>
-              <Text style={styles.linkBtnText}>العودة للمحادثات</Text>
+              <Text style={styles.linkBtnText}>{t('العودة للمحادثات')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -250,8 +253,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
         <View style={styles.noteBox}>
           <Ionicons name="information-circle-outline" size={16} color={dark ? ChatDark.textSub : '#667781'} />
           <Text style={[styles.noteText, dark && dl.noteText]}>
-            التسجيل يجعل المنصة الجهاز الأساسي لهذا الرقم — أي جهاز واتساب آخر
-            كان مسجلاً به الرقم سيتم تسجيل خروجه تلقائياً عند اكتمال التسجيل.
+            {t('التسجيل يجعل المنصة الجهاز الأساسي لهذا الرقم — أي جهاز واتساب آخر كان مسجلاً به الرقم سيتم تسجيل خروجه تلقائياً عند اكتمال التسجيل.')}
           </Text>
         </View>
       </ScrollView>
@@ -259,7 +261,7 @@ export const WaRegisterScreen: React.FC<WaRegisterScreenProps> = ({ onBack }) =>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.headerBg,
@@ -448,7 +450,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   content: { backgroundColor: ChatDark.bg },
   hero: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.hairline },
   heroTitle: { color: ChatDark.text },

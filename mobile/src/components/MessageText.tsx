@@ -2,6 +2,7 @@ import React, { useCallback, useMemo } from 'react';
 import { Text, StyleSheet, Linking } from 'react-native';
 import { MentionRef } from '../types/crm';
 import { ChatDark } from '../constants/theme';
+import { dirStyles, useDirStyles } from '../services/i18n';
 
 const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
 const IS_URL_RE = /^(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)$/i;
@@ -42,6 +43,7 @@ interface Props {
 /** Renders message text with tappable links and WhatsApp-style formatting
  *  (*bold*, _italic_, ~strike~, ```mono```). */
 const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style, mentions, onPressMention, onPressPhone, dark = false }) => {
+  const styles = useDirStyles(baseStyles);
   const openUrl = useCallback((url: string) => {
     const href = url.startsWith('http') ? url : `https://${url}`;
     Linking.openURL(href).catch(() => {});
@@ -76,7 +78,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
         out.push(
           <Text
             key={`${keyPrefix}-p${start}`}
-            style={[styles.link, { color: linkColor }]}
+            style={[dirStyles(baseStyles).link, { color: linkColor }]}
             onPress={() => onPressPhone(digits)}
             suppressHighlighting={false}
           >
@@ -102,28 +104,28 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
 
         if (chunk.length > 2 && chunk.startsWith('*') && chunk.endsWith('*')) {
           return (
-            <Text key={key} style={styles.bold}>
+            <Text key={key} style={dirStyles(baseStyles).bold}>
               {chunk.slice(1, -1)}
             </Text>
           );
         }
         if (chunk.length > 2 && chunk.startsWith('_') && chunk.endsWith('_')) {
           return (
-            <Text key={key} style={styles.italic}>
+            <Text key={key} style={dirStyles(baseStyles).italic}>
               {chunk.slice(1, -1)}
             </Text>
           );
         }
         if (chunk.length > 2 && chunk.startsWith('~') && chunk.endsWith('~')) {
           return (
-            <Text key={key} style={styles.strike}>
+            <Text key={key} style={dirStyles(baseStyles).strike}>
               {chunk.slice(1, -1)}
             </Text>
           );
         }
         if (chunk.length > 5 && chunk.startsWith('```') && chunk.endsWith('```')) {
           return (
-            <Text key={key} style={[styles.mono, dark && styles.monoDark]}>
+            <Text key={key} style={[dirStyles(baseStyles).mono, dark && dirStyles(baseStyles).monoDark]}>
               {chunk.slice(3, -3)}
             </Text>
           );
@@ -143,7 +145,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
               ? `@⁦+${mention.phone}⁩`
               : `⁦${piece}⁩`;
           return (
-            <Text key={mkey} style={[styles.mention, dark && styles.mentionDark]} onPress={() => onPressMention?.(mention)}>
+            <Text key={mkey} style={[dirStyles(baseStyles).mention, dark && dirStyles(baseStyles).mentionDark]} onPress={() => onPressMention?.(mention)}>
               {label}
             </Text>
           );
@@ -157,7 +159,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
         result.push(
           <Text
             key={`url-${idx}`}
-            style={[styles.link, { color: linkColor }]}
+            style={[dirStyles(baseStyles).link, { color: linkColor }]}
             onPress={() => openUrl(part)}
             suppressHighlighting={false}
           >
@@ -180,13 +182,13 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   text: {
     fontSize: 15,
     color: '#111B21',
     lineHeight: 21,
     textAlign: 'right',
-    writingDirection: 'rtl',
+    writingDirection: 'auto',
   },
   textDark: {
     color: ChatDark.text,

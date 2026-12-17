@@ -195,6 +195,10 @@ export interface Message {
       inviteCode?: string;
       inviteExpiration?: number;
     } | null;
+    /** Reply-to-a-status (incoming replies + phone echoes) — status card. */
+    status_quote?: StatusQuoteRef | null;
+    /** CRM-sent status reply (replyStatus endpoint) — same card. */
+    status_reply?: StatusQuoteRef | null;
   } | null;
   local_uri?: string | null;
   upload_progress?: number | null;
@@ -378,7 +382,7 @@ export interface StatusItem {
   poster_name?: string | null;
   poster_avatar?: string | null;
   is_mine: boolean;
-  type: 'text' | 'image' | 'video' | 'audio' | string;
+  type: 'text' | 'image' | 'video' | 'audio' | 'voice' | string;
   body?: string | null;
   media_url?: string | null;
   media_mime_type?: string | null;
@@ -387,6 +391,23 @@ export interface StatusItem {
   expires_at?: string | null;
   deleted_at?: string | null;
   viewed_at?: string | null;
+  // Our own emoji on someone else's story (❤️ like or a reaction).
+  my_reaction?: string | null;
+  // منشن/خلفية النص لحالاتنا النصية — stored in audience/meta on post.
+  background_color?: string | null;
+  font?: number | null;
+}
+
+// Status reference embedded on a chat message that replied to a story —
+// drives the "الحالة" quote card + tap-to-open deep link.
+export interface StatusQuoteRef {
+  status_id?: number | null;
+  is_mine?: boolean;
+  type?: string | null;
+  body?: string | null;
+  media_url?: string | null;
+  poster_name?: string | null;
+  deleted_at?: string | null;
 }
 
 // One contact's ring — ordered newest-first like the backend returns.
@@ -409,6 +430,25 @@ export interface StatusesResponse {
   mine_has_more?: boolean;
   recent: StatusGroup[];
   viewed: StatusGroup[];
+  muted: StatusGroup[];
+  // Posting session's audience setting — the composer preselects it.
+  my_privacy?: StatusPrivacy | null;
+}
+
+// WhatsApp's "خصوصية الحالة" — contacts / contacts-except / share-with-only.
+export interface StatusPrivacy {
+  mode: 'contacts' | 'except' | 'only';
+  list: string[];
+}
+
+// One row of the "شوهدت من N" sheet for our own stories.
+export interface StatusViewerRow {
+  viewer_phone: string;
+  name: string;
+  avatar?: string | null;
+  viewed_at?: string | null;
+  liked_at?: string | null;
+  reaction?: string | null;
 }
 
 export interface StatusItemsResponse {

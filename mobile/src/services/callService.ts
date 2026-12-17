@@ -16,6 +16,7 @@
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { Alert } from 'react-native';
 import { apiClient } from './api';
+import { t } from './i18n';
 
 // react-native-audio-api is a native module — a plain import crashes the
 // whole bundle when the running binary predates the library (Expo Go, old
@@ -352,7 +353,7 @@ class CallService {
     try {
       if (!RNAUDIO_AVAILABLE) {
         this.set(INITIAL);
-        Alert.alert('المكالمات', 'المكالمات الصوتية تحتاج تحديث التطبيق لآخر إصدار');
+        Alert.alert(t('المكالمات'), t('المكالمات الصوتية تحتاج تحديث التطبيق لآخر إصدار'));
         return;
       }
       // open the audio pipe in parallel with the REST dial walk (10-40 s)
@@ -361,13 +362,13 @@ class CallService {
       if (!res.data?.ok) {
         await this.teardown();
         this.set(INITIAL);
-        Alert.alert('فشل المكالمة', res.data?.err || 'فشل بدء المكالمة');
+        Alert.alert(t('فشل المكالمة'), res.data?.err || t('فشل بدء المكالمة'));
         return;
       }
     } catch (e: any) {
       await this.teardown();
       this.set(INITIAL);
-      Alert.alert('فشل المكالمة', e.response?.data?.err || e.response?.data?.message || 'فشل بدء المكالمة');
+      Alert.alert(t('فشل المكالمة'), e.response?.data?.err || e.response?.data?.message || t('فشل بدء المكالمة'));
     }
   }
 
@@ -380,7 +381,7 @@ class CallService {
         await apiClient.post('/crm/call/reject').catch(() => {});
         await this.teardown();
         this.set(INITIAL);
-        Alert.alert('المكالمات', 'المكالمات الصوتية تحتاج تحديث التطبيق لآخر إصدار');
+        Alert.alert(t('المكالمات'), t('المكالمات الصوتية تحتاج تحديث التطبيق لآخر إصدار'));
         return;
       }
       await this.ensureMedia();
@@ -388,7 +389,7 @@ class CallService {
     } catch (e: any) {
       await this.teardown();
       this.set(INITIAL);
-      Alert.alert('فشل المكالمة', e.response?.data?.message || 'تعذر الرد');
+      Alert.alert(t('فشل المكالمة'), e.response?.data?.message || t('تعذر الرد'));
     }
   }
 

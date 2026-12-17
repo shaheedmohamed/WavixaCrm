@@ -23,6 +23,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { PendingMedia } from './MediaComposerModal';
 import { ChatDark } from '../constants/theme';
+import { t, useDirStyles } from '../services/i18n';
 
 interface RecentItem {
   id: string;
@@ -58,6 +59,7 @@ const RecentThumb = React.memo(function RecentThumb({
   item: RecentItem;
   onPress: () => void;
 }) {
+  const styles = useDirStyles(baseStyles);
     const [thumb, setThumb] = useState(item.isVideo ? null : item.thumbUri);
 
     useEffect(() => {
@@ -123,6 +125,7 @@ const CameraCaptureBody: React.FC<{
   onCaptured: (media: PendingMedia) => void;
   onCapturedQueue?: (items: PendingMedia[]) => void;
 }> = ({ paused, onClose, onCaptured, onCapturedQueue }) => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const cameraRef = useRef<CameraView>(null);
 
@@ -392,10 +395,10 @@ const CameraCaptureBody: React.FC<{
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.permFallback]}>
             <Ionicons name="camera-outline" size={56} color="#8696A0" />
-            <Text style={styles.permText}>الكاميرا محتاجة إذن عشان تشتغل</Text>
+            <Text style={styles.permText}>{t('الكاميرا محتاجة إذن عشان تشتغل')}</Text>
             {camPerm?.canAskAgain !== false && (
               <TouchableOpacity style={styles.permBtn} onPress={() => requestCamPerm()}>
-                <Text style={styles.permBtnText}>السماح بالكاميرا</Text>
+                <Text style={styles.permBtnText}>{t('السماح بالكاميرا')}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -474,7 +477,7 @@ const CameraCaptureBody: React.FC<{
             {(['video', 'photo'] as const).map((m) => (
               <TouchableOpacity key={m} onPress={() => setMode(m)} activeOpacity={0.7}>
                 <Text style={[styles.modeText, mode === m && styles.modeTextActive]}>
-                  {m === 'photo' ? 'صورة' : 'فيديو'}
+                  {m === 'photo' ? t('صورة') : t('فيديو')}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -486,7 +489,7 @@ const CameraCaptureBody: React.FC<{
 
 const THUMB = 54;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   permFallback: {
     alignItems: 'center',

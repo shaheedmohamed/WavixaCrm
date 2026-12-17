@@ -30,6 +30,7 @@ import {
   mediaSrc,
   videoThumbSrc,
 } from '../services/media';
+import { dirIcon, dirStyles, t, tf, useDirStyles } from '../services/i18n';
 
 interface StarredMessagesScreenProps {
   onBack: () => void;
@@ -37,11 +38,11 @@ interface StarredMessagesScreenProps {
 }
 
 const chatTitleOf = (conv?: Conversation | null): string => {
-  if (!conv) return 'محادثة';
+  if (!conv) return t('محادثة');
   return (
     conv.contact_name ||
     (conv.contact_username ? `@${conv.contact_username}` : null) ||
-    (conv.contact_phone ? `+${conv.contact_phone}` : 'عميل')
+    (conv.contact_phone ? `+${conv.contact_phone}` : t('عميل'))
   );
 };
 
@@ -56,12 +57,12 @@ const formatDayTime = (iso?: string | null): string => {
       date.getFullYear() === now.getFullYear();
     let hours = date.getHours();
     const minutes = date.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'م' : 'ص';
+    const ampm = hours >= 12 ? t('م') : t('ص');
     hours = hours % 12 || 12;
     const hm = `${hours}:${minutes} ${ampm}`;
     if (isToday) return hm;
     const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
-    if (diffDays === 1) return `أمس ${hm}`;
+    if (diffDays === 1) return tf('أمس {}', hm);
     const y = date.getFullYear();
     const mo = (date.getMonth() + 1).toString().padStart(2, '0');
     const d = date.getDate().toString().padStart(2, '0');
@@ -76,45 +77,47 @@ type IconName = keyof typeof Ionicons.glyphMap;
 const typeIcon = (type?: string): { icon: IconName | ''; label: string } => {
   switch (type) {
     case 'image':
-      return { icon: 'image-outline', label: 'صورة' };
+      return { icon: 'image-outline', label: t('صورة') };
     case 'video':
-      return { icon: 'videocam-outline', label: 'فيديو' };
+      return { icon: 'videocam-outline', label: t('فيديو') };
     case 'audio':
     case 'voice':
     case 'ptt':
-      return { icon: 'mic-outline', label: 'رسالة صوتية' };
+      return { icon: 'mic-outline', label: t('رسالة صوتية') };
     case 'document':
-      return { icon: 'document-outline', label: 'مستند' };
+      return { icon: 'document-outline', label: t('مستند') };
     case 'sticker':
-      return { icon: 'happy-outline', label: 'ملصق' };
+      return { icon: 'happy-outline', label: t('ملصق') };
     case 'location':
-      return { icon: 'location-outline', label: 'موقع' };
+      return { icon: 'location-outline', label: t('موقع') };
     case 'contact':
-      return { icon: 'person-outline', label: 'جهة اتصال' };
+      return { icon: 'person-outline', label: t('جهة اتصال') };
     default:
       return { icon: '', label: '' };
   }
 };
 
 const previewText = (item: StarredMessageItem): { icon: IconName | ''; text: string } => {
-  const t = typeIcon(item.message_type);
+  const ti = typeIcon(item.message_type);
   const body = (item.message || '').trim();
   const caption = (item.media_caption || '').trim();
-  if (t.icon) {
-    return { icon: t.icon, text: caption || t.label };
+  if (ti.icon) {
+    return { icon: ti.icon, text: caption || ti.label };
   }
-  return { icon: '', text: body || 'رسالة' };
+  return { icon: '', text: body || t('رسالة') };
 };
 
 /** WhatsApp-style media thumbnail at the row's trailing edge — real image
  *  previews for photos, poster+duration pill for videos, a colored ext
  *  card for documents and a mic tile for voice notes. */
 const StarredThumb: React.FC<{ item: StarredMessageItem; token: string | null }> = ({ item, token }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
-  const t = item.message_type;
+  const mt = item.message_type;
 
-  if (t === 'image' || t === 'sticker' || t === 'video') {
-    const poster = t === 'video' ? videoThumbSrc(item, token) : null;
+  if (mt === 'image' || mt === 'sticker' || mt === 'video') {
+    const poster = mt === 'video' ? videoThumbSrc(item, token) : null;
     const uri = poster || mediaSrc(item, token);
     return (
       <View style={styles.thumbWrap}>
@@ -123,17 +126,17 @@ const StarredThumb: React.FC<{ item: StarredMessageItem; token: string | null }>
         ) : (
           <View style={[styles.thumb, dark && dl.thumb, styles.thumbEmpty]}>
             <Ionicons
-              name={t === 'video' ? 'videocam-outline' : 'image-outline'}
+              name={mt === 'video' ? 'videocam-outline' : 'image-outline'}
               size={20}
               color={dark ? ChatDark.meta : '#8696A0'}
             />
           </View>
         )}
-        {t === 'video' ? (
+        {mt === 'video' ? (
           <View style={styles.thumbVideoPill}>
             <Ionicons name="videocam" size={10} color="#FFFFFF" />
             <Text style={styles.thumbVideoText}>
-              {item.media_meta?.seconds ? formatAudioSeconds(item.media_meta.seconds) : 'فيديو'}
+              {item.media_meta?.seconds ? formatAudioSeconds(item.media_meta.seconds) : t('فيديو')}
             </Text>
           </View>
         ) : null}
@@ -162,7 +165,7 @@ const StarredThumb: React.FC<{ item: StarredMessageItem; token: string | null }>
     );
   }
 
-  if (t === 'location') {
+  if (mt === 'location') {
     return (
       <View style={[styles.thumb, dark && dl.thumb, styles.mapThumb]}>
         <Ionicons name="location" size={22} color="#00A884" />
@@ -177,6 +180,8 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
   onBack,
   onOpenMessage,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const { token } = useAuth();
@@ -248,11 +253,11 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
     setHeader(
       selectionMode
         ? {
-            title: `${selectedIds.size} محددة`,
-            sub: 'دوس على الرسايل لتحديدها أو إلغائها',
+            title: tf('{} محددة', selectedIds.size),
+            sub: t('دوس على الرسايل لتحديدها أو إلغائها'),
             onBack: exitSelection,
             right: (
-              <TouchableOpacity onPress={handleToggleSelectAll} style={styles.selectAllBtn} hitSlop={8}>
+              <TouchableOpacity onPress={handleToggleSelectAll} style={dirStyles(baseStyles).selectAllBtn} hitSlop={8}>
                 <MaterialCommunityIcons
                   name={
                     items.length > 0 && selectedIds.size === items.length
@@ -266,10 +271,10 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
             ),
           }
         : {
-            title: 'الرسائل المميزة',
-            sub: items.length > 0 ? `${items.length} رسالة` : 'كل الرسائل المميزة بنجمة في النظام',
+            title: t('الرسائل المميزة'),
+            sub: items.length > 0 ? tf('{} رسالة', items.length) : t('كل الرسائل المميزة بنجمة في النظام'),
             onBack,
-            right: <Ionicons name="star" size={22} color="#FBBF24" style={styles.headerStar} />,
+            right: <Ionicons name="star" size={22} color="#FBBF24" style={dirStyles(baseStyles).headerStar} />,
           }
     );
     return () => setHeader(null);
@@ -297,7 +302,7 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
     setUnstarring(false);
     exitSelection();
     if (failed > 0) {
-      Alert.alert('تنبيه', `تعذر إزالة التمييز من ${failed} رسالة — حاول مرة أخرى`);
+      Alert.alert(t('تنبيه'), tf('تعذر إزالة التمييز من {} رسالة — حاول مرة أخرى', failed));
     }
   }, [unstarring, selectedIds, items, exitSelection]);
 
@@ -339,22 +344,22 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
       const isSelected = selectedIds.has(String(item.id));
       const senderLabel =
         item.direction === 'outgoing'
-          ? 'أنت'
+          ? t('أنت')
           : item.sender_name ||
             (conv?.is_group ? title : null) ||
             title;
 
       return (
         <TouchableOpacity
-          style={[styles.row, dark && dl.row, isSelected && (dark ? dl.rowSelected : styles.rowSelected)]}
+          style={[dirStyles(baseStyles).row, dark && dirStyles(baseDl).row, isSelected && (dark ? dirStyles(baseDl).rowSelected : dirStyles(baseStyles).rowSelected)]}
           activeOpacity={0.65}
           onPress={() => handleRowPress(item)}
           onLongPress={() => handleRowLongPress(item)}
           delayLongPress={280}
         >
-          <View style={styles.rowInner}>
+          <View style={dirStyles(baseStyles).rowInner}>
             {selectionMode && (
-              <View style={[styles.selectCircle, dark && dl.selectCircle, isSelected && styles.selectCircleActive]}>
+              <View style={[dirStyles(baseStyles).selectCircle, dark && dirStyles(baseDl).selectCircle, isSelected && dirStyles(baseStyles).selectCircleActive]}>
                 {isSelected && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
               </View>
             )}
@@ -369,33 +374,33 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
               size={46}
             />
 
-            <View style={styles.rowBody}>
-              <View style={styles.rowTop}>
-                <Text style={[styles.chatTitle, dark && dl.chatTitle]} numberOfLines={1}>
+            <View style={dirStyles(baseStyles).rowBody}>
+              <View style={dirStyles(baseStyles).rowTop}>
+                <Text style={[dirStyles(baseStyles).chatTitle, dark && dirStyles(baseDl).chatTitle]} numberOfLines={1}>
                   {title}
-                  {conv?.is_group ? '  (مجموعة)' : ''}
+                  {conv?.is_group ? t('  (مجموعة)') : ''}
                 </Text>
-                <Text style={[styles.timeText, dark && dl.timeText]}>{formatDayTime(item.timestamp)}</Text>
+                <Text style={[dirStyles(baseStyles).timeText, dark && dirStyles(baseDl).timeText]}>{formatDayTime(item.timestamp)}</Text>
               </View>
 
-              <View style={styles.previewRow}>
+              <View style={dirStyles(baseStyles).previewRow}>
                 {preview.icon ? (
                   <Ionicons
                     name={preview.icon}
                     size={15}
                     color={dark ? ChatDark.textSub : '#667781'}
-                    style={styles.previewIcon}
+                    style={dirStyles(baseStyles).previewIcon}
                   />
                 ) : null}
-                <Text style={[styles.previewText, dark && dl.previewText]} numberOfLines={2}>
+                <Text style={[dirStyles(baseStyles).previewText, dark && dirStyles(baseDl).previewText]} numberOfLines={2}>
                   {senderLabel}: {preview.text}
                 </Text>
               </View>
 
-              <View style={styles.starMetaRow}>
+              <View style={dirStyles(baseStyles).starMetaRow}>
                 <Ionicons name="star" size={11} color="#F59E0B" />
-                <Text style={[styles.starMetaText, dark && dl.starMetaText]} numberOfLines={1}>
-                  {item.starred_by?.name ? `ميّزها ${item.starred_by.name}` : 'رسالة مميزة'}
+                <Text style={[dirStyles(baseStyles).starMetaText, dark && dirStyles(baseDl).starMetaText]} numberOfLines={1}>
+                  {item.starred_by?.name ? tf('ميّزها {}', item.starred_by.name) : t('رسالة مميزة')}
                   {item.starred_at ? ` • ${formatDayTime(item.starred_at)}` : ''}
                 </Text>
               </View>
@@ -404,13 +409,13 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
             <StarredThumb item={item} token={token} />
 
             {!selectionMode && (
-              <Ionicons name="chevron-back" size={17} color={dark ? ChatDark.meta : '#C2C9CE'} />
+              <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={17} color={dark ? ChatDark.meta : '#C2C9CE'} />
             )}
           </View>
         </TouchableOpacity>
       );
     },
-    [handleRowPress, handleRowLongPress, selectionMode, selectedIds, token, dark]
+    [handleRowPress, handleRowLongPress, selectionMode, selectedIds, token, dark,]
   );
 
   return (
@@ -422,16 +427,16 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
       {loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الرسائل المميزة...</Text>
+          <Text style={[styles.centerText, dark && dl.centerText]}>{t('جاري تحميل الرسائل المميزة...')}</Text>
         </View>
       ) : items.length === 0 ? (
         <View style={styles.centerBox}>
           <View style={[styles.emptyStarWrap, dark && dl.emptyStarWrap]}>
             <Ionicons name="star-outline" size={44} color={dark ? ChatDark.meta : '#C2C9CE'} />
           </View>
-          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد رسائل مميزة</Text>
+          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>{t('لا توجد رسائل مميزة')}</Text>
           <Text style={[styles.emptySub, dark && dl.emptySub]}>
-            اضغط مطولًا على أي رسالة داخل المحادثة ثم اختر «تمييز بنجمة» لتظهر هنا
+            {t('اضغط مطولًا على أي رسالة داخل المحادثة ثم اختر «تمييز بنجمة» لتظهر هنا')}
           </Text>
         </View>
       ) : (
@@ -471,7 +476,7 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
               <>
                 <MaterialCommunityIcons name="star-off" size={19} color="#FFFFFF" />
                 <Text style={styles.unstarBtnText}>
-                  إزالة التمييز ({selectedIds.size})
+                  {t('إزالة التمييز (')}{selectedIds.size})
                 </Text>
               </>
             )}
@@ -482,7 +487,7 @@ export const StarredMessagesScreen: React.FC<StarredMessagesScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F0F2F5',
@@ -730,7 +735,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   centerText: { color: ChatDark.textSub },
   emptyStarWrap: { backgroundColor: ChatDark.surface },

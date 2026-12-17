@@ -33,6 +33,7 @@ import { RatingsScreen } from './RatingsScreen';
 import { Conversation } from '../../types/crm';
 import { SupportModal } from '../../components/SupportModal';
 import { getDevices, getWaitingConversations, listAlerts } from '../../services/managerService';
+import { dirIcon, dirStyles, t, tf, useDirStyles } from '../../services/i18n';
 
 export type ManagerRoute =
   | 'hub'
@@ -71,47 +72,47 @@ interface Tile {
 }
 
 const TEAM_TILES: Tile[] = [
-  { route: 'team', label: 'مراقبة الفريق', sub: 'أداء مباشر + توزيع', icon: 'pulse', color: '#0F766E', bg: '#CCFBF1' },
-  { route: 'waiting', label: 'صالة الانتظار', sub: 'كل المستني + توزيع تلقائي', icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2' },
-  { route: 'agents', label: 'الموظفون', sub: 'إضافة وتعديل وحذف', icon: 'people', color: '#1D4ED8', bg: '#DBEAFE' },
-  { route: 'alerts', label: 'إشعارات المدير', sub: 'تنبيهات استباقية', icon: 'notifications', color: '#B45309', bg: '#FEF3C7' },
-  { route: 'report', label: 'تقرير اليوم', sub: 'ملخص الأداء اليومي', icon: 'bar-chart', color: '#6D28D9', bg: '#EDE9FE' },
-  { route: 'ratings', label: 'تقييمات الموظفين', sub: 'ترتيب حسب النجوم', icon: 'star', color: '#B45309', bg: '#FEF3C7' },
+  { route: 'team', label: t('مراقبة الفريق'), sub: t('أداء مباشر + توزيع'), icon: 'pulse', color: '#0F766E', bg: '#CCFBF1' },
+  { route: 'waiting', label: t('صالة الانتظار'), sub: t('كل المستني + توزيع تلقائي'), icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2' },
+  { route: 'agents', label: t('الموظفون'), sub: t('إضافة وتعديل وحذف'), icon: 'people', color: '#1D4ED8', bg: '#DBEAFE' },
+  { route: 'alerts', label: t('إشعارات المدير'), sub: t('تنبيهات استباقية'), icon: 'notifications', color: '#B45309', bg: '#FEF3C7' },
+  { route: 'report', label: t('تقرير اليوم'), sub: t('ملخص الأداء اليومي'), icon: 'bar-chart', color: '#6D28D9', bg: '#EDE9FE' },
+  { route: 'ratings', label: t('تقييمات الموظفين'), sub: t('ترتيب حسب النجوم'), icon: 'star', color: '#B45309', bg: '#FEF3C7' },
 ];
 
 const SYSTEM_TILES: Tile[] = [
-  { route: 'devices', label: 'أجهزة الواتساب', sub: 'حالة وإعادة اتصال', icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5' },
-  { route: 'autoreply', label: 'الرد التلقائي', sub: 'البوت والقواعد', icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE' },
-  { route: 'contacts', label: 'جهات الاتصال', sub: 'دليل العملاء', icon: 'book', color: '#9F1239', bg: '#FFE4E6' },
-  { route: 'origins', label: 'خريطة العملاء', sub: 'توزيع جغرافي', icon: 'earth', color: '#374151', bg: '#E5E7EB' },
-  { route: 'link', label: 'ربط رقم جديد', sub: 'QR أو كود تليفون', icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE' },
-  { route: 'apikeys', label: 'مفاتيح API', sub: 'تكامل خارجي', icon: 'key', color: '#4F46E5', bg: '#E0E7FF' },
-  { route: 'plans', label: 'الباقات والاشتراك', sub: 'الخطة والإضافات', icon: 'diamond', color: '#9333EA', bg: '#F3E8FF' },
+  { route: 'devices', label: t('أجهزة الواتساب'), sub: t('حالة وإعادة اتصال'), icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5' },
+  { route: 'autoreply', label: t('الرد التلقائي'), sub: t('البوت والقواعد'), icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE' },
+  { route: 'contacts', label: t('جهات الاتصال'), sub: t('دليل العملاء'), icon: 'book', color: '#9F1239', bg: '#FFE4E6' },
+  { route: 'origins', label: t('خريطة العملاء'), sub: t('توزيع جغرافي'), icon: 'earth', color: '#374151', bg: '#E5E7EB' },
+  { route: 'link', label: t('ربط رقم جديد'), sub: t('QR أو كود تليفون'), icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE' },
+  { route: 'apikeys', label: t('مفاتيح API'), sub: t('تكامل خارجي'), icon: 'key', color: '#4F46E5', bg: '#E0E7FF' },
+  { route: 'plans', label: t('الباقات والاشتراك'), sub: t('الخطة والإضافات'), icon: 'diamond', color: '#9333EA', bg: '#F3E8FF' },
 ];
 
 const ADMIN_TILES: Tile[] = [
-  { route: 'admin', label: 'كونسول المنصة', sub: 'العملاء والأجهزة', icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', adminOnly: true },
-  { route: 'audit', label: 'سجل التدقيق', sub: 'مين عمل إيه', icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', adminOnly: true },
-  { route: 'logins', label: 'سجل الدخول', sub: 'أمان الحسابات', icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', adminOnly: true },
+  { route: 'admin', label: t('كونسول المنصة'), sub: t('العملاء والأجهزة'), icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', adminOnly: true },
+  { route: 'audit', label: t('سجل التدقيق'), sub: t('مين عمل إيه'), icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', adminOnly: true },
+  { route: 'logins', label: t('سجل الدخول'), sub: t('أمان الحسابات'), icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', adminOnly: true },
 ];
 
 const renderRow = (tile: Tile, badge: number | undefined, last: boolean, onPress: () => void, dark: boolean) => (
   <TouchableOpacity
     key={tile.route}
-    style={[styles.row, dark && dl.row, last && styles.rowLast]}
+    style={[dirStyles(baseStyles).row, dark && dirStyles(baseDl).row, last && dirStyles(baseStyles).rowLast]}
     activeOpacity={0.7}
     onPress={onPress}
   >
-    <Ionicons name="chevron-back" size={18} color={dark ? ChatDark.meta : '#C2C9CE'} />
-    <View style={styles.rowBody}>
-      <Text style={[styles.rowLabel, dark && dl.rowLabel]} numberOfLines={1}>{tile.label}</Text>
-      <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>{tile.sub}</Text>
+    <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={18} color={dark ? ChatDark.meta : '#C2C9CE'} />
+    <View style={dirStyles(baseStyles).rowBody}>
+      <Text style={[dirStyles(baseStyles).rowLabel, dark && dirStyles(baseDl).rowLabel]} numberOfLines={1}>{tile.label}</Text>
+      <Text style={[dirStyles(baseStyles).rowSub, dark && dirStyles(baseDl).rowSub]} numberOfLines={1}>{tile.sub}</Text>
     </View>
-    <View style={[styles.rowIcon, { backgroundColor: tile.bg }]}>
+    <View style={[dirStyles(baseStyles).rowIcon, { backgroundColor: tile.bg }]}>
       <Ionicons name={tile.icon} size={20} color={tile.color} />
       {badge ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{badge > 99 ? '99+' : badge}</Text>
+        <View style={dirStyles(baseStyles).badge}>
+          <Text style={dirStyles(baseStyles).badgeText}>{badge > 99 ? '99+' : badge}</Text>
         </View>
       ) : null}
     </View>
@@ -120,14 +121,16 @@ const renderRow = (tile: Tile, badge: number | undefined, last: boolean, onPress
 
 const renderSection = (title: string, tiles: Tile[], badges: Partial<Record<ManagerRoute, number>> | undefined, onPress: (r: ManagerRoute) => void, dark: boolean) => (
   <View key={title}>
-    <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{title}</Text>
-    <View style={[styles.card, dark && dl.card]}>
+    <Text style={[dirStyles(baseStyles).sectionTitle, dark && dirStyles(baseDl).sectionTitle]}>{title}</Text>
+    <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
       {tiles.map((t, i) => renderRow(t, badges?.[t.route], i === tiles.length - 1, () => onPress(t.route), dark))}
     </View>
   </View>
 );
 
 export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOpenConversation, initialRoute }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const { isAdmin, user } = useAuth();
@@ -184,31 +187,31 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
       <StatusBar barStyle="light-content" />
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={8}>
-          <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+          <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={24} color="#FFFFFF" />
         </TouchableOpacity>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.headerTitle}>لوحة المدير</Text>
+          <Text style={styles.headerTitle}>{t('لوحة المدير')}</Text>
           <Text style={styles.headerSub}>
-            {isAdmin ? 'مدير المنصة — صلاحيات كاملة' : `أهلًا ${user?.name ?? ''}`}
+            {isAdmin ? t('مدير المنصة — صلاحيات كاملة') : tf('أهلًا {}', user?.name ?? '')}
           </Text>
         </View>
         <Ionicons name="briefcase" size={22} color="#FBBF24" style={styles.headerIcon} />
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {renderSection('فريق العمل', TEAM_TILES, { waiting: badges.waiting, alerts: badges.alerts }, setRoute, dark)}
-        {renderSection('النظام', SYSTEM_TILES, { devices: badges.devices }, setRoute, dark)}
-        {isAdmin ? renderSection('المنصة', ADMIN_TILES, undefined, setRoute, dark) : null}
+        {renderSection(t('فريق العمل'), TEAM_TILES, { waiting: badges.waiting, alerts: badges.alerts }, setRoute, dark)}
+        {renderSection(t('النظام'), SYSTEM_TILES, { devices: badges.devices }, setRoute, dark)}
+        {isAdmin ? renderSection(t('المنصة'), ADMIN_TILES, undefined, setRoute, dark) : null}
 
         <TouchableOpacity style={[styles.supportCard, dark && dl.supportCard]} activeOpacity={0.75} onPress={() => setSupportVisible(true)}>
           <View style={[styles.supportIcon, dark && dl.supportIcon]}>
             <Ionicons name="headset" size={20} color="#0E7C45" />
           </View>
           <View style={styles.supportBody}>
-            <Text style={[styles.supportTitle, dark && dl.supportTitle]}>دعم التطبيق</Text>
-            <Text style={[styles.supportSub, dark && dl.supportSub]}>عندك مشكلة أو اقتراح؟ راسل فريق CareBot مباشرة</Text>
+            <Text style={[styles.supportTitle, dark && dl.supportTitle]}>{t('دعم التطبيق')}</Text>
+            <Text style={[styles.supportSub, dark && dl.supportSub]}>{t('عندك مشكلة أو اقتراح؟ راسل فريق CareBot مباشرة')}</Text>
           </View>
-          <Ionicons name="chevron-back" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
+          <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={16} color={dark ? ChatDark.meta : '#8696A0'} />
         </TouchableOpacity>
 
         <View style={{ height: insets.bottom + 20 }} />
@@ -219,7 +222,7 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   header: {
     flexDirection: 'row-reverse',
@@ -318,7 +321,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   sectionTitle: { color: ChatDark.textSub },
   card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },

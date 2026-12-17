@@ -21,6 +21,7 @@ import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { SupportModal } from '../components/SupportModal';
 import type { ManagerRoute } from './manager/ManagerHubScreen';
+import { dirIcon, getLang, setLang, t, tf, type Lang, useDirStyles } from '../services/i18n';
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -39,6 +40,8 @@ const tint16 = (hex: string) => {
 };
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenManager, onOpenGestures }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { user, logout, isAgent, isAdmin } = useAuth();
   const insets = useSafeAreaInsets();
   const [page, setPage] = useState<SettingsPage>('hub');
@@ -52,13 +55,35 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   const [supportVisible, setSupportVisible] = useState(false);
 
   const handleLogout = () => {
-    Alert.alert('تسجيل الخروج', 'هل تريد بالتأكيد تسجيل الخروج من التطبيق؟', [
-      { text: 'إلغاء', style: 'cancel' },
-      { text: 'تسجيل الخروج', style: 'destructive', onPress: logout },
+    Alert.alert(t('تسجيل الخروج'), t('هل تريد بالتأكيد تسجيل الخروج من التطبيق؟'), [
+      { text: t('إلغاء'), style: 'cancel' },
+      { text: t('تسجيل الخروج'), style: 'destructive', onPress: logout },
     ]);
   };
 
   const goBack = () => { if (page !== 'hub') setPage('hub'); else onBack(); };
+
+  // Language switch: setLang persists the choice — but t()/useDirStyles are
+  // evaluated at render time, and most mounted screens aren't subscribed, so
+  // the app restarts once to re-render the whole tree in the new language.
+  const pickLanguage = () => {
+    const apply = async (next: Lang) => {
+      if (next === getLang()) return;
+      await setLang(next);
+      Alert.alert(
+        next === 'en' ? 'Restart required' : t('إعادة التشغيل مطلوبة'),
+        next === 'en'
+          ? 'The app will close now — reopen it and everything will be in English (LTR).'
+          : t('التطبيق هيقفل دلوقتي — افتحه تاني وكل حاجة هترجع بالعربي (RTL).'),
+        [{ text: 'OK', onPress: () => BackHandler.exitApp() }]
+      );
+    };
+    Alert.alert(t('اللغة / Language'), undefined, [
+      { text: t('العربية'), onPress: () => void apply('ar') },
+      { text: 'English', onPress: () => void apply('en') },
+      { text: t('إلغاء'), style: 'cancel' },
+    ]);
+  };
 
   useEffect(() => {
     if (page === 'hub') return;
@@ -69,11 +94,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
     return () => sub.remove();
   }, [page]);
   const titles: Record<SettingsPage, string> = {
-    hub: 'الإعدادات',
-    account: 'بيانات الحساب',
-    display: 'تفضيلات العرض',
-    support: 'الدعم والمساعدة',
-    manage: 'إدارة النظام',
+    hub: t('الإعدادات'),
+    account: t('بيانات الحساب'),
+    display: t('تفضيلات العرض'),
+    support: t('الدعم والمساعدة'),
+    manage: t('إدارة النظام'),
   };
 
   const { setHeader } = useAppChrome();
@@ -85,7 +110,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
 
   const renderNavRow = (o: { icon: string; color: string; bg: string; label: string; sub?: string; onPress: () => void; danger?: boolean; last?: boolean }) => { const { icon, color, bg, label, sub, onPress, danger, last } = o; return (
     <TouchableOpacity style={[styles.navRow, dark && dl.navRow, last && { borderBottomWidth: 0 }]} onPress={onPress} activeOpacity={0.7}>
-      <Ionicons name="chevron-back" size={18} color={danger ? '#EF4444' : dark ? ChatDark.meta : '#8696A0'} />
+      <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={18} color={danger ? '#EF4444' : dark ? ChatDark.meta : '#8696A0'} />
       <View style={styles.navBody}>
         <Text style={[styles.navLabel, dark && dl.navLabel, danger && { color: '#EF4444' }]}>{label}</Text>
         {sub ? <Text style={[styles.navSub, dark && dl.navSub]} numberOfLines={1}>{sub}</Text> : null}
@@ -140,23 +165,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
                 )}
                 <View style={[styles.onlineDot, dark && dl.onlineDot]} />
               </View>
-              <Text style={[styles.userName, dark && dl.userName]}>{user?.name || 'مستخدم'}</Text>
+              <Text style={[styles.userName, dark && dl.userName]}>{user?.name || t('مستخدم')}</Text>
               <View style={[styles.badge, dark && dl.badge]}>
-                <Text style={[styles.badgeText, dark && dl.badgeText]}>{isAgent ? 'موظف خدمة عملاء' : 'مدير النظام'}</Text>
+                <Text style={[styles.badgeText, dark && dl.badgeText]}>{isAgent ? t('موظف خدمة عملاء') : t('مدير النظام')}</Text>
               </View>
             </View>
 
             {/* Settings nav */}
             <View style={[styles.navCard, dark && dl.navCard]}>
-              {renderNavRow({ icon: 'person-circle', color: '#1D4ED8', bg: '#DBEAFE', label: 'بيانات الحساب', sub: 'المعرّف والصلاحيات والمجموعة', onPress: () => setPage('account') })}
-              {renderNavRow({ icon: 'color-palette', color: '#6D28D9', bg: '#EDE9FE', label: 'تفضيلات العرض', sub: 'المجموعات، العداد، الأشرطة', onPress: () => setPage('display') })}
-              {onOpenGestures ? renderNavRow({ icon: 'flash', color: '#0E7C9E', bg: '#CFFAFE', label: 'الإيماءات والاختصارات', sub: 'كل الحركات اللي بتسرّع شغلك', onPress: onOpenGestures }) : null}
-              {!isAgent && onOpenManager ? renderNavRow({ icon: 'briefcase', color: '#B45309', bg: '#FEF3C7', label: 'إدارة النظام', sub: 'الأجهزة، الموظفين، الباقات والمزيد', onPress: () => setPage('manage') }) : null}
-              {renderNavRow({ icon: 'help-buoy', color: '#0E7C45', bg: '#DCFCE7', label: 'الدعم والمساعدة', sub: 'تواصل معنا + عن التطبيق', onPress: () => setPage('support'), last: true })}
+              {renderNavRow({ icon: 'person-circle', color: '#1D4ED8', bg: '#DBEAFE', label: t('بيانات الحساب'), sub: t('المعرّف والصلاحيات والمجموعة'), onPress: () => setPage('account') })}
+              {renderNavRow({ icon: 'color-palette', color: '#6D28D9', bg: '#EDE9FE', label: t('تفضيلات العرض'), sub: t('المجموعات، العداد، الأشرطة'), onPress: () => setPage('display') })}
+              {renderNavRow({ icon: 'language', color: '#0369A1', bg: '#E0F2FE', label: t('اللغة / Language'), sub: getLang() === 'ar' ? t('العربية') : 'English', onPress: pickLanguage })}
+              {onOpenGestures ? renderNavRow({ icon: 'flash', color: '#0E7C9E', bg: '#CFFAFE', label: t('الإيماءات والاختصارات'), sub: t('كل الحركات اللي بتسرّع شغلك'), onPress: onOpenGestures }) : null}
+              {!isAgent && onOpenManager ? renderNavRow({ icon: 'briefcase', color: '#B45309', bg: '#FEF3C7', label: t('إدارة النظام'), sub: t('الأجهزة، الموظفين، الباقات والمزيد'), onPress: () => setPage('manage') }) : null}
+              {renderNavRow({ icon: 'help-buoy', color: '#0E7C45', bg: '#DCFCE7', label: t('الدعم والمساعدة'), sub: t('تواصل معنا + عن التطبيق'), onPress: () => setPage('support'), last: true })}
             </View>
 
             <View style={[styles.navCard, dark && dl.navCard]}>
-              {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: 'تسجيل الخروج', onPress: handleLogout, danger: true, last: true })}
+              {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: t('تسجيل الخروج'), onPress: handleLogout, danger: true, last: true })}
             </View>
 
             <Text style={[styles.version, dark && dl.version]}>CareBot v{Config.appVersion}</Text>
@@ -165,15 +191,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
 
         {page === 'account' && (
           <View style={[styles.pageCard, dark && dl.pageCard]}>
-            {renderInfoRow({ label: 'الاسم', value: user?.name || '-' })}
-            {renderInfoRow({label: "البريد الإلكتروني", value: user?.email || '-'})}
-            {renderInfoRow({label: "معرّف الموظف (ID)", value: String(user?.id ?? '-')})}
-            {renderInfoRow({label: "الدور", value: isAgent ? 'موظف خدمة عملاء' : 'مدير النظام'})}
-            {user?.group_name ? renderInfoRow({ label: 'المجموعة / الفريق', value: user.group_name }) : null}
+            {renderInfoRow({ label: t('الاسم'), value: user?.name || '-' })}
+            {renderInfoRow({label: t("البريد الإلكتروني"), value: user?.email || '-'})}
+            {renderInfoRow({label: t("معرّف الموظف (ID)"), value: String(user?.id ?? '-')})}
+            {renderInfoRow({label: t("الدور"), value: isAgent ? t('موظف خدمة عملاء') : t('مدير النظام')})}
+            {user?.group_name ? renderInfoRow({ label: t('المجموعة / الفريق'), value: user.group_name }) : null}
             {isAgent && user?.max_active_chats
-              ? renderInfoRow({ label: 'عبء المحادثات النشطة', value: `${user.active_chats || 0} من ${user.max_active_chats}` })
+              ? renderInfoRow({ label: t('عبء المحادثات النشطة'), value: tf('{} من {}', user.active_chats || 0, user.max_active_chats) })
               : null}
-            {renderInfoRow({ label: 'إصدار التطبيق', value: Config.appVersion, last: true })}
+            {renderInfoRow({ label: t('إصدار التطبيق'), value: Config.appVersion, last: true })}
           </View>
         )}
 
@@ -181,29 +207,29 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
           <View style={[styles.pageCard, dark && dl.pageCard]}>
             {renderPrefRow({
               icon: 'people-outline',
-              label: 'إظهار المجموعات ضمن الشاتات',
-              hint: 'محادثات المجموعات تظهر جوه فلتر الشاتات بدل فلتر منفصل',
+              label: t('إظهار المجموعات ضمن الشاتات'),
+              hint: t('محادثات المجموعات تظهر جوه فلتر الشاتات بدل فلتر منفصل'),
               value: groupsInChats,
               onChange: (v) => { setGroupsInChats(v); chatPrefs.setGroupsInChats(v); },
             })}
             {renderPrefRow({
               icon: 'notifications-outline',
-              label: 'عداد غير المقروء على الأيقونة',
-              hint: 'عدد الرسايل الغير مقروءة يظهر على أيقونة التطبيق من بره',
+              label: t('عداد غير المقروء على الأيقونة'),
+              hint: t('عدد الرسايل الغير مقروءة يظهر على أيقونة التطبيق من بره'),
               value: appBadge,
               onChange: (v) => { setAppBadge(v); chatPrefs.setAppBadge(v); },
             })}
             {!isAgent && renderPrefRow({
               icon: 'hourglass-outline',
-              label: 'شريط المحادثات المستنية',
-              hint: 'شريط أحمر فوق قايمة الشاتات يعد المحادثات اللي مستنية رد',
+              label: t('شريط المحادثات المستنية'),
+              hint: t('شريط أحمر فوق قايمة الشاتات يعد المحادثات اللي مستنية رد'),
               value: waitingBanner,
               onChange: (v) => { setWaitingBanner(v); chatPrefs.setWaitingBanner(v); },
             })}
             {renderPrefRow({
               icon: 'moon-outline',
-              label: 'الوضع الداكن',
-              hint: 'الشاتات والقايمة الرئيسية وكل القوائم تبقى بألوان واتساب الداكنة — اقفليها لترجع الألوان العادية',
+              label: t('الوضع الداكن'),
+              hint: t('الشاتات والقايمة الرئيسية وكل القوائم تبقى بألوان واتساب الداكنة — اقفليها لترجع الألوان العادية'),
               value: waDarkWallpaper,
               onChange: (v) => {
                 wallpaperPrefs.setMode(user?.id, v ? 'waDark' : 'default');
@@ -216,45 +242,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
         {page === 'support' && (
           <>
             <View style={[styles.pageCard, dark && dl.pageCard]}>
-              {renderNavRow({ icon: 'headset', color: '#0E7C45', bg: '#DCFCE7', label: 'تواصل مع دعم التطبيق', sub: 'مشكلة أو اقتراح؟ راسلنا مباشرة', onPress: () => setSupportVisible(true) })}
-              {renderNavRow({ icon: 'information-circle', color: '#1D4ED8', bg: '#DBEAFE', label: 'عن تطبيق CareBot', sub: `الإصدار ${Config.appVersion}`, onPress: () => Alert.alert('CareBot', 'تطبيق خدمة العملاء وإدارة محادثات واتساب — CareBot'), last: true })}
+              {renderNavRow({ icon: 'headset', color: '#0E7C45', bg: '#DCFCE7', label: t('تواصل مع دعم التطبيق'), sub: t('مشكلة أو اقتراح؟ راسلنا مباشرة'), onPress: () => setSupportVisible(true) })}
+              {renderNavRow({ icon: 'information-circle', color: '#1D4ED8', bg: '#DBEAFE', label: t('عن تطبيق CareBot'), sub: tf('الإصدار {}', Config.appVersion), onPress: () => Alert.alert('CareBot', t('تطبيق خدمة العملاء وإدارة محادثات واتساب — CareBot')), last: true })}
             </View>
             <View style={[styles.pageCard, dark && dl.pageCard]}>
-              {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: 'تسجيل الخروج', onPress: handleLogout, danger: true, last: true })}
+              {renderNavRow({ icon: 'log-out', color: '#EF4444', bg: '#FEE2E2', label: t('تسجيل الخروج'), onPress: handleLogout, danger: true, last: true })}
             </View>
           </>
         )}
 
         {page === 'manage' && onOpenManager && (
           <>
-            <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>فريق العمل</Text>
+            <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>{t('فريق العمل')}</Text>
             <View style={[styles.pageCard, dark && dl.pageCard]}>
-              {renderNavRow({ icon: 'pulse', color: '#0F766E', bg: '#CCFBF1', label: 'مراقبة الفريق', sub: 'أداء مباشر + توزيع', onPress: () => onOpenManager('team') })}
-              {renderNavRow({ icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2', label: 'صالة الانتظار', sub: 'كل المستني + توزيع تلقائي', onPress: () => onOpenManager('waiting') })}
-              {renderNavRow({ icon: 'people', color: '#1D4ED8', bg: '#DBEAFE', label: 'الموظفون', sub: 'إضافة وتعديل وحذف', onPress: () => onOpenManager('agents') })}
-              {renderNavRow({ icon: 'notifications', color: '#B45309', bg: '#FEF3C7', label: 'إشعارات المدير', sub: 'تنبيهات استباقية', onPress: () => onOpenManager('alerts') })}
-              {renderNavRow({ icon: 'bar-chart', color: '#6D28D9', bg: '#EDE9FE', label: 'تقرير اليوم', sub: 'ملخص الأداء اليومي', onPress: () => onOpenManager('report') })}
-              {renderNavRow({ icon: 'star', color: '#B45309', bg: '#FEF3C7', label: 'تقييمات الموظفين', sub: 'ترتيب حسب النجوم', onPress: () => onOpenManager('ratings'), last: true })}
+              {renderNavRow({ icon: 'pulse', color: '#0F766E', bg: '#CCFBF1', label: t('مراقبة الفريق'), sub: t('أداء مباشر + توزيع'), onPress: () => onOpenManager('team') })}
+              {renderNavRow({ icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2', label: t('صالة الانتظار'), sub: t('كل المستني + توزيع تلقائي'), onPress: () => onOpenManager('waiting') })}
+              {renderNavRow({ icon: 'people', color: '#1D4ED8', bg: '#DBEAFE', label: t('الموظفون'), sub: t('إضافة وتعديل وحذف'), onPress: () => onOpenManager('agents') })}
+              {renderNavRow({ icon: 'notifications', color: '#B45309', bg: '#FEF3C7', label: t('إشعارات المدير'), sub: t('تنبيهات استباقية'), onPress: () => onOpenManager('alerts') })}
+              {renderNavRow({ icon: 'bar-chart', color: '#6D28D9', bg: '#EDE9FE', label: t('تقرير اليوم'), sub: t('ملخص الأداء اليومي'), onPress: () => onOpenManager('report') })}
+              {renderNavRow({ icon: 'star', color: '#B45309', bg: '#FEF3C7', label: t('تقييمات الموظفين'), sub: t('ترتيب حسب النجوم'), onPress: () => onOpenManager('ratings'), last: true })}
             </View>
 
-            <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>النظام</Text>
+            <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>{t('النظام')}</Text>
             <View style={[styles.pageCard, dark && dl.pageCard]}>
-              {renderNavRow({ icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5', label: 'أجهزة الواتساب', sub: 'حالة وإعادة اتصال', onPress: () => onOpenManager('devices') })}
-              {renderNavRow({ icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE', label: 'ربط رقم جديد', sub: 'QR أو كود تليفون', onPress: () => onOpenManager('link') })}
-              {renderNavRow({ icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE', label: 'الرد التلقائي', sub: 'البوت والقواعد', onPress: () => onOpenManager('autoreply') })}
-              {renderNavRow({ icon: 'book', color: '#9F1239', bg: '#FFE4E6', label: 'جهات الاتصال', sub: 'دليل العملاء', onPress: () => onOpenManager('contacts') })}
-              {renderNavRow({ icon: 'earth', color: '#374151', bg: '#E5E7EB', label: 'خريطة العملاء', sub: 'توزيع جغرافي', onPress: () => onOpenManager('origins') })}
-              {renderNavRow({ icon: 'key', color: '#4F46E5', bg: '#E0E7FF', label: 'مفاتيح API', sub: 'تكامل خارجي', onPress: () => onOpenManager('apikeys') })}
-              {renderNavRow({ icon: 'diamond', color: '#9333EA', bg: '#F3E8FF', label: 'الباقات والاشتراك', sub: 'الخطة والإضافات', onPress: () => onOpenManager('plans'), last: true })}
+              {renderNavRow({ icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5', label: t('أجهزة الواتساب'), sub: t('حالة وإعادة اتصال'), onPress: () => onOpenManager('devices') })}
+              {renderNavRow({ icon: 'qr-code', color: '#0E7490', bg: '#CFFAFE', label: t('ربط رقم جديد'), sub: t('QR أو كود تليفون'), onPress: () => onOpenManager('link') })}
+              {renderNavRow({ icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE', label: t('الرد التلقائي'), sub: t('البوت والقواعد'), onPress: () => onOpenManager('autoreply') })}
+              {renderNavRow({ icon: 'book', color: '#9F1239', bg: '#FFE4E6', label: t('جهات الاتصال'), sub: t('دليل العملاء'), onPress: () => onOpenManager('contacts') })}
+              {renderNavRow({ icon: 'earth', color: '#374151', bg: '#E5E7EB', label: t('خريطة العملاء'), sub: t('توزيع جغرافي'), onPress: () => onOpenManager('origins') })}
+              {renderNavRow({ icon: 'key', color: '#4F46E5', bg: '#E0E7FF', label: t('مفاتيح API'), sub: t('تكامل خارجي'), onPress: () => onOpenManager('apikeys') })}
+              {renderNavRow({ icon: 'diamond', color: '#9333EA', bg: '#F3E8FF', label: t('الباقات والاشتراك'), sub: t('الخطة والإضافات'), onPress: () => onOpenManager('plans'), last: true })}
             </View>
 
             {isAdmin ? (
               <>
-                <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>المنصة</Text>
+                <Text style={[styles.pageSectionTitle, dark && dl.pageSectionTitle]}>{t('المنصة')}</Text>
                 <View style={[styles.pageCard, dark && dl.pageCard]}>
-                  {renderNavRow({ icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', label: 'كونسول المنصة', sub: 'العملاء والأجهزة', onPress: () => onOpenManager('admin') })}
-                  {renderNavRow({ icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', label: 'سجل التدقيق', sub: 'مين عمل إيه', onPress: () => onOpenManager('audit') })}
-                  {renderNavRow({ icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', label: 'سجل الدخول', sub: 'أمان الحسابات', onPress: () => onOpenManager('logins'), last: true })}
+                  {renderNavRow({ icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', label: t('كونسول المنصة'), sub: t('العملاء والأجهزة'), onPress: () => onOpenManager('admin') })}
+                  {renderNavRow({ icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', label: t('سجل التدقيق'), sub: t('مين عمل إيه'), onPress: () => onOpenManager('audit') })}
+                  {renderNavRow({ icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', label: t('سجل الدخول'), sub: t('أمان الحسابات'), onPress: () => onOpenManager('logins'), last: true })}
                 </View>
               </>
             ) : null}
@@ -267,7 +293,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.headerBg },
   header: {
     backgroundColor: Colors.headerBg,
@@ -379,7 +405,7 @@ const styles = StyleSheet.create({
 
 // «الوضع الداكن» — نفس ChatDark: الكنفس bg والكروت surface والفواصل hairline
 // والنصوص من عيلة الهيدر. الهيدر نفسه يفضل براندد زي باقي الشاشات.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   content: { backgroundColor: ChatDark.bg },
   userCard: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.hairline },
   onlineDot: { borderColor: ChatDark.surface },

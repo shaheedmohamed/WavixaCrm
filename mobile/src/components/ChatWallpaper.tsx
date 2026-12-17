@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { ChatDark } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 interface ChatWallpaperProps {
   customUri?: string | null;
@@ -127,6 +128,7 @@ const getWallpaperNodes = (width: number, height: number): WallpaperNode[] => {
 };
 
 const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri, mode }) => {
+  const styles = useDirStyles(baseStyles);
   if (customUri) {
     return (
       <Image
@@ -221,7 +223,7 @@ const ChatWallpaperComponent: React.FC<ChatWallpaperProps> = ({ customUri, mode 
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   patternCanvas: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#ECE5DD',

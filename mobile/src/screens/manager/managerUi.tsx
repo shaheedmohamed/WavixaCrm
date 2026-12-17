@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatDark, Colors } from '../../constants/theme';
 import { useDarkMode } from '../../hooks/useDarkMode';
+import { dirIcon, t, tf, useDirStyles } from '../../services/i18n';
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -25,12 +26,12 @@ export const formatDayTime = (iso?: string | null): string => {
       date.getFullYear() === now.getFullYear();
     let hours = date.getHours();
     const minutes = date.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'م' : 'ص';
+    const ampm = hours >= 12 ? t('م') : t('ص');
     hours = hours % 12 || 12;
     const hm = `${hours}:${minutes} ${ampm}`;
     if (isToday) return hm;
     const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
-    if (diffDays === 1) return `أمس ${hm}`;
+    if (diffDays === 1) return tf('أمس {}', hm);
     const y = date.getFullYear();
     const mo = (date.getMonth() + 1).toString().padStart(2, '0');
     const d = date.getDate().toString().padStart(2, '0');
@@ -42,9 +43,9 @@ export const formatDayTime = (iso?: string | null): string => {
 
 export const formatSeconds = (s?: number | null): string => {
   if (s == null) return '—';
-  if (s < 60) return `${Math.round(s)} ث`;
-  if (s < 3600) return `${Math.round(s / 60)} د`;
-  return `${(s / 3600).toFixed(1)} س`;
+  if (s < 60) return tf('{} ث', Math.round(s));
+  if (s < 3600) return tf('{} د', Math.round(s / 60));
+  return tf('{} س', (s / 3600).toFixed(1));
 };
 
 interface ManagerHeaderProps {
@@ -57,12 +58,13 @@ interface ManagerHeaderProps {
 }
 
 export const ManagerHeader: React.FC<ManagerHeaderProps> = ({ title, sub, onBack, icon, iconColor = '#FBBF24', right }) => {
+  const ui = useDirStyles(baseUi);
   const insets = useSafeAreaInsets();
   return (
     <View style={[ui.header, { paddingTop: Math.max(insets.top + 6, 16) }]}>
       <StatusBar barStyle="light-content" />
       <TouchableOpacity onPress={onBack} style={ui.backBtn} hitSlop={8}>
-        <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+        <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={24} color="#FFFFFF" />
       </TouchableOpacity>
       <View style={ui.headerTitleWrap}>
         <Text style={ui.headerTitle}>{title}</Text>
@@ -74,7 +76,9 @@ export const ManagerHeader: React.FC<ManagerHeaderProps> = ({ title, sub, onBack
   );
 };
 
-export const LoadingCenter: React.FC<{ label?: string }> = ({ label = 'جاري التحميل...' }) => {
+export const LoadingCenter: React.FC<{ label?: string }> = ({ label = t('جاري التحميل...') }) => {
+  const ui = useDirStyles(baseUi);
+  const du = useDirStyles(baseDu);
   const dark = useDarkMode();
   return (
     <View style={ui.centerBox}>
@@ -91,6 +95,8 @@ interface EmptyStateProps {
 }
 
 export const EmptyState: React.FC<EmptyStateProps> = ({ icon, title, sub }) => {
+  const ui = useDirStyles(baseUi);
+  const du = useDirStyles(baseDu);
   const dark = useDarkMode();
   return (
     <View style={ui.centerBox}>
@@ -110,6 +116,8 @@ interface PillProps {
 }
 
 export const Pill: React.FC<PillProps> = ({ label, active, onPress }) => {
+  const ui = useDirStyles(baseUi);
+  const du = useDirStyles(baseDu);
   const dark = useDarkMode();
   return (
     <TouchableOpacity
@@ -129,6 +137,8 @@ interface StatChipProps {
 }
 
 export const StatChip: React.FC<StatChipProps> = ({ label, value, color }) => {
+  const ui = useDirStyles(baseUi);
+  const du = useDirStyles(baseDu);
   const dark = useDarkMode();
   return (
     <View style={[ui.statChip, dark && du.statChip]}>
@@ -138,7 +148,7 @@ export const StatChip: React.FC<StatChipProps> = ({ label, value, color }) => {
   );
 };
 
-export const ui = StyleSheet.create({
+export const baseUi = StyleSheet.create({
   header: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -245,7 +255,7 @@ export const ui = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const du = StyleSheet.create({
+const baseDu = StyleSheet.create({
   centerText: { color: ChatDark.textSub },
   emptyIconWrap: { backgroundColor: ChatDark.surface },
   emptyTitle: { color: ChatDark.text },

@@ -6111,18 +6111,18 @@ class CrmController extends Controller
     public function getStatuses(Request $request)
     {
         $allowed = $this->getAllowedSessionIds();
-        // Full archive — statuses never age out of the CRM list. Deleted
-        // stories keep their row (deleted_at) and stay visible with a
-        // "محذوفة" marker, exactly like the anti-delete message bubble.
-        // Items are embedded only where they're needed (live rings + own
-        // stories); archived groups carry flags + counts and lazy-load via
-        // /crm/statuses/items — the full history is tens of thousands of
-        // rows, too heavy for one response.
-        $liveCutoff = now()->subHours(24);
+        // 30-hour display window — owner asked for آخر ٣٠ ساعة فقط (WhatsApp
+        // runs 24h; we keep a slightly wider net). Rows older than the window
+        // stay in the table untouched — they're just not listed. Deleted
+        // stories inside the window keep their row (deleted_at) and stay
+        // visible with the "محذوفة" marker, like the anti-delete bubble.
+        $window = now()->subHours(30);
+        $liveCutoff = $window;
 
         // Per-poster aggregates — group headers only, no row hydration.
         $agg = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
             ->where('is_mine', false)
+            ->where('posted_at', '>=', $window)
             ->selectRaw("poster_phone, count(*) as c,
                 sum(deleted_at is not null) as del_count,
                 sum(viewed_at is null and deleted_at is null) as unseen_count,
@@ -6132,14 +6132,14 @@ class CrmController extends Controller
             ->keyBy('poster_phone');
 
         // Latest status per poster (MySQL 8 window) — name/avatar/time shown
-        // on each ring come from their newest story.
+        // on each ring come from their newest story inside the window.
         $latest = collect(\DB::select(
             "select poster_phone, poster_name, poster_avatar, posted_at from (
                 select poster_phone, poster_name, poster_avatar, posted_at,
                     row_number() over (partition by poster_phone order by posted_at desc, id desc) rn
                 from whatsapp_statuses
                 where session_id in (" . implode(',', array_map('intval', $allowed)) . ")
-                    and is_mine = 0
+                    and is_mine = 0 and posted_at >= '" . $window->toDateTimeString() . "'
             ) t where rn = 1"
         ))->keyBy('poster_phone');
 
@@ -6169,18 +6169,21 @@ class CrmController extends Controller
                 'expires_at' => $s->expires_at ? \Carbon\Carbon::parse($s->expires_at)->toIso8601String() : null,
                 'deleted_at' => $s->deleted_at ? \Carbon\Carbon::parse($s->deleted_at)->toIso8601String() : null,
                 'viewed_at' => $s->viewed_at ? \Carbon\Carbon::parse($s->viewed_at)->toIso8601String() : null,
+                'my_reaction' => $s->my_reaction ?? null,
             ];
         };
 
-        // Own stories — newest first; a 61st row flags the lazy tail.
+        // Own stories — newest first, same 30h window; a 61st row flags the
+        // lazy tail.
         $mineRows = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
             ->where('is_mine', true)
+            ->where('posted_at', '>=', $window)
             ->orderBy('posted_at', 'desc')->orderBy('id', 'desc')
             ->limit(61)
             ->get([
                 'id', 'session_id', 'poster_phone', 'poster_name', 'poster_avatar',
                 'is_mine', 'type', 'body', 'media_url', 'media_mime_type',
-                'posted_at', 'expires_at', 'deleted_at', 'viewed_at',
+                'posted_at', 'expires_at', 'deleted_at', 'viewed_at', 'my_reaction',
                 \DB::raw("media_meta->>'$.mediaKey' as lazy_media_key"),
             ]);
         $mine = $mineRows->take(60)->map($mapItem)->values();
@@ -6197,7 +6200,7 @@ class CrmController extends Controller
                 "select * from (
                     select s.id, s.session_id, s.poster_phone, s.poster_name, s.poster_avatar,
                         s.is_mine, s.type, s.body, s.media_url, s.media_mime_type,
-                        s.posted_at, s.expires_at, s.deleted_at, s.viewed_at,
+                        s.posted_at, s.expires_at, s.deleted_at, s.viewed_at, s.my_reaction,
                         s.media_meta->>'$.mediaKey' as lazy_media_key,
                         row_number() over (
                             partition by poster_phone order by posted_at desc, id desc
@@ -6205,18 +6208,26 @@ class CrmController extends Controller
                     from whatsapp_statuses s
                     where s.session_id in ({$inSess}) and s.is_mine = 0
                         and s.poster_phone in ({$inPhones})
+                        and s.posted_at >= '" . $window->toDateTimeString() . "'
                 ) t where rn <= 60"
             ))->map($mapItem)->groupBy('poster_phone');
         }
 
+        // Posters this user muted — they drop out of Recent/Viewed into the
+        // collapsed "الحالات التي تم كتمها" section (WhatsApp's silent mute).
+        $mutedPhones = array_flip(\App\Models\WhatsAppStatusMute::where('user_id', Auth::id())
+            ->pluck('poster_phone')->all());
+
         $recent = [];
         $viewed = [];
+        $muted = [];
         foreach ($agg as $phone => $a) {
             $head = $latest->get($phone);
             $c = $contacts->get($phone);
             $saved = ($c && $c->contact_name && !preg_match('/^\+?\d+$/', trim($c->contact_name)))
                 ? $c->contact_name : null;
-            $isRecent = $a->live_unseen > 0;
+            $isMuted = isset($mutedPhones[$phone]);
+            $isRecent = $a->live_unseen > 0 && !$isMuted;
             $embedded = $isRecent ? ($liveItems->get($phone) ?: collect())->take(60)->values() : [];
             $g = [
                 'poster_phone' => $phone,
@@ -6229,7 +6240,9 @@ class CrmController extends Controller
                 'items' => $embedded,
                 'has_more' => $a->c > count($embedded),
             ];
-            if ($isRecent) {
+            if ($isMuted) {
+                $muted[] = $g;
+            } elseif ($isRecent) {
                 $recent[] = $g;
             } else {
                 $viewed[] = $g;
@@ -6238,6 +6251,15 @@ class CrmController extends Controller
         $byLatest = fn ($a, $b) => strtotime($b['latest_at']) <=> strtotime($a['latest_at']);
         usort($recent, $byLatest);
         usort($viewed, $byLatest);
+        usort($muted, $byLatest);
+
+        // Echo the posting session's privacy so the composer preselects it.
+        $privacy = null;
+        $postSession = WhatsAppSession::whereIn('id', $allowed)
+            ->where('status', 'connected')->orderByDesc('last_activity_at')->first();
+        if ($postSession) {
+            $privacy = $postSession->status_privacy ?: ['mode' => 'contacts', 'list' => []];
+        }
 
         return response()->json([
             'success' => true,
@@ -6245,6 +6267,8 @@ class CrmController extends Controller
             'mine_has_more' => $mineRows->count() > 60,
             'recent' => $recent,
             'viewed' => $viewed,
+            'muted' => $muted,
+            'my_privacy' => $privacy,
         ]);
     }
 
@@ -6258,19 +6282,28 @@ class CrmController extends Controller
         $allowed = $this->getAllowedSessionIds();
         $q = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
             ->orderBy('posted_at', 'desc')->orderBy('id', 'desc');
-        if ($request->boolean('mine')) {
-            $q->where('is_mine', true);
+        if ($request->filled('status_id')) {
+            // Deep-link from a status-reply quote card — one row, fresh state.
+            // Deliberately NOT window-scoped: a quote to an expired story
+            // should still open it (it renders with the محذوفة/expired state).
+            $q->where('id', (int) $request->query('status_id'));
         } else {
-            $phone = preg_replace('/\D/', '', (string) $request->query('poster_phone', ''));
-            if ($phone === '') {
-                return response()->json(['success' => false, 'message' => 'poster_phone required'], 422);
+            // List paths mirror the index's 30-hour display window.
+            $q->where('posted_at', '>=', now()->subHours(30));
+            if ($request->boolean('mine')) {
+                $q->where('is_mine', true);
+            } else {
+                $phone = preg_replace('/\D/', '', (string) $request->query('poster_phone', ''));
+                if ($phone === '') {
+                    return response()->json(['success' => false, 'message' => 'poster_phone required'], 422);
+                }
+                $q->where('poster_phone', $phone);
             }
-            $q->where('poster_phone', $phone);
         }
         $rows = $q->get([
             'id', 'session_id', 'poster_phone', 'poster_name', 'poster_avatar',
             'is_mine', 'type', 'body', 'media_url', 'media_mime_type',
-            'posted_at', 'expires_at', 'deleted_at', 'viewed_at',
+            'posted_at', 'expires_at', 'deleted_at', 'viewed_at', 'my_reaction',
             \DB::raw("media_meta->>'$.mediaKey' as lazy_media_key"),
         ]);
 
@@ -6297,6 +6330,7 @@ class CrmController extends Controller
             'expires_at' => $s->expires_at ? \Carbon\Carbon::parse($s->expires_at)->toIso8601String() : null,
             'deleted_at' => $s->deleted_at ? \Carbon\Carbon::parse($s->deleted_at)->toIso8601String() : null,
             'viewed_at' => $s->viewed_at ? \Carbon\Carbon::parse($s->viewed_at)->toIso8601String() : null,
+            'my_reaction' => $s->my_reaction ?? null,
         ])->values();
 
         return response()->json(['success' => true, 'items' => $items]);
@@ -6313,6 +6347,35 @@ class CrmController extends Controller
             ->where('id', $id)->firstOrFail();
         if (!$status->viewed_at) {
             $status->update(['viewed_at' => now()]);
+
+            // Real read receipt — the poster's WhatsApp lists us in their
+            // "شوهدت من" exactly like watching the story on a phone. Sent as
+            // <receipt to=status@broadcast participant=<poster> type=read>;
+            // deferred past the response so it never blocks the UI.
+            if (!$status->is_mine && $status->message_id) {
+                $session = WhatsAppSession::find($status->session_id);
+                $token = $session?->session_token;
+                if ($token && $status->poster_jid) {
+                    $engineUrl = $this->engineUrl;
+                    $apiKey = $this->apiKey;
+                    $mid = $status->message_id;
+                    $poster = $status->poster_jid;
+                    defer(function () use ($engineUrl, $apiKey, $token, $mid, $poster) {
+                        try {
+                            Http::withHeaders(['Authorization' => 'Bearer ' . $apiKey])
+                                ->timeout(15)
+                                ->post("{$engineUrl}/internal/messages/read", [
+                                    'sessionId' => $token,
+                                    'chatJid' => 'status@broadcast',
+                                    'messageIds' => [$mid],
+                                    'participant' => $poster,
+                                ]);
+                        } catch (\Throwable $e) {
+                            Log::debug("CRM status view receipt failed for {$mid}: " . $e->getMessage());
+                        }
+                    });
+                }
+            }
         }
         return response()->json(['success' => true]);
     }
@@ -6367,6 +6430,628 @@ class CrmController extends Controller
         } catch (\Throwable $e) {
             Log::warning("CRM streamStatusMedia engine error for status {$id}: " . $e->getMessage());
             return response()->json(['success' => false, 'message' => 'Media download failed'], 502);
+        }
+    }
+
+    // ---- WhatsApp status parity: post / delete / viewers / reply / react / mute ----
+
+    /**
+     * Session a status posts from — the requested one (must be allowed) or
+     * the caller's first live session.
+     */
+    private function pickStatusSession(Request $request, array $allowed): ?WhatsAppSession
+    {
+        $q = WhatsAppSession::whereIn('id', $allowed);
+        if ($request->filled('session_id')) {
+            $q->where('id', (int) $request->input('session_id'));
+        }
+        $session = $q->where('status', 'connected')
+            ->orderByDesc('last_activity_at')->first()
+            ?: $q->orderByDesc('last_activity_at')->first();
+        return ($session && $this->sessionIsLive($session)) ? $session : null;
+    }
+
+    /**
+     * Normalize a status-privacy payload to {mode,list} — WhatsApp's three
+     * audience modes: contacts / contacts-except / only-share-with.
+     */
+    private function normalizeStatusPrivacy($raw): array
+    {
+        $mode = is_array($raw) ? ($raw['mode'] ?? 'contacts') : 'contacts';
+        if (!in_array($mode, ['contacts', 'except', 'only'], true)) {
+            $mode = 'contacts';
+        }
+        $list = [];
+        foreach ((array) ($raw['list'] ?? []) as $p) {
+            $d = preg_replace('/\D/', '', (string) $p);
+            if ($d !== '') $list[] = $d;
+        }
+        return ['mode' => $mode, 'list' => array_values(array_unique($list))];
+    }
+
+    /**
+     * Build statusJidList — the audience account jids for a status post.
+     * Every 1:1 contact (groups/newsletters can't be an audience), filtered
+     * by the session's status privacy. LID contacts pass through as @lid;
+     * everyone else goes as PN digits and the engine maps canonical forms.
+     */
+    private function statusAudienceJids(WhatsAppSession $session, array $privacy): array
+    {
+        $rows = WhatsAppConversation::where('user_id', $session->user_id)
+            ->get(['contact_jid', 'contact_phone']);
+        $jids = [];
+        foreach ($rows as $c) {
+            $jid = (string) $c->contact_jid;
+            if (str_ends_with($jid, '@g.us') || str_ends_with($jid, '@newsletter')
+                || $jid === 'status@broadcast' || $jid === '') {
+                continue;
+            }
+            if (str_ends_with($jid, '@lid')) {
+                $jids[] = $jid;
+                continue;
+            }
+            $digits = preg_replace('/\D/', '', (string) ($c->contact_phone ?: explode('@', $jid)[0]));
+            if ($digits !== '') {
+                $jids[] = $digits . '@s.whatsapp.net';
+            }
+        }
+        $jids = array_values(array_unique($jids));
+        $list = array_flip((array) ($privacy['list'] ?? []));
+        $mode = $privacy['mode'] ?? 'contacts';
+        if ($mode === 'contacts') {
+            return $jids;
+        }
+        return array_values(array_filter($jids, function ($j) use ($mode, $list) {
+            $digits = preg_replace('/\D/', '', explode('@', $j)[0]);
+            return $mode === 'only' ? isset($list[$digits]) : !isset($list[$digits]);
+        }));
+    }
+
+    /**
+     * Post a status update — text/photo/video/voice, exactly like WhatsApp's
+     * composer. Uploads to crm_media, fans out through the engine's status
+     * broadcast, and stores our own is_mine row immediately (WhatsApp does
+     * not echo your own status stanza back to the sender).
+     */
+    public function postStatus(Request $request)
+    {
+        $request->validate([
+            'type' => 'required|string|in:text,image,video,voice',
+            'text' => 'nullable|string|max:2000',
+            'background_color' => 'nullable|string|max:20',
+            'font' => 'nullable|integer|min:0|max:10',
+            'caption' => 'nullable|string|max:2000',
+            'session_id' => 'nullable|integer',
+            'privacy' => 'nullable|array',
+            'privacy.mode' => 'nullable|string|in:contacts,except,only',
+            'privacy.list' => 'nullable|array|max:2000',
+            'file' => 'nullable|file|max:51200',
+        ]);
+
+        $allowed = $this->getAllowedSessionIds();
+        $session = $this->pickStatusSession($request, $allowed);
+        if (!$session) {
+            return response()->json(['success' => false, 'message' => 'لا يوجد جهاز واتساب متصل حالياً'], 400);
+        }
+
+        $owner = $this->resolveOwner();
+        try {
+            $this->subscriptionService->assertCanSendMessage($owner);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'code' => 'MESSAGE_LIMIT_REACHED',
+            ], 403);
+        }
+
+        $type = (string) $request->input('type');
+        $text = trim((string) $request->input('text', ''));
+        $caption = trim((string) $request->input('caption', ''));
+        if ($type === 'text' && $text === '') {
+            return response()->json(['success' => false, 'message' => 'نص الحالة فارغ'], 422);
+        }
+        if ($type !== 'text' && !$request->hasFile('file')) {
+            return response()->json(['success' => false, 'message' => 'ملف الحالة مطلوب'], 422);
+        }
+
+        // Persist the privacy setting the composer picked (or reuse stored).
+        $privacy = $request->filled('privacy')
+            ? $this->normalizeStatusPrivacy($request->input('privacy'))
+            : $this->normalizeStatusPrivacy($session->status_privacy ?: []);
+        if ($request->filled('privacy')) {
+            $session->update(['status_privacy' => $privacy]);
+        }
+        $audience = $this->statusAudienceJids($session, $privacy);
+        if (!count($audience)) {
+            return response()->json(['success' => false, 'message' => 'لا يوجد جمهور للحالة'], 422);
+        }
+
+        $payload = [
+            'sessionId' => $session->session_token ?: (string) $session->id,
+            'type' => $type,
+            'statusJidList' => $audience,
+        ];
+        $mediaUrl = null;
+        $mimeType = null;
+        $fileSize = null;
+
+        if ($type === 'text') {
+            $payload['message'] = $text;
+            if ($request->filled('background_color')) {
+                $payload['backgroundColor'] = (string) $request->input('background_color');
+            }
+            if ($request->filled('font')) {
+                $payload['font'] = (int) $request->input('font');
+            }
+        } else {
+            $uploadedFile = $request->file('file');
+            $mimeType = $uploadedFile->getMimeType();
+            $fileSize = $uploadedFile->getSize();
+            $ext = $uploadedFile->getClientOriginalExtension()
+                ?: ($type === 'image' ? 'jpg' : ($type === 'video' ? 'mp4' : 'ogg'));
+            $storedName = 'crm_' . time() . '_' . Str::random(8) . '.' . $ext;
+            $uploadedFile->move(public_path('storage/crm_media'), $storedName);
+            $localFilePath = public_path('storage/crm_media/' . $storedName);
+            $mediaUrl = '/storage/crm_media/' . $storedName;
+
+            $seconds = null;
+            $waveformB64 = null;
+            if ($type === 'voice' && str_starts_with((string) $mimeType, 'audio/') === false
+                && str_starts_with((string) $mimeType, 'video/') === false) {
+                return response()->json(['success' => false, 'message' => 'ملف صوتي غير صالح'], 422);
+            }
+            if ($type === 'voice' || $type === 'audio') {
+                // Same ogg/opus + PCM pass as chat voice notes — WhatsApp
+                // rejects non-opus voice statuses.
+                $oggName = 'crm_' . time() . '_' . Str::random(8) . '.ogg';
+                $oggPath = public_path('storage/crm_media/' . $oggName);
+                $pcmPath = sys_get_temp_dir() . '/wavixa_pcm_' . Str::random(8) . '.s16';
+                try {
+                    \Illuminate\Support\Facades\Process::run([
+                        'ffmpeg', '-y', '-v', 'error', '-i', $localFilePath,
+                        '-vn', '-c:a', 'libopus', '-b:a', '24k', '-ar', '48000', '-ac', '1', $oggPath,
+                        '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', $pcmPath,
+                    ])->throw();
+                    if (is_file($pcmPath)) {
+                        $pcmBytes = file_get_contents($pcmPath);
+                        @unlink($pcmPath);
+                        if (is_string($pcmBytes) && strlen($pcmBytes) >= 2) {
+                            $seconds = max(1, (int) round(strlen($pcmBytes) / 2 / 8000));
+                            $waveformB64 = $this->computeWaveformFromPcm($pcmBytes, (int) (strlen($pcmBytes) / 2));
+                        }
+                    }
+                    @unlink($localFilePath);
+                    $localFilePath = $oggPath;
+                    $mediaUrl = '/storage/crm_media/' . $oggName;
+                    $mimeType = 'audio/ogg; codecs=opus';
+                    $fileSize = (int) @filesize($oggPath);
+                } catch (\Throwable $e) {
+                    Log::warning("CRM status voice transcode failed: " . $e->getMessage());
+                    @unlink($oggPath);
+                    @unlink($pcmPath);
+                    return response()->json(['success' => false, 'message' => 'فشل تجهيز الملف الصوتي'], 500);
+                }
+            }
+
+            $payload['localFilePath'] = $localFilePath;
+            $payload['mimeType'] = $mimeType;
+            if ($caption !== '') $payload['caption'] = $caption;
+            if ($seconds) $payload['seconds'] = $seconds;
+            if ($waveformB64) $payload['waveform'] = $waveformB64;
+            if ($request->filled('background_color')) {
+                $payload['backgroundColor'] = (string) $request->input('background_color');
+            }
+        }
+
+        try {
+            $res = $this->engineClient()->post("{$this->engineUrl}/internal/status/send", $payload);
+            $data = $res->json();
+            if (!$res->successful() || !($data['success'] ?? false)) {
+                Log::warning('CRM postStatus engine rejected: ' . ($data['message'] ?? ('HTTP ' . $res->status())));
+                return response()->json([
+                    'success' => false,
+                    'message' => 'فشل نشر الحالة: ' . ($data['message'] ?? 'engine error'),
+                ], 502);
+            }
+
+            $ownPn = preg_replace('/\D/', '', (string) $session->phone_number);
+            $status = \App\Models\WhatsAppStatus::create([
+                'user_id' => $session->user_id,
+                'session_id' => $session->id,
+                'poster_jid' => $ownPn . '@s.whatsapp.net',
+                'poster_phone' => $ownPn,
+                'poster_name' => 'أنا',
+                'is_mine' => true,
+                'message_id' => $data['messageId'],
+                'type' => $type === 'voice' ? 'voice' : $type,
+                'body' => $type === 'text' ? $text : ($caption !== '' ? $caption : null),
+                'media_url' => $mediaUrl,
+                'media_mime_type' => $mimeType,
+                'media_size' => $fileSize,
+                'posted_at' => now(),
+                'expires_at' => now()->addHours(24),
+                'audience' => $audience,
+            ]);
+
+            try {
+                event(new \App\Events\CrmRealtimeEvent($session->user_id, 'status.new', [
+                    'status' => $status->toArray(),
+                ]));
+            } catch (\Throwable $e) {
+                Log::debug('CRM broadcast (status.new) failed: ' . $e->getMessage());
+            }
+
+            return response()->json(['success' => true, 'status' => $status]);
+        } catch (\Throwable $e) {
+            Log::error("CRM postStatus engine error: " . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'فشل نشر الحالة'], 500);
+        }
+    }
+
+    /**
+     * Delete one of OUR statuses for everyone — engine REVOKE fanned out to
+     * the original audience. The row stays (deleted_at) so the owner still
+     * sees it with a "محذوفة" badge — anti-delete, same as messages.
+     */
+    public function deleteStatus(Request $request, $id)
+    {
+        $allowed = $this->getAllowedSessionIds();
+        $status = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
+            ->where('id', $id)->firstOrFail();
+        if (!$status->is_mine) {
+            return response()->json(['success' => false, 'message' => 'لا يمكن حذف حالة ليست لك'], 403);
+        }
+        if ($status->deleted_at) {
+            return response()->json(['success' => true, 'already_deleted' => true]);
+        }
+
+        $session = WhatsAppSession::find($status->session_id);
+        if (!$session || !$this->sessionIsLive($session)) {
+            return response()->json(['success' => false, 'message' => 'الجهاز غير متصل حالياً'], 400);
+        }
+
+        // REVOKE goes to the audience the post originally reached.
+        $audience = is_array($status->audience) && count($status->audience)
+            ? $status->audience
+            : $this->statusAudienceJids($session, $this->normalizeStatusPrivacy($session->status_privacy ?: []));
+
+        try {
+            $res = $this->engineClient()->post("{$this->engineUrl}/internal/status/delete", [
+                'sessionId' => $session->session_token ?: (string) $session->id,
+                'messageId' => $status->message_id,
+                'statusJidList' => $audience,
+            ]);
+            if (!$res->successful() || !($res->json()['success'] ?? false)) {
+                Log::warning('CRM deleteStatus engine rejected: ' . ($res->json()['message'] ?? ('HTTP ' . $res->status())));
+                return response()->json(['success' => false, 'message' => 'فشل حذف الحالة'], 502);
+            }
+        } catch (\Throwable $e) {
+            Log::error("CRM deleteStatus engine error: " . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'فشل حذف الحالة'], 500);
+        }
+
+        $status->update(['deleted_at' => now()]);
+        try {
+            event(new \App\Events\CrmRealtimeEvent($status->user_id, 'status.deleted', [
+                'status_id' => $status->id,
+                'poster_phone' => $status->poster_phone,
+            ]));
+        } catch (\Throwable $e) {
+            Log::debug('CRM broadcast (status.deleted) failed: ' . $e->getMessage());
+        }
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * "شوهدت من N" — viewers of one of OUR statuses with names resolved
+     * from saved contacts. Only the owner can open this.
+     */
+    public function getStatusViewers(Request $request, $id)
+    {
+        $allowed = $this->getAllowedSessionIds();
+        $status = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
+            ->where('id', $id)->firstOrFail();
+        if (!$status->is_mine) {
+            return response()->json(['success' => false, 'message' => 'قائمة المشاهدين متاحة لحالاتك فقط'], 403);
+        }
+
+        $viewers = \App\Models\WhatsAppStatusViewer::where('status_id', $status->id)
+            ->orderByDesc('viewed_at')->get();
+        $contacts = WhatsAppConversation::where('user_id', $status->user_id)
+            ->whereIn('contact_phone', $viewers->pluck('viewer_phone')->all())
+            ->get()->keyBy('contact_phone');
+
+        return response()->json([
+            'success' => true,
+            'count' => $viewers->count(),
+            'viewers' => $viewers->map(function ($v) use ($contacts) {
+                $c = $contacts->get($v->viewer_phone);
+                return [
+                    'viewer_phone' => $v->viewer_phone,
+                    'name' => ($c && $c->contact_name && !preg_match('/^\+?\d+$/', trim($c->contact_name)))
+                        ? $c->contact_name : ('+' . $v->viewer_phone),
+                    'avatar' => $c?->contact_avatar,
+                    'viewed_at' => $v->viewed_at?->toIso8601String(),
+                    'liked_at' => $v->liked_at?->toIso8601String(),
+                    'reaction' => $v->reaction,
+                ];
+            })->values(),
+        ]);
+    }
+
+    /**
+     * Reply to someone's status — a normal DM to the poster whose quote
+     * points at the status stanza (remoteJid=status@broadcast), exactly
+     * like replying from WhatsApp's status viewer.
+     */
+    public function replyStatus(Request $request, $id)
+    {
+        $data = $request->validate([
+            'text' => 'required|string|max:4000',
+        ]);
+        $allowed = $this->getAllowedSessionIds();
+        $status = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
+            ->where('id', $id)->firstOrFail();
+        if ($status->is_mine) {
+            return response()->json(['success' => false, 'message' => 'لا يمكن الرد على حالتك'], 422);
+        }
+
+        $session = WhatsAppSession::whereIn('id', $allowed)->find($status->session_id)
+            ?: $this->pickStatusSession($request, $allowed);
+        if (!$session || !$this->sessionIsLive($session)) {
+            return response()->json(['success' => false, 'message' => 'الجهاز غير متصل حالياً'], 400);
+        }
+
+        $owner = $this->resolveOwner();
+        try {
+            $this->subscriptionService->assertCanSendMessage($owner);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'code' => 'MESSAGE_LIMIT_REACHED',
+            ], 403);
+        }
+
+        $posterPhone = preg_replace('/\D/', '', (string) $status->poster_phone);
+        $conv = WhatsAppConversation::where('session_id', $session->id)
+            ->where('contact_phone', $posterPhone)->first()
+            ?? WhatsAppConversation::where('user_id', $session->user_id)
+                ->where('contact_phone', $posterPhone)->first();
+        if (!$conv) {
+            $conv = WhatsAppConversation::create([
+                'user_id' => $session->user_id,
+                'session_id' => $session->id,
+                'contact_jid' => $status->poster_jid ?: ($posterPhone . '@s.whatsapp.net'),
+                'contact_phone' => $posterPhone,
+                'contact_name' => $status->poster_name,
+                'last_message_at' => now(),
+            ]);
+        }
+
+        // Quote points at the status stanza itself — the phone renders it as
+        // a status reply (thumbnail + "حالة" context), not a chat quote.
+        $quotedMessage = match ($status->type) {
+            'image' => ['imageMessage' => ['caption' => (string) ($status->body ?? ''), 'mimetype' => $status->media_mime_type ?: 'image/jpeg']],
+            'video' => ['videoMessage' => ['caption' => (string) ($status->body ?? ''), 'mimetype' => $status->media_mime_type ?: 'video/mp4']],
+            'voice', 'audio' => ['audioMessage' => ['mimetype' => $status->media_mime_type ?: 'audio/ogg; codecs=opus', 'ptt' => true]],
+            default => ['extendedTextMessage' => ['text' => (string) ($status->body ?? '')]],
+        };
+        $replyTo = [
+            'stanzaId' => $status->message_id,
+            'participant' => $status->poster_jid ?: ($posterPhone . '@s.whatsapp.net'),
+            'remoteJid' => 'status@broadcast',
+            'quotedMessage' => $quotedMessage,
+        ];
+
+        $text = trim($data['text']);
+        $idemKey = 'streply_' . (string) Str::uuid();
+        $msgRecord = WhatsAppMessage::create([
+            'user_id' => $session->user_id,
+            'session_id' => $session->id,
+            'conversation_id' => $conv->id,
+            'direction' => 'outgoing',
+            'message' => $text,
+            'message_type' => 'text',
+            'status' => WhatsAppMessage::STATUS_PENDING,
+            'sent_by_user_id' => Auth::id(),
+            'reply_to_id' => $status->message_id,
+            'origin' => WhatsAppMessage::ORIGIN_CRM_HUMAN,
+            'idempotency_key' => $idemKey,
+            'timestamp' => now(),
+            'payload' => [
+                'status_reply' => [
+                    'status_id' => $status->id,
+                    'type' => $status->type,
+                    'body' => $status->body,
+                    'media_url' => $status->media_url,
+                    'poster_name' => $status->poster_name,
+                ],
+            ],
+        ]);
+
+        try {
+            $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", [
+                'sessionId' => $session->session_token ?: (string) $session->id,
+                'to' => $this->resolveDestJid($conv),
+                'message' => $text,
+                'type' => 'text',
+                'clientMessageId' => $idemKey,
+                'replyTo' => $replyTo,
+                ...$this->peerLidParams($this->resolveDestJid($conv)),
+            ]);
+            $engineData = $res->json();
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                $msgRecord->update([
+                    'status' => WhatsAppMessage::STATUS_FAILED,
+                    'error_message' => (string) ($engineData['message'] ?? ('HTTP ' . $res->status())),
+                ]);
+                return response()->json(['success' => false, 'message' => 'فشل إرسال الرد'], 502);
+            }
+            $msgRecord->update([
+                'message_id' => $engineData['messageId'] ?? null,
+                'status' => WhatsAppMessage::STATUS_SENT,
+                'sent_at' => now(),
+            ]);
+            $conv->update([
+                'last_message' => mb_substr($text, 0, 200),
+                'last_message_at' => now(),
+                'last_message_direction' => 'outgoing',
+            ]);
+            return response()->json(['success' => true, 'message' => $msgRecord->fresh()]);
+        } catch (\Throwable $e) {
+            $msgRecord->update([
+                'status' => WhatsAppMessage::STATUS_FAILED,
+                'error_message' => $e->getMessage(),
+            ]);
+            Log::error("CRM replyStatus engine error: " . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'فشل إرسال الرد'], 500);
+        }
+    }
+
+    /**
+     * Like / react to a status — the engine fans a reactionMessage (keyed to
+     * status@broadcast + poster participant) to the poster's devices only.
+     * Empty emoji removes our reaction.
+     */
+    public function reactStatus(Request $request, $id)
+    {
+        $request->validate(['emoji' => 'nullable|string|max:8']);
+        $allowed = $this->getAllowedSessionIds();
+        $status = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
+            ->where('id', $id)->firstOrFail();
+        if ($status->is_mine) {
+            return response()->json(['success' => false, 'message' => 'لا يمكن التفاعل مع حالتك'], 422);
+        }
+
+        $session = WhatsAppSession::whereIn('id', $allowed)->find($status->session_id)
+            ?: $this->pickStatusSession($request, $allowed);
+        if (!$session || !$this->sessionIsLive($session)) {
+            return response()->json(['success' => false, 'message' => 'الجهاز غير متصل حالياً'], 400);
+        }
+
+        try {
+            $res = $this->engineClient()->post("{$this->engineUrl}/internal/status/react", [
+                'sessionId' => $session->session_token ?: (string) $session->id,
+                'posterJid' => $status->poster_jid ?: ($status->poster_phone . '@s.whatsapp.net'),
+                'messageId' => $status->message_id,
+                'emoji' => (string) $request->input('emoji', '❤️'),
+            ]);
+            if (!$res->successful() || !($res->json()['success'] ?? false)) {
+                Log::warning('CRM reactStatus engine rejected: ' . ($res->json()['message'] ?? ('HTTP ' . $res->status())));
+                return response()->json(['success' => false, 'message' => 'فشل التفاعل'], 502);
+            }
+        } catch (\Throwable $e) {
+            Log::error("CRM reactStatus engine error: " . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'فشل التفاعل'], 500);
+        }
+
+        $emoji = trim((string) $request->input('emoji', '❤️'));
+        $status->update(['my_reaction' => $emoji !== '' ? $emoji : null]);
+        return response()->json(['success' => true, 'my_reaction' => $status->my_reaction]);
+    }
+
+    /**
+     * WhatsApp's silent mute — the poster drops to a collapsed "الحالات التي
+     * تم كتمها" section. Per CRM user, exactly like muting on your own phone.
+     */
+    public function muteStatusPoster(Request $request)
+    {
+        $data = $request->validate(['poster_phone' => 'required|string|max:40']);
+        $phone = preg_replace('/\D/', '', $data['poster_phone']);
+        \App\Models\WhatsAppStatusMute::updateOrCreate([
+            'user_id' => Auth::id(),
+            'poster_phone' => $phone,
+        ]);
+        return response()->json(['success' => true]);
+    }
+
+    public function unmuteStatusPoster(Request $request)
+    {
+        $data = $request->validate(['poster_phone' => 'required|string|max:40']);
+        $phone = preg_replace('/\D/', '', $data['poster_phone']);
+        \App\Models\WhatsAppStatusMute::where('user_id', Auth::id())
+            ->where('poster_phone', $phone)->delete();
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Save the status privacy (جمهور الحالة) on the session — used for every
+     * subsequent post until changed. The composer also sends it inline.
+     */
+    public function saveStatusPrivacy(Request $request)
+    {
+        $data = $request->validate([
+            'session_id' => 'required|integer',
+            'mode' => 'required|string|in:contacts,except,only',
+            'list' => 'nullable|array|max:2000',
+        ]);
+        $allowed = $this->getAllowedSessionIds();
+        $session = WhatsAppSession::whereIn('id', $allowed)->findOrFail((int) $data['session_id']);
+        $privacy = $this->normalizeStatusPrivacy(['mode' => $data['mode'], 'list' => $data['list'] ?? []]);
+        $session->update(['status_privacy' => $privacy]);
+        return response()->json(['success' => true, 'privacy' => $privacy]);
+    }
+
+    /**
+     * Forward a status (ours or a contact's) to a chat — sends the stored
+     * media/text as a normal forwarded message.
+     */
+    public function forwardStatus(Request $request, $id)
+    {
+        $data = $request->validate(['conversation_id' => 'required|integer']);
+        $allowed = $this->getAllowedSessionIds();
+        $status = \App\Models\WhatsAppStatus::whereIn('session_id', $allowed)
+            ->where('id', $id)->firstOrFail();
+        $conv = WhatsAppConversation::whereIn('session_id', $allowed)
+            ->where('id', (int) $data['conversation_id'])->firstOrFail();
+        if ($locker = $this->conversationLocker($conv, $request->user())) {
+            return $this->lockedResponse($locker);
+        }
+
+        $session = $conv->session;
+        if (!$session || !$this->sessionIsLive($session)) {
+            return response()->json(['success' => false, 'message' => 'الجهاز غير متصل حالياً'], 400);
+        }
+        $dest = $this->resolveDestJid($conv);
+        $token = $session->session_token ?: (string) $session->id;
+
+        try {
+            if ($status->media_url) {
+                $rel = ltrim((string) $status->media_url, '/');
+                $local = public_path($rel);
+                if (!is_file($local)) {
+                    return response()->json(['success' => false, 'message' => 'ملف الحالة غير متاح محلياً'], 422);
+                }
+                $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", [
+                    'sessionId' => $token,
+                    'to' => $dest,
+                    'type' => $status->type === 'voice' ? 'voice' : $status->type,
+                    'caption' => $status->body,
+                    'localFilePath' => $local,
+                    'mimeType' => $status->media_mime_type,
+                    'isForwarded' => true,
+                    ...$this->peerLidParams($dest),
+                ]);
+            } else {
+                $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-message", [
+                    'sessionId' => $token,
+                    'to' => $dest,
+                    'message' => (string) $status->body,
+                    'type' => 'text',
+                    'isForwarded' => true,
+                    ...$this->peerLidParams($dest),
+                ]);
+            }
+            $engineData = $res->json();
+            if (!$res->successful() || !($engineData['success'] ?? false)) {
+                return response()->json(['success' => false, 'message' => 'فشل إعادة التوجيه'], 502);
+            }
+            return response()->json(['success' => true, 'messageId' => $engineData['messageId'] ?? null]);
+        } catch (\Throwable $e) {
+            Log::error("CRM forwardStatus engine error: " . $e->getMessage());
+            return response()->json(['success' => false, 'message' => 'فشل إعادة التوجيه'], 500);
         }
     }
 

@@ -20,6 +20,7 @@ import { callService } from './callService';
 import { setPushUserId as _sp, CHANNEL_ID as MSG_CHANNEL_ID } from './notifications';
 import { requestOpenConversation } from './pushNav';
 import { chatPrefs } from './chatPrefs';
+import { t } from './i18n';
 
 // @notifee/react-native and expo-task-manager are native — a binary built
 // without them (or Expo Go) has no native side, so lazy-require both and
@@ -90,7 +91,7 @@ export const initCallChannel = async () => {
   try {
     await notifee.createChannel({
       id: CALL_CHANNEL_ID,
-      name: 'مكالمات واردة',
+      name: t('مكالمات واردة'),
       importance: AndroidImportance.HIGH,
       sound: 'ringtone',
       vibration: true,
@@ -104,7 +105,7 @@ export const initCallChannel = async () => {
 const showIncomingCall = async (d: any) => {
   if (!notifee) return;
   const peer = String(d?.peer || '');
-  const caller = String(d?.caller || (peer ? `+${peer}` : 'مكالمة واردة'));
+  const caller = String(d?.caller || (peer ? `+${peer}` : t('مكالمة واردة')));
   // Already ringing for this call → a re-signal, not a new ring.
   try {
     const shown = await notifee.getDisplayedNotifications();
@@ -121,7 +122,7 @@ const showIncomingCall = async (d: any) => {
   await notifee.displayNotification({
     id: CALL_NOTIF_ID,
     title: caller,
-    body: 'مكالمة صوتية واردة • CareBot',
+    body: t('مكالمة صوتية واردة • CareBot'),
     data: { type: 'call.incoming', peer, conversation_id: d?.conversation_id ?? '' },
     android: {
       channelId: CALL_CHANNEL_ID,
@@ -137,8 +138,8 @@ const showIncomingCall = async (d: any) => {
       fullScreenAction: { id: 'default' },
       pressAction: { id: 'default', launchActivity: 'default' },
       actions: [
-        { title: '❌ رفض', pressAction: { id: 'decline' } },
-        { title: '✅ رد', pressAction: { id: 'answer', launchActivity: 'default' } },
+        { title: t('❌ رفض'), pressAction: { id: 'decline' } },
+        { title: t('✅ رد'), pressAction: { id: 'answer', launchActivity: 'default' } },
       ],
       // Callers give up quickly — drop the UI instead of ringing forever.
       timeoutAfter: 60000,
@@ -198,7 +199,7 @@ const showMessageNotification = async (d: any) => {
   const convId = String(d?.conversation_id ?? '');
   if (!convId) return;
   const tag = String(d?.tag || `conv_${convId}`);
-  const title = String(d?.title || 'رسالة جديدة');
+  const title = String(d?.title || t('رسالة جديدة'));
   const body = String(d?.body || '');
   await notifee.displayNotification({
     id: `${MSG_NOTIF_PREFIX}${convId}`,
@@ -217,11 +218,11 @@ const showMessageNotification = async (d: any) => {
       pressAction: { id: 'default', launchActivity: 'default' },
       actions: [
         {
-          title: '↩ رد',
+          title: t('↩ رد'),
           pressAction: { id: 'reply' },
-          input: { placeholder: 'اكتب رداً…', allowFreeFormInput: true },
+          input: { placeholder: t('اكتب رداً…'), allowFreeFormInput: true },
         },
-        { title: '✓ مقروء', pressAction: { id: 'mark_read' } },
+        { title: t('✓ مقروء'), pressAction: { id: 'mark_read' } },
       ],
     },
   });
@@ -241,13 +242,13 @@ const showManagerAlert = async (d: any) => {
   try {
     await notifee.createChannel({
       id: MANAGER_CHANNEL_ID,
-      name: 'تنبيهات المدير',
+      name: t('تنبيهات المدير'),
       importance: AndroidImportance.HIGH,
       vibration: true,
     });
     await notifee.displayNotification({
       id: `${MANAGER_NOTIF_PREFIX}${d?.alert_id || Date.now()}`,
-      title: String(d?.title || 'تنبيه مدير'),
+      title: String(d?.title || t('تنبيه مدير')),
       body: String(d?.body || ''),
       data: { type: 'manager.alert', conversation_id: String(d?.conversation_id ?? '') },
       android: {

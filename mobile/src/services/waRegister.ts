@@ -1,5 +1,6 @@
 import { NativeModules } from 'react-native';
 import { apiClient } from './api';
+import { t } from './i18n';
 
 const { WaAttestation } = NativeModules as {
   WaAttestation?: {
@@ -17,7 +18,7 @@ export const waAttestationAvailable = () => !!WaAttestation?.attestAndSign;
 
 const attest = async (authkeyB64: string, enc: string) => {
   if (!WaAttestation?.attestAndSign) {
-    throw new Error('وحدة التحقق غير متوفرة — حدّث التطبيق');
+    throw new Error(t('وحدة التحقق غير متوفرة — حدّث التطبيق'));
   }
   const res = await WaAttestation.attestAndSign(authkeyB64, enc);
   return { authorization: res.authorization, h: b64url(res.h) };
@@ -47,7 +48,7 @@ export const waRegisterPrepareCode = async (
   phone: string
 ): Promise<WaRegPrepareResult> => {
   const { data } = await apiClient.post('/crm/wa-register/prepare-code', { sessionId, phone });
-  if (!data?.success) throw new Error(data?.message || 'فشل تجهيز الطلب');
+  if (!data?.success) throw new Error(data?.message || t('فشل تجهيز الطلب'));
   return data;
 };
 
@@ -63,7 +64,7 @@ export const waRegisterSendCode = async (
     h,
   });
   if (!data?.success) {
-    const reason = data?.response?.reason || data?.message || 'فشل طلب الرمز';
+    const reason = data?.response?.reason || data?.message || t('فشل طلب الرمز');
     const err = new Error(String(reason)) as Error & { response?: unknown };
     err.response = data?.response;
     throw err;
@@ -76,7 +77,7 @@ export const waRegisterPrepareRegister = async (
   code: string
 ): Promise<{ enc: string }> => {
   const { data } = await apiClient.post('/crm/wa-register/prepare-register', { sessionId, code });
-  if (!data?.success) throw new Error(data?.message || 'فشل تجهيز التسجيل');
+  if (!data?.success) throw new Error(data?.message || t('فشل تجهيز التسجيل'));
   return data;
 };
 
@@ -96,7 +97,7 @@ export const waRegisterSubmitCode = async (
     pushName,
   });
   if (!data?.success) {
-    const reason = data?.response?.reason || data?.message || 'فشل تأكيد الرمز';
+    const reason = data?.response?.reason || data?.message || t('فشل تأكيد الرمز');
     const err = new Error(String(reason)) as Error & { response?: unknown };
     err.response = data?.response;
     throw err;

@@ -5,6 +5,7 @@ import { authService } from '../services/authService';
 import { unregisterPushToken } from '../services/notifications';
 import { setCallPushUserId } from '../services/callPush';
 import { User } from '../types/crm';
+import { t } from '../services/i18n';
 
 interface AuthContextType {
   user: User | null;
@@ -75,7 +76,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(res.user);
         return { success: true };
       }
-      return { success: false, message: res.message || 'بيانات الدخول غير صحيحة' };
+      return { success: false, message: res.message || t('بيانات الدخول غير صحيحة') };
     } catch (err: any) {
       console.error(
         'Login request failed:',
@@ -84,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         'status:', err.response?.status,
         'url:', err.config?.baseURL + err.config?.url
       );
-      const msg = err.response?.data?.message || 'تعذر الاتصال بالخادم، يرجى المحاولة لاحقاً';
+      const msg = err.response?.data?.message || t('تعذر الاتصال بالخادم، يرجى المحاولة لاحقاً');
       return { success: false, message: msg };
     }
   }, []);

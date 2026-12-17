@@ -5,6 +5,7 @@ import * as Device from 'expo-device';
 import * as Application from 'expo-application';
 import { apiClient } from './api';
 import { requestOpenConversation } from './pushNav';
+import { t } from './i18n';
 
 // v4: channel sound is immutable once created — v1→v3 each baked a custom
 // tone (or a missing-resource silence) into installed channels. v4 sets NO
@@ -136,7 +137,7 @@ const initNotificationsInternal = async (): Promise<boolean> => {
   if (Platform.OS === 'android') {
     try {
       await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-        name: 'رسائل العملاء',
+        name: t('رسائل العملاء'),
         importance: AndroidImportance.HIGH,
         // No `sound` — maps to Settings.System.DEFAULT_NOTIFICATION_URI,
         // the phone's normal notification tone.
@@ -152,7 +153,7 @@ const initNotificationsInternal = async (): Promise<boolean> => {
       console.warn('[notifications] channel creation with full options failed, retrying minimal:', e);
       try {
         await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-          name: 'رسائل العملاء',
+          name: t('رسائل العملاء'),
           importance: AndroidImportance.HIGH,
         });
       } catch (e2) {

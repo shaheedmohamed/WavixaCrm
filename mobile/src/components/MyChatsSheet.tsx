@@ -22,6 +22,7 @@ import { chatService } from '../services/chatService';
 import { Conversation } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { dirStyles, t, tf, useDirStyles } from '../services/i18n';
 
 interface MyChatsSheetProps {
   visible: boolean;
@@ -37,7 +38,7 @@ interface MyChatsSheetProps {
 const convTitle = (c: Conversation) =>
   c.contact_name ||
   (c.contact_username ? `@${c.contact_username}` : null) ||
-  (c.contact_phone ? `+${c.contact_phone}` : 'عميل واتساب');
+  (c.contact_phone ? `+${c.contact_phone}` : t('عميل واتساب'));
 
 export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
   visible,
@@ -47,6 +48,8 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
   onChanged,
   snoozedConvId,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [items, setItems] = useState<Conversation[]>([]);
@@ -69,11 +72,11 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
           if (alive && res.success && res.conversations) {
             setItems(res.conversations.filter((c) => !c.archived_at));
           } else if (alive) {
-            setLoadError('تعذر تحميل محادثاتك');
+            setLoadError(t('تعذر تحميل محادثاتك'));
           }
         })
         .catch(() => {
-          if (alive) setLoadError('تعذر تحميل محادثاتك');
+          if (alive) setLoadError(t('تعذر تحميل محادثاتك'));
         })
         .finally(() => {
           if (alive) setLoading(false);
@@ -103,12 +106,12 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
           setItems((prev) => prev.filter((c) => c.id !== conv.id));
           onChanged();
         } else {
-          Alert.alert('تنبيه', res.message || 'فشل إنهاء المحادثة');
+          Alert.alert(t('تنبيه'), res.message || t('فشل إنهاء المحادثة'));
         }
       } catch (err: any) {
         Alert.alert(
-          'تنبيه',
-          err?.response?.data?.message || 'حدث خطأ أثناء إنهاء المحادثة'
+          t('تنبيه'),
+          err?.response?.data?.message || t('حدث خطأ أثناء إنهاء المحادثة')
         );
       } finally {
         setResolvingIds((s) => {
@@ -140,8 +143,8 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
       onClose();
     } else {
       Alert.alert(
-        'تنبيه',
-        `اتنهت ${targets.length - failedIds.size} من ${targets.length} محادثة — الباقي محتاج مراجعة`
+        t('تنبيه'),
+        tf('اتنهت {} من {} محادثة — الباقي محتاج مراجعة', targets.length - failedIds.size, targets.length)
       );
     }
   }, [items, resolvingAll, onChanged, onClose]);
@@ -156,7 +159,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
       const leftActions: ConvSwipeAction[] = [
         {
           key: 'snooze',
-          label: 'تذكير',
+          label: t('تذكير'),
           icon: 'alarm-snooze',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -169,7 +172,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
         : [
             {
               key: 'resolve',
-              label: 'إنهاء',
+              label: t('إنهاء'),
               icon: 'checkmark-done',
               iconSet: 'ion',
               color: '#FFFFFF',
@@ -185,29 +188,29 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
           dark={dark}
         >
           <TouchableOpacity
-            style={[styles.row, dark && dl.row]}
+            style={[dirStyles(baseStyles).row, dark && dirStyles(baseDl).row]}
             activeOpacity={0.75}
             onPress={() => onOpenConversation(item)}
           >
             <ChatAvatar conversation={item} title={convTitle(item)} size={38} dark={dark} />
-            <View style={styles.rowText}>
-              <Text style={[styles.rowName, dark && dl.rowName]} numberOfLines={1}>
+            <View style={dirStyles(baseStyles).rowText}>
+              <Text style={[dirStyles(baseStyles).rowName, dark && dirStyles(baseDl).rowName]} numberOfLines={1}>
                 {convTitle(item)}
               </Text>
-              <Text style={[styles.rowMsg, dark && dl.rowMsg]} numberOfLines={1}>
-                {item.last_message || 'لا توجد رسائل'}
+              <Text style={[dirStyles(baseStyles).rowMsg, dark && dirStyles(baseDl).rowMsg]} numberOfLines={1}>
+                {item.last_message || t('لا توجد رسائل')}
               </Text>
             </View>
             {(item.unread_count || 0) > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadText}>
+              <View style={dirStyles(baseStyles).unreadBadge}>
+                <Text style={dirStyles(baseStyles).unreadText}>
                   {item.unread_count > 99 ? '99+' : item.unread_count}
                 </Text>
               </View>
             )}
             {!isGroup && (
               <TouchableOpacity
-                style={styles.resolveBtn}
+                style={dirStyles(baseStyles).resolveBtn}
                 onPress={() => handleResolveOne(item)}
                 disabled={resolving || resolvingAll}
                 hitSlop={6}
@@ -224,7 +227,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
         </SwipeableConversationRow>
       );
     },
-    [resolvingIds, resolvingAll, onSnooze, onOpenConversation, handleResolveOne, dark]
+    [resolvingIds, resolvingAll, onSnooze, onOpenConversation, handleResolveOne, dark,]
   );
 
   return (
@@ -251,7 +254,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
                   size={17}
                   color={dark ? '#00A884' : Colors.primaryDark}
                 />
-                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>محادثاتي</Text>
+                <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('محادثاتي')}</Text>
                 <View style={styles.countChip}>
                   <Text style={styles.countChipText}>{items.length}</Text>
                 </View>
@@ -262,7 +265,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
             </View>
 
             <Text style={[styles.hintText, dark && dl.hintText]}>
-              اسحب شمال للإنهاء ويمين للتذكير — أو دوس على الشات تفتحه
+              {t('اسحب شمال للإنهاء ويمين للتذكير — أو دوس على الشات تفتحه')}
             </Text>
 
             {loading ? (
@@ -281,7 +284,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
                   color="#00A884"
                 />
                 <Text style={[styles.stateText, dark && dl.stateText]}>
-                  مفيش محادثات مفتوحة معاك دلوقتي
+                  {t('مفيش محادثات مفتوحة معاك دلوقتي')}
                 </Text>
               </View>
             ) : (
@@ -306,7 +309,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
                   {resolvingAll ? (
                     <ActivityIndicator color="#FFFFFF" size="small" />
                   ) : (
-                    <Text style={styles.resolveAllText}>إنهاء الكل ({resolvableCount})</Text>
+                    <Text style={styles.resolveAllText}>{t('إنهاء الكل (')}{resolvableCount})</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -318,7 +321,7 @@ export const MyChatsSheet: React.FC<MyChatsSheetProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   gestureRoot: {
     flex: 1,
   },
@@ -477,7 +480,7 @@ const styles = StyleSheet.create({
 
 // «الوضع الداكن» — the floating card lifts to ChatDark.surface with its
 // speech-bubble tail matching so it still reads attached to the header pill.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   cardTail: { borderBottomColor: ChatDark.surface },
   cardTitle: { color: ChatDark.text },

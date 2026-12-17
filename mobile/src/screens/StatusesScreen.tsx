@@ -9,16 +9,20 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  Alert,
+  Pressable,
 } from 'react-native';
-import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { chatService } from '../services/chatService';
+import { statusCache } from '../services/statusCache';
 import { realtime } from '../services/realtime';
 import { resolveUrl } from '../services/media';
-import { StatusGroup, StatusItem } from '../types/crm';
+import { StatusGroup, StatusItem, StatusPrivacy } from '../types/crm';
 import { StatusViewer } from '../components/StatusViewer';
-import { Colors, ChatDark} from '../constants/theme';
+import { StatusRing, EmptyStatusRing } from '../components/StatusRing';
+import { StatusComposer, ComposerMode } from '../components/StatusComposer';
+import { Colors, ChatDark } from '../constants/theme';
 
 interface StatusesScreenProps {
   onBack: () => void;
@@ -53,57 +57,9 @@ const fmtTime = (iso?: string | null): string => {
   }
 };
 
-const initials = (name?: string | null): string => {
-  const n = (name || '').trim();
-  if (!n) return '?';
-  return n.replace(/^\+/, '').slice(0, 2);
-};
-
-// WhatsApp ring — segmented circle around the avatar, one arc per story.
-const StatusRing: React.FC<{
-  uri: string | null;
-  name: string;
-  count: number;
-  seen: boolean;
-  size?: number;
-}> = ({ uri, name, count, seen, size = 56 }) => {
-  const dark = useDarkMode();
-  const color = seen ? '#C4CCD1' : Colors.primary;
-  const segments = Math.max(count, 1);
-  // Draw a single bordered circle for 1 item, or fake segments with the
-  // dashed look RN can't do natively — overlay small gaps is overkill; a
-  // solid ring with a count badge reads the same at this size.
-  return (
-    <View
-      style={[
-        styles.ring,
-        {
-          width: size + 8,
-          height: size + 8,
-          borderRadius: (size + 8) / 2,
-          borderColor: color,
-        },
-      ]}
-    >
-      <View style={[styles.ringAvatar, { width: size, height: size, borderRadius: size / 2 }]}>
-        {uri ? (
-          <Image source={{ uri }} style={{ width: size, height: size }} />
-        ) : (
-          <Text style={[styles.ringInitials, dark && dl.ringInitials]}>{initials(name)}</Text>
-        )}
-      </View>
-      {segments > 1 && (
-        <View style={[styles.countPill, dark && dl.countPill]}>
-          <Text style={[styles.countPillText, dark && dl.countPillText]}>{segments}</Text>
-        </View>
-      )}
-    </View>
-  );
-};
-
 type Row =
   | { kind: 'mine'; items: StatusItem[] }
-  | { kind: 'group'; group: StatusGroup; seen: boolean };
+  | { kind: 'group'; group: StatusGroup; seen: boolean; muted: boolean };
 
 export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   const { token } = useAuth();
@@ -114,9 +70,14 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   const [mineHasMore, setMineHasMore] = useState(false);
   const [recent, setRecent] = useState<StatusGroup[]>([]);
   const [viewed, setViewed] = useState<StatusGroup[]>([]);
+  const [muted, setMuted] = useState<StatusGroup[]>([]);
+  const [privacy, setPrivacy] = useState<StatusPrivacy | null>(null);
+  const [mutedOpen, setMutedOpen] = useState(false);
   const [viewerGroup, setViewerGroup] = useState<StatusGroup | null>(null);
+  const [viewerQueue, setViewerQueue] = useState<StatusGroup[]>([]);
   const [viewerMine, setViewerMine] = useState(false);
   const [openingPhone, setOpeningPhone] = useState<string | null>(null);
+  const [composer, setComposer] = useState<ComposerMode | null>(null);
   const [error, setError] = useState('');
   const { setHeader } = useAppChrome();
 
@@ -129,7 +90,10 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         setMineHasMore(!!res.mine_has_more);
         setRecent(res.recent || []);
         setViewed(res.viewed || []);
+        setMuted(res.muted || []);
+        setPrivacy(res.my_privacy || null);
         setError('');
+        statusCache.save(res);
       }
     } catch {
       setError('تعذر تحميل الحالات');
@@ -152,8 +116,29 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     return () => setHeader(null);
   }, [onBack, fetchStatuses, setHeader]);
 
+  // SQLite snapshot paints instantly (offline-ready); the network refresh
+  // lands silently behind it. No cache → the normal spinner path.
   useEffect(() => {
-    void Promise.resolve().then(() => fetchStatuses());
+    let live = true;
+    void (async () => {
+      const cached = await statusCache.load();
+      if (!live) return;
+      if (cached) {
+        setMine(cached.mine || []);
+        setMineHasMore(!!cached.mine_has_more);
+        setRecent(cached.recent || []);
+        setViewed(cached.viewed || []);
+        setMuted(cached.muted || []);
+        setPrivacy(cached.my_privacy || null);
+        setLoading(false);
+        fetchStatuses(true);
+      } else {
+        fetchStatuses();
+      }
+    })();
+    return () => {
+      live = false;
+    };
   }, [fetchStatuses]);
 
   // New/deleted/media statuses land on the CRM channel — refresh silently so
@@ -168,46 +153,46 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   }, [fetchStatuses]);
 
   // A finished ring moves Recent → Viewed without a refetch.
-  const handleItemViewed = useCallback(
-    (_id: number) => {
-      const moveIfDone = (g: StatusGroup) =>
-        g.items.every((i) => i.viewed_at || i.deleted_at);
-      setRecent((prev) => {
-        const done = prev.filter(moveIfDone);
-        if (done.length > 0) {
-          setViewed((v) => [...done, ...v]);
-          return prev.filter((g) => !moveIfDone(g));
-        }
-        return prev;
-      });
-    },
-    []
-  );
+  const handleItemViewed = useCallback((_id: number) => {
+    const moveIfDone = (g: StatusGroup) =>
+      g.items.every((i) => i.viewed_at || i.deleted_at);
+    setRecent((prev) => {
+      const done = prev.filter(moveIfDone);
+      if (done.length > 0) {
+        setViewed((v) => [...done, ...v]);
+        return prev.filter((g) => !moveIfDone(g));
+      }
+      return prev;
+    });
+  }, []);
 
   // Archived rings ship items: [] — pull the full story list on open;
   // truncated live rings (has_more) complete the same way.
-  const openGroup = useCallback(async (g: StatusGroup) => {
-    if (g.items.length >= g.count) {
+  const openGroup = useCallback(
+    async (g: StatusGroup, queue: StatusGroup[]) => {
+      if (g.items.length < g.count && !openingPhone) {
+        setOpeningPhone(g.poster_phone);
+        try {
+          const res = await chatService.getStatusItems({ poster_phone: g.poster_phone });
+          g = { ...g, items: res?.items ?? [] };
+        } catch {
+          /* keep partial items */
+        } finally {
+          setOpeningPhone(null);
+        }
+      }
       setViewerMine(false);
+      setViewerQueue(queue.filter((q) => q !== g));
       setViewerGroup(g);
-      return;
-    }
-    if (openingPhone) return;
-    setOpeningPhone(g.poster_phone);
-    try {
-      const res = await chatService.getStatusItems({ poster_phone: g.poster_phone });
-      setViewerMine(false);
-      setViewerGroup({ ...g, items: res?.items ?? [] });
-    } catch {
-      setViewerMine(false);
-      setViewerGroup(g);
-    } finally {
-      setOpeningPhone(null);
-    }
-  }, [openingPhone]);
+    },
+    [openingPhone]
+  );
 
   const openMine = useCallback(async () => {
-    if (mine.length === 0) return;
+    if (mine.length === 0) {
+      setComposer('text');
+      return;
+    }
     let items = mine;
     if (mineHasMore) {
       try {
@@ -216,6 +201,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
       } catch {}
     }
     setViewerMine(true);
+    setViewerQueue([]);
     setViewerGroup({
       poster_phone: '',
       poster_name: 'حالتي',
@@ -226,52 +212,172 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     });
   }, [mine, mineHasMore]);
 
+  // Long-press a poster's row → mute / unmute (WhatsApp's silent mute —
+  // the poster never knows, the ring just drops to the collapsed section).
+  const toggleMute = useCallback(
+    (g: StatusGroup, isMuted: boolean) => {
+      const name = g.poster_name || `+${g.poster_phone}`;
+      Alert.alert(
+        isMuted ? `إلغاء كتم حالات ${name}؟` : `كتم حالات ${name}؟`,
+        isMuted ? 'ستظهر تحديثات حالته مرة أخرى في الأعلى' : 'لن تظهر تحديثات حالته في الأعلى',
+        [
+          { text: 'إلغاء', style: 'cancel' },
+          {
+            text: isMuted ? 'إلغاء الكتم' : 'كتم',
+            onPress: () => {
+              const call = isMuted ? chatService.unmuteStatus : chatService.muteStatus;
+              call(g.poster_phone)
+                .then(() => fetchStatuses(true))
+                .catch(() => {});
+            },
+          },
+        ]
+      );
+    },
+    [fetchStatuses]
+  );
+
+  // When a ring finishes, the viewer asks for the next unviewed group —
+  // WhatsApp slides straight into the next contact's story.
+  const requestNextGroup = useCallback(
+    (finished: StatusGroup): StatusGroup | null => {
+      const queue = viewerQueue.filter((g) => g.poster_phone !== finished.poster_phone);
+      setViewerQueue(queue);
+      return queue[0] ?? null;
+    },
+    [viewerQueue]
+  );
+
+  // Forward an own-status to a chat — the API needs a conversation id; the
+  // simplest picker: show recent chats in an Alert (≤6 buttons).
+  const forwardStatus = useCallback(async (status: StatusItem) => {
+    try {
+      const res = await chatService.getConversations({ per_page: 50 });
+      const convs = (res?.conversations || []).filter(
+        (c) => !c.contact_jid?.endsWith('@newsletter')
+      );
+      if (!convs.length) return;
+      Alert.alert('إعادة توجيه الحالة', 'اختر المحادثة', [
+        ...convs.slice(0, 6).map((c) => ({
+          text: c.contact_name || c.contact_phone || 'محادثة',
+          onPress: () => {
+            chatService
+              .forwardStatus(status.id, c.id)
+              .then((r) => {
+                if (r?.success) Alert.alert('تم', 'تمت إعادة توجيه الحالة');
+                else Alert.alert('خطأ', r?.message || 'فشلت إعادة التوجيه');
+              })
+              .catch(() => Alert.alert('خطأ', 'فشلت إعادة التوجيه'));
+          },
+        })),
+        { text: 'إلغاء', style: 'cancel' as const },
+      ]);
+    } catch {}
+  }, []);
+
   const sections = useMemo(() => {
     const out: { title: string; data: Row[] }[] = [];
-    if (mine.length > 0) {
-      out.push({ title: 'حالتي', data: [{ kind: 'mine', items: mine }] });
-    }
+    // «حالتي» is ALWAYS visible — empty it invites posting (WhatsApp shows
+    // the + avatar even with no stories).
+    out.push({ title: 'حالتي', data: [{ kind: 'mine', items: mine }] });
     if (recent.length > 0) {
       out.push({
         title: 'الحالات الحديثة',
-        data: recent.map((g) => ({ kind: 'group' as const, group: g, seen: false })),
+        data: recent.map((g) => ({ kind: 'group' as const, group: g, seen: false, muted: false })),
       });
     }
     if (viewed.length > 0) {
       out.push({
         title: 'تمت مشاهدتها',
-        data: viewed.map((g) => ({ kind: 'group' as const, group: g, seen: true })),
+        data: viewed.map((g) => ({ kind: 'group' as const, group: g, seen: true, muted: false })),
+      });
+    }
+    if (muted.length > 0) {
+      out.push({
+        title: 'الحالات التي تم كتمها',
+        data: mutedOpen
+          ? muted.map((g) => ({ kind: 'group' as const, group: g, seen: true, muted: true }))
+          : [],
       });
     }
     return out;
-  }, [mine, recent, viewed]);
+  }, [mine, recent, viewed, muted, mutedOpen]);
 
   const renderRow = useCallback(
     ({ item }: { item: Row }) => {
       if (item.kind === 'mine') {
         const latest = item.items[0];
+        const empty = item.items.length === 0;
         return (
-          <TouchableOpacity style={styles.row} onPress={openMine} activeOpacity={0.7}>
-            <StatusRing
-              uri={resolveUrl(latest?.poster_avatar)}
-              name="حالتي"
-              count={item.items.length}
-              seen={item.items.every((i) => i.viewed_at || i.deleted_at)}
-            />
-            <View style={styles.rowText}>
-              <Text style={[styles.rowName, dark && dl.rowName]}>حالتي</Text>
-              <Text style={[styles.rowSub, dark && dl.rowSub]}>{fmtTime(latest?.posted_at)}</Text>
+          <View style={styles.row}>
+            <TouchableOpacity
+              style={styles.rowMain}
+              onPress={openMine}
+              onLongPress={() => setComposer('text')}
+              activeOpacity={0.7}
+            >
+              {empty ? (
+                <EmptyStatusRing uri={resolveUrl(null)} name="حالتي" />
+              ) : (
+                <StatusRing
+                  uri={resolveUrl(latest?.poster_avatar)}
+                  name="حالتي"
+                  count={item.items.length}
+                  seen={item.items.every((i) => i.viewed_at || i.deleted_at)}
+                  showAdd
+                />
+              )}
+              <View style={styles.rowText}>
+                <Text style={[styles.rowName, dark && dl.rowName]}>حالتي</Text>
+                <Text style={[styles.rowSub, dark && dl.rowSub]}>
+                  {empty ? 'اضغط لإضافة تحديث للحالة' : fmtTime(latest?.posted_at)}
+                </Text>
+              </View>
+            </TouchableOpacity>
+            {/* WhatsApp's twin composer entries on the status tab — text
+                (قلم) and camera (صورة/فيديو). Voice rides inside the text
+                composer's hold-mic… here it's a third chip. */}
+            <View style={styles.composerBtns}>
+              <TouchableOpacity
+                style={styles.composerChip}
+                onPress={() => setComposer('text')}
+                hitSlop={6}
+              >
+                <Ionicons name="create" size={16} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.composerChip}
+                onPress={() => setComposer('media')}
+                hitSlop={6}
+              >
+                <Ionicons name="camera" size={16} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.composerChip}
+                onPress={() => setComposer('voice')}
+                hitSlop={6}
+              >
+                <Ionicons name="mic" size={16} color="#FFFFFF" />
+              </TouchableOpacity>
             </View>
-          </TouchableOpacity>
+          </View>
         );
       }
       const g = item.group;
       const name = g.poster_name || `+${g.poster_phone}`;
       const opening = openingPhone === g.poster_phone;
+      // Queue order = what WhatsApp plays next: remaining recent first
+      // (this poster excluded), then viewed.
+      const queue = item.muted
+        ? muted.filter((x) => x.poster_phone !== g.poster_phone)
+        : item.seen
+          ? viewed.filter((x) => x.poster_phone !== g.poster_phone)
+          : [...recent.filter((x) => x.poster_phone !== g.poster_phone), ...viewed];
       return (
         <TouchableOpacity
           style={styles.row}
-          onPress={() => openGroup(g)}
+          onPress={() => openGroup(g, queue)}
+          onLongPress={() => toggleMute(g, item.muted)}
           activeOpacity={0.7}
           disabled={opening}
         >
@@ -291,6 +397,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                   <Text style={styles.deletedBadgeText}>فيها محذوفة</Text>
                 </View>
               ) : null}
+              {item.muted ? (
+                <MaterialCommunityIcons name="volume-off" size={14} color="#8696A0" />
+              ) : null}
             </View>
             <Text style={[styles.rowSub, dark && dl.rowSub]}>
               {opening ? 'جاري التحميل…' : fmtTime(g.latest_at)}
@@ -299,29 +408,16 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         </TouchableOpacity>
       );
     },
-    [openGroup, openMine, openingPhone, dark]
+    [openGroup, openMine, openingPhone, dark, recent, viewed, muted, toggleMute]
   );
 
-  const empty = !loading && sections.length === 0;
+  const empty = !loading && sections.length <= 1 && mine.length === 0;
 
   return (
     <View style={[styles.root, dark && dl.root]}>
-
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={Colors.primary} />
-        </View>
-      ) : empty ? (
-        <View style={styles.center}>
-          <MaterialCommunityIcons
-            name="circle-outline"
-            size={64}
-            color="#C4CCD1"
-          />
-          <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد حالات حالياً</Text>
-          <Text style={[styles.emptySub, dark && dl.emptySub]}>
-            {error || 'حالات جهات الاتصال خلال آخر ٢٤ ساعة ستظهر هنا'}
-          </Text>
         </View>
       ) : (
         <SectionList
@@ -330,9 +426,28 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
             item.kind === 'mine' ? 'mine' : `g-${item.group.poster_phone}-${i}`
           }
           renderItem={renderRow}
-          renderSectionHeader={({ section }) => (
-            <Text style={[styles.sectionHeader, dark && dl.sectionHeader]}>{section.title}</Text>
-          )}
+          renderSectionHeader={({ section }) => {
+            if (section.title === 'الحالات التي تم كتمها') {
+              return (
+                <Pressable
+                  style={styles.mutedHeader}
+                  onPress={() => setMutedOpen((o) => !o)}
+                >
+                  <Text style={[styles.sectionHeader, dark && dl.sectionHeader, { flex: 1 }]}>
+                    {section.title} ({muted.length})
+                  </Text>
+                  <Ionicons
+                    name={mutedOpen ? 'chevron-down' : 'chevron-back'}
+                    size={16}
+                    color={dark ? ChatDark.meta : '#8696A0'}
+                  />
+                </Pressable>
+              );
+            }
+            return (
+              <Text style={[styles.sectionHeader, dark && dl.sectionHeader]}>{section.title}</Text>
+            );
+          }}
           stickySectionHeadersEnabled={false}
           refreshControl={
             <RefreshControl
@@ -344,6 +459,17 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
               colors={[Colors.primary]}
             />
           }
+          ListEmptyComponent={
+            empty ? (
+              <View style={styles.center}>
+                <MaterialCommunityIcons name="circle-outline" size={64} color="#C4CCD1" />
+                <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد حالات حالياً</Text>
+                <Text style={[styles.emptySub, dark && dl.emptySub]}>
+                  {error || 'حالات جهات الاتصال خلال آخر ٢٤ ساعة ستظهر هنا'}
+                </Text>
+              </View>
+            ) : undefined
+          }
           contentContainerStyle={styles.listContent}
         />
       )}
@@ -354,9 +480,20 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         token={token}
         onClose={() => {
           setViewerGroup(null);
+          setViewerQueue([]);
           if (viewerMine) setViewerMine(false);
         }}
         onItemViewed={handleItemViewed}
+        onRequestNext={requestNextGroup}
+        onForward={forwardStatus}
+      />
+
+      <StatusComposer
+        visible={composer !== null}
+        mode={composer ?? 'text'}
+        privacy={privacy}
+        onClose={() => setComposer(null)}
+        onPosted={() => fetchStatuses(true)}
       />
     </View>
   );
@@ -367,27 +504,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FFFFFF',
   },
-  header: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.headerBg,
-    paddingHorizontal: 8,
-    paddingVertical: 10,
-  },
-  headerBtn: {
-    padding: 6,
-  },
-  headerTitle: {
-    color: '#FFFFFF',
-    fontSize: 19,
-    fontWeight: '700',
-  },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
+    paddingTop: 60,
   },
   emptyTitle: {
     fontSize: 17,
@@ -414,11 +536,22 @@ const styles = StyleSheet.create({
     color: '#8696A0',
     textAlign: 'right',
   },
+  mutedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingRight: 16,
+  },
   row: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 9,
+    gap: 12,
+  },
+  rowMain: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    flex: 1,
     gap: 12,
   },
   rowText: {
@@ -451,40 +584,17 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
-  ring: {
-    borderWidth: 2.5,
+  composerBtns: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  composerChip: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  ringAvatar: {
-    backgroundColor: '#DFE5E7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  ringInitials: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#54656F',
-  },
-  countPill: {
-    position: 'absolute',
-    bottom: -2,
-    left: -2,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 9,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E7ECEF',
-  },
-  countPillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#111B21',
   },
 });
 
@@ -496,7 +606,4 @@ const dl = StyleSheet.create({
   sectionHeader: { color: ChatDark.meta },
   rowName: { color: ChatDark.text },
   rowSub: { color: ChatDark.meta },
-  ringInitials: { color: ChatDark.textSub },
-  countPill: { backgroundColor: ChatDark.surface },
-  countPillText: { color: ChatDark.text },
 });

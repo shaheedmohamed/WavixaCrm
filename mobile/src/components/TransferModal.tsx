@@ -15,6 +15,7 @@ import { chatService } from '../services/chatService';
 import { Agent } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 interface TransferModalProps {
   visible: boolean;
@@ -31,6 +32,8 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   onClose,
   onTransferred,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
@@ -54,7 +57,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               setAgents(filtered);
             }
           })
-          .catch(() => setError('تعذر تحميل قائمة الموظفين'))
+          .catch(() => setError(t('تعذر تحميل قائمة الموظفين')))
           .finally(() => setLoading(false));
       });
     }
@@ -62,7 +65,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
 
   const handleTransfer = async () => {
     if (!selectedAgentId) {
-      setError('يرجى اختيار الموظف المطلوب التحويل إليه');
+      setError(t('يرجى اختيار الموظف المطلوب التحويل إليه'));
       return;
     }
 
@@ -75,10 +78,10 @@ export const TransferModal: React.FC<TransferModalProps> = ({
         onClose();
         onTransferred();
       } else {
-        setError(res.message || 'فشل تحويل المحادثة');
+        setError(res.message || t('فشل تحويل المحادثة'));
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'حدث خطأ أثناء الاتصال بالخادم');
+      setError(err.response?.data?.message || t('حدث خطأ أثناء الاتصال بالخادم'));
     } finally {
       setSubmitting(false);
     }
@@ -92,14 +95,14 @@ export const TransferModal: React.FC<TransferModalProps> = ({
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={22} color={dark ? ChatDark.text : '#111B21'} />
             </TouchableOpacity>
-            <Text style={[styles.title, dark && dl.title]}>تحويل المحادثة لزميل</Text>
+            <Text style={[styles.title, dark && dl.title]}>{t('تحويل المحادثة لزميل')}</Text>
             <View style={{ width: 32 }} />
           </View>
 
           {error ? <Text style={[styles.errorText, dark && dl.errorText]}>{error}</Text> : null}
 
           <View style={{ flexShrink: 1, paddingHorizontal: 16 }}>
-            <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>اختر الموظف:</Text>
+            <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('اختر الموظف:')}</Text>
 
             {loading ? (
               <View style={styles.loadingWrap}>
@@ -107,7 +110,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               </View>
             ) : agents.length === 0 ? (
               <View style={styles.emptyWrap}>
-                <Text style={[styles.emptyText, dark && dl.emptyText]}>لا يوجد موظفون متاحون حالياً</Text>
+                <Text style={[styles.emptyText, dark && dl.emptyText]}>{t('لا يوجد موظفون متاحون حالياً')}</Text>
               </View>
             ) : (
               <FlatList
@@ -137,16 +140,16 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               />
             )}
 
-            <Text style={[styles.sectionTitle, dark && dl.sectionTitle, { marginTop: 12 }]}>ملاحظة التحويل (اختياري):</Text>
+            <Text style={[styles.sectionTitle, dark && dl.sectionTitle, { marginTop: 12 }]}>{t('ملاحظة التحويل (اختياري):')}</Text>
             <TextInput
               style={[styles.noteInput, dark && dl.noteInput]}
-              placeholder="اكتب ملاحظة للزميل لتوضيح حالة العميل..."
+              placeholder={t('اكتب ملاحظة للزميل لتوضيح حالة العميل...')}
               placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               multiline
               numberOfLines={2}
               value={note}
               onChangeText={setNote}
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
           </View>
 
@@ -160,7 +163,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               {submitting ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Text style={styles.submitBtnText}>تأكيد التحويل</Text>
+                <Text style={styles.submitBtnText}>{t('تأكيد التحويل')}</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -170,7 +173,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -312,7 +315,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   header: { borderBottomColor: ChatDark.hairline },
   title: { color: ChatDark.text },

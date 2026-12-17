@@ -22,6 +22,7 @@ import { SwipeableConversationRow } from '../../components/SwipeableConversation
 import { Conversation } from '../../types/crm';
 import { EmptyState, LoadingCenter, ManagerHeader, formatDayTime } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { dirStyles, t, tf, useDirStyles } from '../../services/i18n';
 
 interface WaitingRoomScreenProps {
   onBack: () => void;
@@ -32,7 +33,7 @@ const waitMinutes = (iso?: string | null): number =>
   iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000)) : 0;
 
 const waitMeta = (mins: number): { label: string; color: string; bg: string } => {
-  const label = mins < 60 ? `${mins} د` : mins < 1440 ? `${Math.floor(mins / 60)} س` : `${Math.floor(mins / 1440)} يوم`;
+  const label = mins < 60 ? tf('{} د', mins) : mins < 1440 ? tf('{} س', Math.floor(mins / 60)) : tf('{} يوم', Math.floor(mins / 1440));
   if (mins >= 30) return { label, color: '#B91C1C', bg: '#FEE2E2' };
   if (mins >= 10) return { label, color: '#B45309', bg: '#FEF3C7' };
   return { label, color: '#047857', bg: '#D1FAE5' };
@@ -40,13 +41,15 @@ const waitMeta = (mins: number): { label: string; color: string; bg: string } =>
 
 /** Time-window tabs — 24h is the hard cap; nothing older ever shows. */
 const WIN_TABS = [
-  { label: '٢٤ ساعة', minutes: 1440 },
-  { label: '١٢ ساعة', minutes: 720 },
-  { label: '٤ ساعات', minutes: 240 },
-  { label: 'ساعة', minutes: 60 },
+  { label: t('٢٤ ساعة'), minutes: 1440 },
+  { label: t('١٢ ساعة'), minutes: 720 },
+  { label: t('٤ ساعات'), minutes: 240 },
+  { label: t('ساعة'), minutes: 60 },
 ];
 
 export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, onOpenConversation }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [rows, setRows] = useState<Conversation[]>([]);
   const dark = useDarkMode();
   const [agents, setAgents] = useState<ManagerAgent[]>([]);
@@ -93,7 +96,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
     try {
       await chatService.resolveConversation(conv.id);
     } catch {
-      Alert.alert('خطأ', 'الإنهاء فشل — المحادثة رجعت للقايمة');
+      Alert.alert(t('خطأ'), t('الإنهاء فشل — المحادثة رجعت للقايمة'));
       setRows((prev) => (prev.some((r) => r.id === conv.id) ? prev : [...prev, conv]));
     }
   }, []);
@@ -106,7 +109,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
       await assignConversation(conv.id, agentId);
       load('refresh');
     } catch {
-      Alert.alert('خطأ', 'الإسناد فشل — الموظف ممكن يكون وصل للحد الأقصى');
+      Alert.alert(t('خطأ'), t('الإسناد فشل — الموظف ممكن يكون وصل للحد الأقصى'));
     }
   }, [pickFor, load]);
 
@@ -115,10 +118,10 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
   const autoDistribute = useCallback(() => {
     const pool = filtered.filter((r) => !r.assigned_agent_id);
     if (pool.length === 0) return;
-    Alert.alert('توزيع تلقائي', `هيتم توزيع ${pool.length} محادثة غير مسندة على الفريق حسب الحمل. كمّل؟`, [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('توزيع تلقائي'), tf('هيتم توزيع {} محادثة غير مسندة على الفريق حسب الحمل. كمّل؟', pool.length), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'وزّع',
+        text: t('وزّع'),
         onPress: async () => {
           setDistributing(true);
           try {
@@ -142,7 +145,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
                 assigned++;
               } catch {}
             }
-            Alert.alert('تم', `اتوزعت ${assigned} من ${pool.length} محادثة${assigned < pool.length ? ' — الباقي الفريق مليان' : ''}`);
+            Alert.alert(t('تم'), tf('اتوزعت {} من {} محادثة{}', assigned, pool.length, assigned < pool.length ? t(' — الباقي الفريق مليان') : ''));
             load('refresh');
           } finally {
             setDistributing(false);
@@ -158,7 +161,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
     const holder = item.assigned_agent?.name;
     const resolveAction = {
       key: 'resolve',
-      label: 'إنهاء',
+      label: t('إنهاء'),
       icon: 'checkmark-done',
       color: '#FFFFFF',
       bg: '#059669',
@@ -168,39 +171,39 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
     };
     return (
       <SwipeableConversationRow leftActions={[resolveAction]} rightActions={[resolveAction]}>
-      <View style={[styles.card, dark && dl.card]}>
-        <TouchableOpacity style={styles.cardMain} activeOpacity={0.7} onPress={() => onOpenConversation?.(item)}>
-          <View style={styles.rowHead}>
-            <Text style={[styles.convTitle, dark && dl.convTitle]} numberOfLines={1}>
-              {item.contact_name || (item.contact_phone ? `+${item.contact_phone}` : 'محادثة')}
-              {item.is_group ? '  (مجموعة)' : ''}
+      <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
+        <TouchableOpacity style={dirStyles(baseStyles).cardMain} activeOpacity={0.7} onPress={() => onOpenConversation?.(item)}>
+          <View style={dirStyles(baseStyles).rowHead}>
+            <Text style={[dirStyles(baseStyles).convTitle, dark && dirStyles(baseDl).convTitle]} numberOfLines={1}>
+              {item.contact_name || (item.contact_phone ? `+${item.contact_phone}` : t('محادثة'))}
+              {item.is_group ? t('  (مجموعة)') : ''}
             </Text>
-            <View style={[styles.waitChip, { backgroundColor: meta.bg }]}>
+            <View style={[dirStyles(baseStyles).waitChip, { backgroundColor: meta.bg }]}>
               <Ionicons name="time" size={11} color={meta.color} />
-              <Text style={[styles.waitChipText, { color: meta.color }]}>{meta.label}</Text>
+              <Text style={[dirStyles(baseStyles).waitChipText, { color: meta.color }]}>{meta.label}</Text>
             </View>
           </View>
-          <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>{item.last_message || ''}</Text>
-          <Text style={[styles.convMeta, dark && dl.convMeta]} numberOfLines={1}>
-            {holder ? `مع ${holder}` : 'غير مسندة'}
-            {item.unread_count ? ` • ${item.unread_count} غير مقروء` : ''}
+          <Text style={[dirStyles(baseStyles).convSub, dark && dirStyles(baseDl).convSub]} numberOfLines={1}>{item.last_message || ''}</Text>
+          <Text style={[dirStyles(baseStyles).convMeta, dark && dirStyles(baseDl).convMeta]} numberOfLines={1}>
+            {holder ? tf('مع {}', holder) : t('غير مسندة')}
+            {item.unread_count ? tf(' • {} غير مقروء', item.unread_count) : ''}
             {item.last_message_at ? ` • ${formatDayTime(item.last_message_at)}` : ''}
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.assignBtn} onPress={() => setPickFor(item)} hitSlop={6}>
+        <TouchableOpacity style={dirStyles(baseStyles).assignBtn} onPress={() => setPickFor(item)} hitSlop={6}>
           <Ionicons name="person-add" size={14} color="#FFFFFF" />
-          <Text style={styles.assignBtnText}>{holder ? 'نقل' : 'إسناد'}</Text>
+          <Text style={dirStyles(baseStyles).assignBtnText}>{holder ? t('نقل') : t('إسناد')}</Text>
         </TouchableOpacity>
       </View>
       </SwipeableConversationRow>
     );
-  }, [onOpenConversation, doResolve, dark]);
+  }, [onOpenConversation, doResolve, dark,]);
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="صالة الانتظار"
-        sub={filtered.length ? `${filtered.length} محادثة مستنية رد` : 'مفيش حد مستني'}
+        title={t('صالة الانتظار')}
+        sub={filtered.length ? tf('{} محادثة مستنية رد', filtered.length) : t('مفيش حد مستني')}
         onBack={onBack}
         icon="hourglass"
         iconColor="#FCA5A5"
@@ -226,18 +229,18 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
         <TouchableOpacity style={styles.distributeBar} disabled={distributing} onPress={autoDistribute}>
           <Ionicons name="git-network" size={18} color="#FFFFFF" />
           <Text style={styles.distributeText}>
-            {distributing ? 'جاري التوزيع...' : `وزّع ${unassignedCount} محادثة غير مسندة تلقائيًا`}
+            {distributing ? t('جاري التوزيع...') : tf('وزّع {} محادثة غير مسندة تلقائيًا', unassignedCount)}
           </Text>
         </TouchableOpacity>
       ) : null}
 
       {loading ? (
-        <LoadingCenter label="جاري تحميل صالة الانتظار..." />
+        <LoadingCenter label={t('جاري تحميل صالة الانتظار...')} />
       ) : filtered.length === 0 ? (
         <EmptyState
           icon="checkmark-done"
-          title={rows.length === 0 ? 'مفيش حد مستني' : 'مفيش حاجة في الفترة دي'}
-          sub={rows.length === 0 ? 'كل العملاء مردود عليهم — شغل مظبوط' : 'جرّب فترة أوسع من التابات فوق'}
+          title={rows.length === 0 ? t('مفيش حد مستني') : t('مفيش حاجة في الفترة دي')}
+          sub={rows.length === 0 ? t('كل العملاء مردود عليهم — شغل مظبوط') : t('جرّب فترة أوسع من التابات فوق')}
         />
       ) : (
         <FlatList
@@ -253,7 +256,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
       <Modal visible={!!pickFor} transparent animationType="fade" onRequestClose={() => setPickFor(null)}>
         <View style={styles.modalWrap}>
           <View style={[styles.modalCard, dark && dl.modalCard]}>
-            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{pickFor?.assigned_agent_id ? 'نقل المحادثة لـ' : 'إسناد المحادثة لـ'}</Text>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{pickFor?.assigned_agent_id ? t('نقل المحادثة لـ') : t('إسناد المحادثة لـ')}</Text>
             <FlatList
               data={agents}
               keyExtractor={(a) => String(a.id)}
@@ -261,12 +264,12 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
               renderItem={({ item: a }) => (
                 <TouchableOpacity style={styles.agentRow} onPress={() => doAssign(a.id)}>
                   <View style={styles.agentAvatar}>
-                    <Text style={styles.agentAvatarText}>{(a.name || '؟').slice(0, 2)}</Text>
+                    <Text style={styles.agentAvatarText}>{(a.name || t('؟')).slice(0, 2)}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.agentName, dark && dl.agentName]}>{a.name}</Text>
                     <Text style={[styles.agentMeta, dark && dl.agentMeta]}>
-                      {a.active_chats ?? 0}/{a.max_active_chats ?? '∞'} محادثة{a.is_full ? ' — ممتلئ' : ''}
+                      {a.active_chats ?? 0}/{a.max_active_chats ?? '∞'} {t('محادثة')}{a.is_full ? t(' — ممتلئ') : ''}
                     </Text>
                   </View>
                   {a.is_full ? <Ionicons name="alert-circle" size={16} color="#DC2626" /> : null}
@@ -275,11 +278,11 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
             />
             {pickFor?.assigned_agent_id ? (
               <TouchableOpacity style={[styles.unassignBtn, dark && dl.unassignBtn]} onPress={() => doAssign(null)}>
-                <Text style={styles.unassignText}>إرجاع للانتظار (إلغاء الإسناد)</Text>
+                <Text style={styles.unassignText}>{t('إرجاع للانتظار (إلغاء الإسناد)')}</Text>
               </TouchableOpacity>
             ) : null}
             <TouchableOpacity style={[styles.modalCancel, dark && dl.modalCancel]} onPress={() => setPickFor(null)}>
-              <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>إلغاء</Text>
+              <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>{t('إلغاء')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -288,7 +291,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   distributeBar: {
     flexDirection: 'row-reverse',
@@ -387,7 +390,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   tabChip: { backgroundColor: ChatDark.surface },
   tabChipText: { color: ChatDark.textSub },

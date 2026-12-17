@@ -379,7 +379,9 @@ export const localDb = {
   clearAll() {
     if (!db) return;
     try {
-      db.execSync('DELETE FROM convs; DELETE FROM threads; DELETE FROM msgs; DELETE FROM meta; DELETE FROM outbox;');
+      db.execSync(
+        "DELETE FROM convs; DELETE FROM threads; DELETE FROM msgs; DELETE FROM meta WHERE k != 'app_lang'; DELETE FROM outbox;"
+      );
     } catch {}
   },
 };

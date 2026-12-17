@@ -24,13 +24,14 @@ import {
 import { Conversation } from '../../types/crm';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, StatChip, formatDayTime, formatSeconds } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { dirStyles, t, tf, useDirStyles } from '../../services/i18n';
 
 type Period = 'today' | '7d' | '30d' | 'all';
 const PERIODS: { key: Period; label: string }[] = [
-  { key: 'today', label: 'اليوم' },
-  { key: '7d', label: '7 أيام' },
-  { key: '30d', label: '30 يوم' },
-  { key: 'all', label: 'الكل' },
+  { key: 'today', label: t('اليوم') },
+  { key: '7d', label: t('7 أيام') },
+  { key: '30d', label: t('30 يوم') },
+  { key: 'all', label: t('الكل') },
 ];
 
 interface TeamMonitorScreenProps {
@@ -39,6 +40,8 @@ interface TeamMonitorScreenProps {
 }
 
 export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, onOpenConversation }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [period, setPeriod] = useState<Period>('today');
   const dark = useDarkMode();
   const [members, setMembers] = useState<AgentPerfMember[]>([]);
@@ -85,17 +88,17 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
   }, [expandedId, convos]);
 
   const doRelease = useCallback((member: AgentPerfMember) => {
-    Alert.alert('فك المحادثات', `هتشيل ${member.conversations_open} محادثة من ${member.name} وترجعها للانتظار. متأكد؟`, [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('فك المحادثات'), tf('هتشيل {} محادثة من {} وترجعها للانتظار. متأكد؟', member.conversations_open, member.name), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'فك',
+        text: t('فك'),
         style: 'destructive',
         onPress: async () => {
           try {
             await releaseAgentConversations(member.id);
             load('refresh', period);
           } catch {
-            Alert.alert('خطأ', 'معرفناش نفك المحادثات — جرّب تاني');
+            Alert.alert(t('خطأ'), t('معرفناش نفك المحادثات — جرّب تاني'));
           }
         },
       },
@@ -111,7 +114,7 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
       setConvos({});
       load('refresh', period);
     } catch {
-      Alert.alert('خطأ', 'التحويل فشل — الموظف ممكن يكون وصل للحد الأقصى');
+      Alert.alert(t('خطأ'), t('التحويل فشل — الموظف ممكن يكون وصل للحد الأقصى'));
     } finally {
       setBusy(false);
     }
@@ -121,58 +124,58 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
     const expanded = expandedId === item.id;
     const held = convos[item.id] ?? [];
     return (
-      <View style={[styles.card, dark && dl.card]}>
-        <TouchableOpacity style={styles.cardHead} activeOpacity={0.7} onPress={() => toggleExpand(item.id)}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
+      <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
+        <TouchableOpacity style={dirStyles(baseStyles).cardHead} activeOpacity={0.7} onPress={() => toggleExpand(item.id)}>
+          <View style={dirStyles(baseStyles).avatar}>
+            <Text style={dirStyles(baseStyles).avatarText}>{(item.name || t('؟')).slice(0, 2)}</Text>
             {item.last_activity_at && Date.now() - new Date(item.last_activity_at).getTime() < 5 * 60 * 1000 ? (
-              <View style={styles.onlineDot} />
+              <View style={dirStyles(baseStyles).onlineDot} />
             ) : null}
           </View>
-          <View style={styles.cardHeadBody}>
-            <Text style={[styles.memberName, dark && dl.memberName]} numberOfLines={1}>{item.name}</Text>
-            <Text style={[styles.memberMeta, dark && dl.memberMeta]} numberOfLines={1}>
-              {item.last_activity_at ? `آخر نشاط ${formatDayTime(item.last_activity_at)}` : 'مفيش نشاط'}
+          <View style={dirStyles(baseStyles).cardHeadBody}>
+            <Text style={[dirStyles(baseStyles).memberName, dark && dirStyles(baseDl).memberName]} numberOfLines={1}>{item.name}</Text>
+            <Text style={[dirStyles(baseStyles).memberMeta, dark && dirStyles(baseDl).memberMeta]} numberOfLines={1}>
+              {item.last_activity_at ? tf('آخر نشاط {}', formatDayTime(item.last_activity_at)) : t('مفيش نشاط')}
             </Text>
           </View>
-          <View style={[styles.openBadge, dark && dl.openBadge, item.awaiting_reply > 0 && (dark ? dl.openBadgeHot : styles.openBadgeHot)]}>
-            <Text style={[styles.openBadgeText, dark && dl.openBadgeText, item.awaiting_reply > 0 && styles.openBadgeTextHot]}>
-              {item.awaiting_reply > 0 ? `${item.awaiting_reply} مستني` : `${item.conversations_open} مفتوحة`}
+          <View style={[dirStyles(baseStyles).openBadge, dark && dirStyles(baseDl).openBadge, item.awaiting_reply > 0 && (dark ? dirStyles(baseDl).openBadgeHot : dirStyles(baseStyles).openBadgeHot)]}>
+            <Text style={[dirStyles(baseStyles).openBadgeText, dark && dirStyles(baseDl).openBadgeText, item.awaiting_reply > 0 && dirStyles(baseStyles).openBadgeTextHot]}>
+              {item.awaiting_reply > 0 ? tf('{} مستني', item.awaiting_reply) : tf('{} مفتوحة', item.conversations_open)}
             </Text>
           </View>
           <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={dark ? ChatDark.meta : '#8696A0'} />
         </TouchableOpacity>
 
-        <View style={styles.statsRow}>
-          <StatChip label="رسايل" value={item.messages_sent} />
-          <StatChip label="مفتوحة" value={item.conversations_open} />
-          <StatChip label="متوسط رد" value={formatSeconds(item.avg_response_seconds)} />
-          <StatChip label="تحويلات" value={`${item.transfers_in}/${item.transfers_out}`} />
+        <View style={dirStyles(baseStyles).statsRow}>
+          <StatChip label={t('رسايل')} value={item.messages_sent} />
+          <StatChip label={t('مفتوحة')} value={item.conversations_open} />
+          <StatChip label={t('متوسط رد')} value={formatSeconds(item.avg_response_seconds)} />
+          <StatChip label={t('تحويلات')} value={`${item.transfers_in}/${item.transfers_out}`} />
         </View>
 
         {expanded ? (
-          <View style={[styles.expandBox, dark && dl.expandBox]}>
-            <TouchableOpacity style={styles.releaseBtn} onPress={() => doRelease(item)}>
+          <View style={[dirStyles(baseStyles).expandBox, dark && dirStyles(baseDl).expandBox]}>
+            <TouchableOpacity style={dirStyles(baseStyles).releaseBtn} onPress={() => doRelease(item)}>
               <Ionicons name="exit-outline" size={15} color="#FFFFFF" />
-              <Text style={styles.releaseBtnText}>فك المحادثات</Text>
+              <Text style={dirStyles(baseStyles).releaseBtnText}>{t('فك المحادثات')}</Text>
             </TouchableOpacity>
             {held.length === 0 ? (
-              <Text style={[styles.noConvText, dark && dl.noConvText]}>مفيش محادثات مفتوحة عنده</Text>
+              <Text style={[dirStyles(baseStyles).noConvText, dark && dirStyles(baseDl).noConvText]}>{t('مفيش محادثات مفتوحة عنده')}</Text>
             ) : (
               held.map((c) => (
-                <View key={c.id} style={styles.convRow}>
+                <View key={c.id} style={dirStyles(baseStyles).convRow}>
                   <TouchableOpacity
-                    style={styles.convBody}
+                    style={dirStyles(baseStyles).convBody}
                     onPress={() => onOpenConversation?.(c as unknown as Conversation)}
                   >
-                    <Text style={[styles.convTitle, dark && dl.convTitle]} numberOfLines={1}>
-                      {c.contact_name || (c.contact_phone ? `+${c.contact_phone}` : 'محادثة')}
+                    <Text style={[dirStyles(baseStyles).convTitle, dark && dirStyles(baseDl).convTitle]} numberOfLines={1}>
+                      {c.contact_name || (c.contact_phone ? `+${c.contact_phone}` : t('محادثة'))}
                     </Text>
-                    <Text style={[styles.convSub, dark && dl.convSub]} numberOfLines={1}>{c.last_message || ''}</Text>
+                    <Text style={[dirStyles(baseStyles).convSub, dark && dirStyles(baseDl).convSub]} numberOfLines={1}>{c.last_message || ''}</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.transferBtn} onPress={() => setTransferConv(c)}>
+                  <TouchableOpacity style={dirStyles(baseStyles).transferBtn} onPress={() => setTransferConv(c)}>
                     <Ionicons name="swap-horizontal" size={16} color={Colors.primary} />
-                    <Text style={styles.transferBtnText}>نقل</Text>
+                    <Text style={dirStyles(baseStyles).transferBtnText}>{t('نقل')}</Text>
                   </TouchableOpacity>
                 </View>
               ))
@@ -181,13 +184,13 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
         ) : null}
       </View>
     );
-  }, [expandedId, convos, onOpenConversation, doRelease, toggleExpand, dark]);
+  }, [expandedId, convos, onOpenConversation, doRelease, toggleExpand, dark,]);
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="مراقبة الفريق"
-        sub={totals ? `${totals.conversations_open} محادثة مفتوحة دلوقتي` : 'أداء الفريق المباشر'}
+        title={t('مراقبة الفريق')}
+        sub={totals ? tf('{} محادثة مفتوحة دلوقتي', totals.conversations_open) : t('أداء الفريق المباشر')}
         onBack={onBack}
         icon="pulse"
         iconColor="#5EEAD4"
@@ -201,18 +204,18 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
 
       {totals ? (
         <View style={styles.totalsRow}>
-          <StatChip label="رسايل" value={totals.messages_sent} color={Colors.primary} />
-          <StatChip label="مفتوحة" value={totals.conversations_open} color="#1D4ED8" />
-          <StatChip label="مستنية" value={totals.awaiting_reply} color={totals.awaiting_reply > 0 ? '#DC2626' : '#111B21'} />
-          <StatChip label="محلولة" value={totals.resolved} />
-          <StatChip label="متوسط رد" value={formatSeconds(totals.avg_response_seconds)} />
+          <StatChip label={t('رسايل')} value={totals.messages_sent} color={Colors.primary} />
+          <StatChip label={t('مفتوحة')} value={totals.conversations_open} color="#1D4ED8" />
+          <StatChip label={t('مستنية')} value={totals.awaiting_reply} color={totals.awaiting_reply > 0 ? '#DC2626' : '#111B21'} />
+          <StatChip label={t('محلولة')} value={totals.resolved} />
+          <StatChip label={t('متوسط رد')} value={formatSeconds(totals.avg_response_seconds)} />
         </View>
       ) : null}
 
       {loading ? (
-        <LoadingCenter label="جاري تحميل أداء الفريق..." />
+        <LoadingCenter label={t('جاري تحميل أداء الفريق...')} />
       ) : members.length === 0 ? (
-        <EmptyState icon="people-outline" title="مفيش أعضاء في الفريق" sub="ضيف موظفين من شاشة «الموظفون» في لوحة المدير" />
+        <EmptyState icon="people-outline" title={t('مفيش أعضاء في الفريق')} sub={t('ضيف موظفين من شاشة «الموظفون» في لوحة المدير')} />
       ) : (
         <FlatList
           data={members}
@@ -226,7 +229,7 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
       <Modal visible={!!transferConv} transparent animationType="fade" onRequestClose={() => setTransferConv(null)}>
         <View style={styles.modalWrap}>
           <View style={[styles.modalCard, dark && dl.modalCard]}>
-            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>نقل المحادثة لـ</Text>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{t('نقل المحادثة لـ')}</Text>
             <FlatList
               data={agents}
               keyExtractor={(a) => String(a.id)}
@@ -234,12 +237,12 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
               renderItem={({ item: a }) => (
                 <TouchableOpacity style={styles.agentRow} disabled={busy} onPress={() => doTransfer(a.id)}>
                   <View style={styles.agentAvatar}>
-                    <Text style={styles.agentAvatarText}>{(a.name || '؟').slice(0, 2)}</Text>
+                    <Text style={styles.agentAvatarText}>{(a.name || t('؟')).slice(0, 2)}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.agentName, dark && dl.agentName]}>{a.name}</Text>
                     <Text style={[styles.agentMeta, dark && dl.agentMeta]}>
-                      {a.active_chats ?? 0}/{a.max_active_chats ?? '∞'} محادثة{a.is_full ? ' — ممتلئ' : ''}
+                      {a.active_chats ?? 0}/{a.max_active_chats ?? '∞'} {t('محادثة')}{a.is_full ? t(' — ممتلئ') : ''}
                     </Text>
                   </View>
                   {a.is_full ? <Ionicons name="alert-circle" size={16} color="#DC2626" /> : null}
@@ -247,7 +250,7 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
               )}
             />
             <TouchableOpacity style={[styles.modalCancel, dark && dl.modalCancel]} onPress={() => setTransferConv(null)}>
-              <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>إلغاء</Text>
+              <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>{t('إلغاء')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -256,7 +259,7 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   pillsRow: {
     flexDirection: 'row-reverse',
@@ -392,7 +395,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   card: { backgroundColor: ChatDark.surface },
   memberName: { color: ChatDark.text },

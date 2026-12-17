@@ -17,6 +17,7 @@ import { chatCache } from './chatCache';
 import { realtime } from './realtime';
 import { appEvents } from './appEvents';
 import { Message } from '../types/crm';
+import { t } from './i18n';
 
 export interface OutboxPayload {
   kind: 'text';
@@ -127,7 +128,7 @@ export const outboxService = {
               type: 'failed',
               clientRef: row.client_ref,
               convId: row.conv_id,
-              error: res?.message || 'فشل الإرسال',
+              error: res?.message || t('فشل الإرسال'),
             });
           }
         } catch (err: any) {
@@ -140,7 +141,7 @@ export const outboxService = {
             type: 'failed',
             clientRef: row.client_ref,
             convId: row.conv_id,
-            error: err?.response?.data?.message || 'فشل الإرسال',
+            error: err?.response?.data?.message || t('فشل الإرسال'),
           });
         }
       }

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, ChatDark } from '../constants/theme';
+import { t, useDirStyles } from '../services/i18n';
 
 export type BottomTabType = 'chats' | 'statuses' | 'starred' | 'settings';
 
@@ -29,6 +30,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   showStatuses = false,
   dark = false,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 6);
   const inactiveColor = dark ? ChatDark.meta : '#8696A0';
@@ -64,7 +67,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             activeTab === 'chats' && styles.tabLabelActive,
           ]}
         >
-          المحادثات
+          {t('المحادثات')}
         </Text>
         {activeTab === 'chats' && <View style={styles.activeIndicator} />}
       </TouchableOpacity>
@@ -89,7 +92,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             activeTab === 'starred' && styles.tabLabelActive,
           ]}
         >
-          المميزة
+          {t('المميزة')}
         </Text>
         {activeTab === 'starred' && <View style={styles.activeIndicator} />}
       </TouchableOpacity>
@@ -127,7 +130,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             activeTab === 'statuses' && styles.tabLabelActive,
           ]}
         >
-          الحالة
+          {t('الحالة')}
         </Text>
         {activeTab === 'statuses' && <View style={styles.activeIndicator} />}
       </TouchableOpacity>
@@ -153,7 +156,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             activeTab === 'settings' && styles.tabLabelActive,
           ]}
         >
-          الإعدادات
+          {t('الإعدادات')}
         </Text>
         {activeTab === 'settings' && <View style={styles.activeIndicator} />}
       </TouchableOpacity>
@@ -161,7 +164,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   navBar: {
     flexDirection: 'row-reverse', // RTL
     alignItems: 'center',
@@ -244,7 +247,7 @@ const styles = StyleSheet.create({
 // «الوضع الداكن» — the bar lifts to ChatDark.surface (same strip the chat
 // composer uses); the fab keeps the brand green, its ring now matches the
 // bar so the cutout illusion survives on dark.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   navBar: { backgroundColor: ChatDark.surface, borderTopColor: ChatDark.hairline },
   tabLabel: { color: ChatDark.meta },
   fab: { borderColor: ChatDark.surface },

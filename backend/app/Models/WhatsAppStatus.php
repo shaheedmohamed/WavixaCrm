@@ -27,11 +27,14 @@ class WhatsAppStatus extends Model
         'expires_at',
         'deleted_at',
         'viewed_at',
+        'my_reaction',
+        'audience',
     ];
 
     protected $casts = [
         'is_mine' => 'boolean',
         'media_meta' => 'array',
+        'audience' => 'array',
         'posted_at' => 'datetime',
         'expires_at' => 'datetime',
         'deleted_at' => 'datetime',

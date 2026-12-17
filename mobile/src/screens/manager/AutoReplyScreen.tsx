@@ -21,37 +21,38 @@ import {
 } from '../../services/managerService';
 import { LoadingCenter, ManagerHeader, Pill, formatDayTime } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { isRTL, t, tf, useDirStyles } from '../../services/i18n';
 
 interface AutoReplyScreenProps {
   onBack: () => void;
 }
 
 const TRIGGERS = [
-  { key: 'all', label: 'كل الرسائل' },
-  { key: 'new_customer', label: 'عملاء جدد بس' },
-  { key: 'outside_hours', label: 'بره مواعيد العمل' },
-  { key: 'delayed', label: 'لو مفيش رد بشري' },
+  { key: 'all', label: t('كل الرسائل') },
+  { key: 'new_customer', label: t('عملاء جدد بس') },
+  { key: 'outside_hours', label: t('بره مواعيد العمل') },
+  { key: 'delayed', label: t('لو مفيش رد بشري') },
 ];
 
 const AI_MODELS = [
   { key: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-  { key: 'google/gemma-4-31b-it:free', label: 'Gemma 4 31B (مجاني)' },
-  { key: 'google/gemma-4-26b-a4b-it:free', label: 'Gemma 4 26B (مجاني)' },
-  { key: 'nvidia/nemotron-3-super-120b-a12b:free', label: 'Nemotron 3 Super (مجاني)' },
-  { key: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: 'Nemotron 3 Nano (مجاني)' },
+  { key: 'google/gemma-4-31b-it:free', label: t('Gemma 4 31B (مجاني)') },
+  { key: 'google/gemma-4-26b-a4b-it:free', label: t('Gemma 4 26B (مجاني)') },
+  { key: 'nvidia/nemotron-3-super-120b-a12b:free', label: t('Nemotron 3 Super (مجاني)') },
+  { key: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: t('Nemotron 3 Nano (مجاني)') },
 ];
 
 const AI_TONES = [
-  { key: 'friendly', label: 'ودود' },
-  { key: 'professional', label: 'احترافي' },
-  { key: 'brief', label: 'مختصر' },
-  { key: 'formal', label: 'رسمي' },
+  { key: 'friendly', label: t('ودود') },
+  { key: 'professional', label: t('احترافي') },
+  { key: 'brief', label: t('مختصر') },
+  { key: 'formal', label: t('رسمي') },
 ];
 
 const AI_LANGS = [
-  { key: 'auto', label: 'تلقائي' },
-  { key: 'arabic', label: 'عربي فصحى' },
-  { key: 'egyptian', label: 'عامية مصرية' },
+  { key: 'auto', label: t('تلقائي') },
+  { key: 'arabic', label: t('عربي فصحى') },
+  { key: 'egyptian', label: t('عامية مصرية') },
   { key: 'english', label: 'English' },
 ];
 
@@ -63,6 +64,8 @@ const str = (v: unknown) => (v == null ? '' : String(v));
 const num = (v: unknown) => (v == null || v === '' ? 0 : Number(v));
 
 export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [tab, setTab] = useState<'settings' | 'logs' | 'test'>('settings');
   const dark = useDarkMode();
   const [settings, setSettings] = useState<AutoReplySettings | null>(null);
@@ -128,9 +131,9 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
       if (patch?.is_enabled != null) {
         setSettings((s) => s ? { ...s, auto_reply: { ...s.auto_reply, is_enabled: !!patch.is_enabled } } : s);
       }
-      if (!patch) Alert.alert('تم', 'الإعدادات اتحفظت');
+      if (!patch) Alert.alert(t('تم'), t('الإعدادات اتحفظت'));
     } catch (e) {
-      Alert.alert('خطأ', e instanceof Error ? e.message : 'الحفظ فشل');
+      Alert.alert(t('خطأ'), e instanceof Error ? e.message : t('الحفظ فشل'));
     } finally {
       setSaving(false);
     }
@@ -143,9 +146,9 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
     setTestReply('');
     try {
       const r = await testAutoReplyAI(testMsg.trim(), sid);
-      setTestReply(r.reply || r.message || 'مفيش رد رجع');
+      setTestReply(r.reply || r.message || t('مفيش رد رجع'));
     } catch {
-      setTestReply('التجربة فشلت — اتأكد إن الـ AI مفعّل والجهاز متصل');
+      setTestReply(t('التجربة فشلت — اتأكد إن الـ AI مفعّل والجهاز متصل'));
     } finally {
       setTesting(false);
     }
@@ -209,8 +212,8 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
   if (loading) {
     return (
       <View style={[styles.safeArea, dark && dl.safeArea]}>
-        <ManagerHeader title="الرد التلقائي" onBack={onBack} icon="chatbubble-ellipses" iconColor="#7DD3FC" />
-        <LoadingCenter label="جاري تحميل الإعدادات..." />
+        <ManagerHeader title={t('الرد التلقائي')} onBack={onBack} icon="chatbubble-ellipses" iconColor="#7DD3FC" />
+        <LoadingCenter label={t('جاري تحميل الإعدادات...')} />
       </View>
     );
   }
@@ -218,17 +221,17 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="الرد التلقائي"
-        sub={settings?.auto_reply?.is_enabled ? 'البوت شغال' : 'البوت واقف'}
+        title={t('الرد التلقائي')}
+        sub={settings?.auto_reply?.is_enabled ? t('البوت شغال') : t('البوت واقف')}
         onBack={onBack}
         icon="chatbubble-ellipses"
         iconColor="#7DD3FC"
       />
 
       <View style={styles.pillsRow}>
-        <Pill label="الإعدادات" active={tab === 'settings'} onPress={() => setTab('settings')} />
-        <Pill label="السجل" active={tab === 'logs'} onPress={() => setTab('logs')} />
-        <Pill label="جرّب الـ AI" active={tab === 'test'} onPress={() => setTab('test')} />
+        <Pill label={t('الإعدادات')} active={tab === 'settings'} onPress={() => setTab('settings')} />
+        <Pill label={t('السجل')} active={tab === 'logs'} onPress={() => setTab('logs')} />
+        <Pill label={t('جرّب الـ AI')} active={tab === 'test'} onPress={() => setTab('test')} />
       </View>
 
       {tab === 'settings' ? (
@@ -236,8 +239,8 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           {/* Master switch */}
           <View style={[styles.card, dark && dl.card]}>
             {renderSwitchRow(
-              'تشغيل الرد التلقائي',
-              'البوت يرد على الرسايل الواردة حسب القواعد تحت',
+              t('تشغيل الرد التلقائي'),
+              t('البوت يرد على الرسايل الواردة حسب القواعد تحت'),
               !!form.is_enabled,
               (v) => save({ is_enabled: v }),
               true,
@@ -246,12 +249,12 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
 
           {/* Device */}
           <View style={[styles.card, dark && dl.card]}>
-            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>الجهاز</Text>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('الجهاز')}</Text>
             <View style={styles.chipsWrap}>
               {(settings?.sessions ?? []).map((s) => (
                 <Pill
                   key={s.id}
-                  label={s.device_name || (s.phone_number ? `+${s.phone_number}` : `جهاز ${s.id}`)}
+                  label={s.device_name || (s.phone_number ? `+${s.phone_number}` : tf('جهاز {}', s.id))}
                   active={form.session_id === s.id}
                   onPress={() => patchForm({ session_id: s.id })}
                 />
@@ -261,58 +264,58 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
 
           {/* Mode */}
           <View style={[styles.card, dark && dl.card]}>
-            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>وضع الرد</Text>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('وضع الرد')}</Text>
             <View style={styles.chipsWrap}>
-              <Pill label="رسالة ثابتة" active={form.mode === 'static'} onPress={() => patchForm({ mode: 'static' })} />
-              <Pill label="رد AI ذكي" active={isAI} onPress={() => patchForm({ mode: 'ai' })} />
+              <Pill label={t('رسالة ثابتة')} active={form.mode === 'static'} onPress={() => patchForm({ mode: 'static' })} />
+              <Pill label={t('رد AI ذكي')} active={isAI} onPress={() => patchForm({ mode: 'ai' })} />
             </View>
           </View>
 
           {isAI ? (
             <View style={[styles.card, dark && dl.card]}>
-              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>إعدادات الـ AI</Text>
-              {renderField('تعليمات الـ AI (البرومبت)', (
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('إعدادات الـ AI')}</Text>
+              {renderField(t('تعليمات الـ AI (البرومبت)'), (
                 <TextInput
                   style={[styles.input, dark && dl.input, styles.multiline]}
                   value={str(form.ai_system_prompt)}
                   onChangeText={(t) => patchForm({ ai_system_prompt: t })}
-                  placeholder="مثال: أنت موظف خدمة عملاء في صيدلية — رد باختصار ومساعدة"
+                  placeholder={t('مثال: أنت موظف خدمة عملاء في صيدلية — رد باختصار ومساعدة')}
                   multiline
-                  textAlign="right"
+                  textAlign={isRTL() ? 'right' : 'left'}
                 />
               ))}
-              {renderField('معلومات عن البيزنس (أسعار، خدمات، فروع)', (
+              {renderField(t('معلومات عن البيزنس (أسعار، خدمات، فروع)'), (
                 <TextInput
                   style={[styles.input, dark && dl.input, styles.multiline]}
                   value={str(form.ai_business_info)}
                   onChangeText={(t) => patchForm({ ai_business_info: t })}
-                  placeholder="اكتب كل المعلومات اللي الـ AI يستخدمها في الرد"
+                  placeholder={t('اكتب كل المعلومات اللي الـ AI يستخدمها في الرد')}
                   multiline
-                  textAlign="right"
+                  textAlign={isRTL() ? 'right' : 'left'}
                 />
               ))}
-              {renderField('نموذج الـ AI', (
+              {renderField(t('نموذج الـ AI'), (
                 <View style={styles.chipsWrap}>
                   {AI_MODELS.map((m) => (
                     <Pill key={m.key} label={m.label} active={form.ai_model === m.key} onPress={() => patchForm({ ai_model: m.key })} />
                   ))}
                 </View>
               ))}
-              {renderField('نبرة الرد', (
+              {renderField(t('نبرة الرد'), (
                 <View style={styles.chipsWrap}>
                   {AI_TONES.map((t) => (
                     <Pill key={t.key} label={t.label} active={form.ai_tone === t.key} onPress={() => patchForm({ ai_tone: t.key })} />
                   ))}
                 </View>
               ))}
-              {renderField('لغة الرد', (
+              {renderField(t('لغة الرد'), (
                 <View style={styles.chipsWrap}>
                   {AI_LANGS.map((l) => (
                     <Pill key={l.key} label={l.label} active={form.ai_language === l.key} onPress={() => patchForm({ ai_language: l.key })} />
                   ))}
                 </View>
               ))}
-              {renderField('ذاكرة المحادثة (عدد الرسائل)', (
+              {renderField(t('ذاكرة المحادثة (عدد الرسائل)'), (
                 <View style={styles.chipsWrap}>
                   {CTX_LIMITS.map((c) => (
                     <Pill key={c} label={`${c}`} active={form.ai_context_limit === c} onPress={() => patchForm({ ai_context_limit: c })} />
@@ -321,24 +324,24 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
               ))}
               <View style={styles.twoCol}>
                 <View style={{ flex: 1 }}>
-                  {renderField('حد يومي (0 = بلا)', renderNumInput(num(form.ai_max_daily_replies), (t) => patchForm({ ai_max_daily_replies: Number(t.replace(/\D/g, '')) || 0 })))}
+                  {renderField(t('حد يومي (0 = بلا)'), renderNumInput(num(form.ai_max_daily_replies), (t) => patchForm({ ai_max_daily_replies: Number(t.replace(/\D/g, '')) || 0 })))}
                 </View>
                 <View style={{ flex: 1 }}>
-                  {renderField('إيقاف بعد رد بشري (دقائق)', renderNumInput(num(form.ai_handoff_minutes), (t) => patchForm({ ai_handoff_minutes: Number(t.replace(/\D/g, '')) || 0 })))}
+                  {renderField(t('إيقاف بعد رد بشري (دقائق)'), renderNumInput(num(form.ai_handoff_minutes), (t) => patchForm({ ai_handoff_minutes: Number(t.replace(/\D/g, '')) || 0 })))}
                 </View>
               </View>
             </View>
           ) : (
             <View style={[styles.card, dark && dl.card]}>
-              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>نص الرد التلقائي</Text>
-              {renderField('الرسالة اللي بتتبعت للعميل', (
+              <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('نص الرد التلقائي')}</Text>
+              {renderField(t('الرسالة اللي بتتبعت للعميل'), (
                 <TextInput
                   style={[styles.input, dark && dl.input, styles.multiline]}
                   value={str(form.reply_message)}
                   onChangeText={(t) => patchForm({ reply_message: t })}
-                  placeholder="أهلًا بيك! هنرد عليك في أقرب وقت"
+                  placeholder={t('أهلًا بيك! هنرد عليك في أقرب وقت')}
                   multiline
-                  textAlign="right"
+                  textAlign={isRTL() ? 'right' : 'left'}
                 />
               ))}
             </View>
@@ -346,8 +349,8 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
 
           {/* Triggers */}
           <View style={[styles.card, dark && dl.card]}>
-            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>إمتى يرد</Text>
-            <Text style={[styles.cardSub, dark && dl.cardSub]}>اختار حالة أو أكتر — «كل الرسائل» بتشيل الباقي</Text>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('إمتى يرد')}</Text>
+            <Text style={[styles.cardSub, dark && dl.cardSub]}>{t('اختار حالة أو أكتر — «كل الرسائل» بتشيل الباقي')}</Text>
             <View style={styles.chipsWrap}>
               {TRIGGERS.map((t) => (
                 <Pill key={t.key} label={t.label} active={triggers.includes(t.key)} onPress={() => toggleTrigger(t.key)} />
@@ -356,30 +359,30 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
             {triggers.includes('outside_hours') && (
               <View style={styles.inlineRow}>
                 <View style={{ flex: 1 }}>
-                  {renderField('مواعيد العمل من', renderTimeInput(str(form.work_hours_from), (t) => patchForm({ work_hours_from: t })))}
+                  {renderField(t('مواعيد العمل من'), renderTimeInput(str(form.work_hours_from), (t) => patchForm({ work_hours_from: t })))}
                 </View>
                 <View style={{ flex: 1 }}>
-                  {renderField('إلى', renderTimeInput(str(form.work_hours_to), (t) => patchForm({ work_hours_to: t }), '21:00'))}
+                  {renderField(t('إلى'), renderTimeInput(str(form.work_hours_to), (t) => patchForm({ work_hours_to: t }), '21:00'))}
                 </View>
               </View>
             )}
             {triggers.includes('delayed') && (
-              renderField('ابعت الرد لو مفيش رد من موظف خلال (دقايق)', renderNumInput(num(form.response_delay_minutes), (t) => patchForm({ response_delay_minutes: Number(t.replace(/\D/g, '')) || 5 })))
+              renderField(t('ابعت الرد لو مفيش رد من موظف خلال (دقايق)'), renderNumInput(num(form.response_delay_minutes), (t) => patchForm({ response_delay_minutes: Number(t.replace(/\D/g, '')) || 5 })))
             )}
           </View>
 
           {/* Extra options */}
           <View style={[styles.card, dark && dl.card]}>
             {renderSwitchRow(
-              'رد مرة واحدة بس',
-              'البوت يرد على العميل أول مرة وميكررش تاني',
+              t('رد مرة واحدة بس'),
+              t('البوت يرد على العميل أول مرة وميكررش تاني'),
               !!form.reply_once,
               (v) => patchForm({ reply_once: v }),
             )}
-            {renderField('تأخير قبل الإرسال (يبان طبيعي)', (
+            {renderField(t('تأخير قبل الإرسال (يبان طبيعي)'), (
               <View style={styles.chipsWrap}>
                 {DELAY_SECONDS.map((d) => (
-                  <Pill key={d} label={d === 0 ? 'فوري' : `${d} ث`} active={form.delay_seconds === d} onPress={() => patchForm({ delay_seconds: d })} />
+                  <Pill key={d} label={d === 0 ? t('فوري') : tf('{} ث', d)} active={form.delay_seconds === d} onPress={() => patchForm({ delay_seconds: d })} />
                 ))}
               </View>
             ))}
@@ -388,8 +391,8 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           {isAI && (
             <View style={[styles.card, dark && dl.card]}>
               {renderSwitchRow(
-                'مواعيد عمل الـ AI',
-                'الـ AI يرد بس جوه المواعيد دي',
+                t('مواعيد عمل الـ AI'),
+                t('الـ AI يرد بس جوه المواعيد دي'),
                 !!form.ai_business_hours_enabled,
                 (v) => patchForm({ ai_business_hours_enabled: v }),
                 !form.ai_business_hours_enabled,
@@ -397,29 +400,29 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
               {!!form.ai_business_hours_enabled && (
                 <View style={styles.inlineRow}>
                   <View style={{ flex: 1 }}>
-                    {renderField('من', renderTimeInput(str(form.ai_business_hours_from), (t) => patchForm({ ai_business_hours_from: t })))}
+                    {renderField(t('من'), renderTimeInput(str(form.ai_business_hours_from), (t) => patchForm({ ai_business_hours_from: t })))}
                   </View>
                   <View style={{ flex: 1 }}>
-                    {renderField('إلى', renderTimeInput(str(form.ai_business_hours_to), (t) => patchForm({ ai_business_hours_to: t }), '21:00'))}
+                    {renderField(t('إلى'), renderTimeInput(str(form.ai_business_hours_to), (t) => patchForm({ ai_business_hours_to: t }), '21:00'))}
                   </View>
                 </View>
               )}
               {renderSwitchRow(
-                'رد احتياطي عند فشل الـ AI',
-                'لو الـ AI مردش يتبعت رسالة ثابتة بدله',
+                t('رد احتياطي عند فشل الـ AI'),
+                t('لو الـ AI مردش يتبعت رسالة ثابتة بدله'),
                 !!form.ai_fallback_enabled,
                 (v) => patchForm({ ai_fallback_enabled: v }),
                 !form.ai_fallback_enabled,
               )}
               {!!form.ai_fallback_enabled && (
-                renderField('نص الرد الاحتياطي', (
+                renderField(t('نص الرد الاحتياطي'), (
                   <TextInput
                     style={[styles.input, dark && dl.input, { minHeight: 60, textAlignVertical: 'top' }]}
                     value={str(form.ai_fallback_message)}
                     onChangeText={(t) => patchForm({ ai_fallback_message: t })}
-                    placeholder="عذرًا فيه ضغط دلوقتي — موظف هيرد عليك حالًا"
+                    placeholder={t('عذرًا فيه ضغط دلوقتي — موظف هيرد عليك حالًا')}
                     multiline
-                    textAlign="right"
+                    textAlign={isRTL() ? 'right' : 'left'}
                   />
                 ))
               )}
@@ -427,7 +430,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           )}
 
           <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={() => save()}>
-            <Text style={styles.saveBtnText}>{saving ? 'جاري الحفظ...' : 'حفظ الإعدادات'}</Text>
+            <Text style={styles.saveBtnText}>{saving ? t('جاري الحفظ...') : t('حفظ الإعدادات')}</Text>
           </TouchableOpacity>
         </ScrollView>
       ) : tab === 'logs' ? (
@@ -435,11 +438,11 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
           data={logs}
           keyExtractor={(l) => String(l.id)}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<View style={styles.emptyBox}><Text style={[styles.emptyText, dark && dl.emptyText]}>مفيش ردود تلقائية سجلت لسه</Text></View>}
+          ListEmptyComponent={<View style={styles.emptyBox}><Text style={[styles.emptyText, dark && dl.emptyText]}>{t('مفيش ردود تلقائية سجلت لسه')}</Text></View>}
           renderItem={({ item }) => (
             <View style={[styles.logCard, dark && dl.logCard]}>
               <View style={styles.logHead}>
-                <Text style={[styles.logFrom, dark && dl.logFrom]} numberOfLines={1}>{item.from || 'عميل'}</Text>
+                <Text style={[styles.logFrom, dark && dl.logFrom]} numberOfLines={1}>{item.from || t('عميل')}</Text>
                 <Text style={[styles.logTime, dark && dl.logTime]}>{formatDayTime(item.created_at)}</Text>
               </View>
               <Text style={[styles.logIn, dark && dl.logIn]} numberOfLines={2}>← {item.incoming}</Text>
@@ -450,22 +453,22 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
       ) : (
         <ScrollView contentContainerStyle={styles.body}>
           <View style={[styles.card, dark && dl.card]}>
-            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>جرّب رد الـ AI</Text>
-            <Text style={[styles.cardSub, dark && dl.cardSub]}>ابعت رسالة تجريبية والبوت يرد عليها من غير ما يوصل للعميل أي حاجة</Text>
+            <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('جرّب رد الـ AI')}</Text>
+            <Text style={[styles.cardSub, dark && dl.cardSub]}>{t('ابعت رسالة تجريبية والبوت يرد عليها من غير ما يوصل للعميل أي حاجة')}</Text>
             <TextInput
               style={[styles.input, dark && dl.input, styles.multiline, { marginTop: 10 }]}
               value={testMsg}
               onChangeText={setTestMsg}
-              placeholder="اكتب سؤال عميل تخيلي..."
+              placeholder={t('اكتب سؤال عميل تخيلي...')}
               multiline
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
             <TouchableOpacity style={styles.saveBtn} disabled={testing} onPress={runTest}>
-              <Text style={styles.saveBtnText}>{testing ? 'بيجرّب...' : 'جرّب'}</Text>
+              <Text style={styles.saveBtnText}>{testing ? t('بيجرّب...') : t('جرّب')}</Text>
             </TouchableOpacity>
             {testReply ? (
               <View style={styles.replyBox}>
-                <Text style={styles.replyLabel}>رد البوت:</Text>
+                <Text style={styles.replyLabel}>{t('رد البوت:')}</Text>
                 <Text style={[styles.replyText, dark && dl.replyText]}>{testReply}</Text>
               </View>
             ) : null}
@@ -476,7 +479,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   pillsRow: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
   body: { paddingHorizontal: 14, paddingBottom: 30, gap: 12 },
@@ -554,7 +557,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   card: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },
   switchRow: { borderBottomColor: ChatDark.hairline },

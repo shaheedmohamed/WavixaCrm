@@ -10,6 +10,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { callService, CallState } from '../services/callService';
 import { Colors, ChatDark } from '../constants/theme';
+import { t, useDirStyles } from '../services/i18n';
 
 const fmt = (secs: number) =>
   `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
@@ -18,6 +19,7 @@ const fmt = (secs: number) =>
  *  whenever callService.phase !== 'idle' (outgoing, ringing, active, or
  *  an incoming WhatsApp call pushed via the realtime channel). */
 export const CallScreen: React.FC = () => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<CallState>(callService.state);
   const [elapsed, setElapsed] = useState(0);
@@ -40,22 +42,22 @@ export const CallScreen: React.FC = () => {
     state.error
       ? state.error
       : state.phase === 'dialing'
-        ? 'جاري الاتصال...'
+        ? t('جاري الاتصال...')
         : state.phase === 'ringing'
-          ? 'يرن...'
+          ? t('يرن...')
           : state.phase === 'connecting'
-            ? 'جاري التوصيل...'
+            ? t('جاري التوصيل...')
             : state.phase === 'active'
               ? fmt(elapsed)
-              : 'مكالمة واردة';
+              : t('مكالمة واردة');
 
-  const name = state.peerLabel || (state.peer ? `+${state.peer}` : 'مكالمة');
-  const initial = (name.replace('+', '').trim() || 'م').slice(0, 1).toUpperCase();
+  const name = state.peerLabel || (state.peer ? `+${state.peer}` : t('مكالمة'));
+  const initial = (name.replace('+', '').trim() || t('م')).slice(0, 1).toUpperCase();
 
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={() => {}}>
       <View style={[styles.container, { paddingTop: Math.max(insets.top, 40) + 30 }]}>
-        <Text style={styles.net}>مكالمة CareBot</Text>
+        <Text style={styles.net}>{t('مكالمة CareBot')}</Text>
 
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initial}</Text>
@@ -95,7 +97,7 @@ export const CallScreen: React.FC = () => {
                 color={state.muted ? '#111B21' : '#FFF'}
               />
               <Text style={[styles.smallLabel, state.muted && styles.smallLabelOn]}>
-                كتم
+                {t('كتم')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -116,7 +118,7 @@ export const CallScreen: React.FC = () => {
                 color={state.speakerOn ? '#111B21' : '#FFF'}
               />
               <Text style={[styles.smallLabel, state.speakerOn && styles.smallLabelOn]}>
-                سبيكر
+                {t('سبيكر')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -126,7 +128,7 @@ export const CallScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: ChatDark.bg,

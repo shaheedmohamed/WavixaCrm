@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { ChatDark } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 /** Three pulsing dots — WhatsApp's "typing…" bubble animation. */
 const TypingDotsComponent: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
+  const styles = useDirStyles(baseStyles);
   const [dots] = useState(() => [0, 1, 2].map(() => new Animated.Value(0.35)));
 
   useEffect(() => {
@@ -30,7 +32,7 @@ const TypingDotsComponent: React.FC<{ dark?: boolean }> = ({ dark = false }) => 
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: 4,

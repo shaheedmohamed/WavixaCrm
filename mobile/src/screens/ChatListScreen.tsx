@@ -57,6 +57,7 @@ import { avatarSrc, mediaSrc } from '../services/media';
 import { ChatList, Conversation, FilterScope, Message, SessionDevice, StarredMessageItem } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { dirIcon, dirStyles, isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 interface ChatListScreenProps {
   activeConversationId?: number | null;
@@ -180,8 +181,10 @@ const ConversationRow = React.memo<ConversationRowProps>(function ConversationRo
     );
     return (
       <SwipeableConversationRow
-        leftActions={leftActions}
-        rightActions={rightActions}
+        // Edges are physical — in English the semantic groups mirror to the
+        // opposite edge so the natural leftward pull reveals the same actions.
+        leftActions={isRTL() ? leftActions : rightActions}
+        rightActions={isRTL() ? rightActions : leftActions}
         disabled={selectionMode}
         swipeLock={swipeLock}
         dark={dark}
@@ -222,6 +225,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   suspended = false,
   newChatSignal = 0,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { user, token, refreshUser } = useAuth();
   // «الوضع الداكن» — same pref the chat wallpaper reads; subscribed so a
   // settings flip restyles the list live, no remount.
@@ -878,7 +883,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       try {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert('الإذن مطلوب', 'اسمح للتطبيق بالوصول للصور لاختيار صورة التمييز');
+          Alert.alert(t('الإذن مطلوب'), t('اسمح للتطبيق بالوصول للصور لاختيار صورة التمييز'));
           return;
         }
         const result = await ImagePicker.launchImageLibraryAsync({
@@ -901,7 +906,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         patchConvs(convs.map((c) => c.id), { custom_avatar: path });
         clearSelection();
       } catch (err: any) {
-        Alert.alert('خطأ', err?.response?.data?.message || 'تعذر تعيين صورة التمييز');
+        Alert.alert(t('خطأ'), err?.response?.data?.message || t('تعذر تعيين صورة التمييز'));
       }
     },
     [patchConvs, clearSelection]
@@ -1047,7 +1052,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           setSnoozedSheetConvId(conv.id);
         }
       } catch (err: any) {
-        Alert.alert('تنبيه', err?.response?.data?.message || 'تعذر تأجيل المحادثة');
+        Alert.alert(t('تنبيه'), err?.response?.data?.message || t('تعذر تأجيل المحادثة'));
         fetchConversations('silent');
       }
     },
@@ -1071,7 +1076,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         );
       }
     } catch (err: any) {
-      Alert.alert('تنبيه', err?.response?.data?.message || 'تعذر استلام المحادثة');
+      Alert.alert(t('تنبيه'), err?.response?.data?.message || t('تعذر استلام المحادثة'));
     }
   }, [user]);
 
@@ -1089,7 +1094,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         }
         await loadChatLists();
       } catch {
-        Alert.alert('خطأ', 'تعذر تحديث القائمة حالياً');
+        Alert.alert(t('خطأ'), t('تعذر تحديث القائمة حالياً'));
       }
     },
     [loadChatLists]
@@ -1112,7 +1117,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           }
         }
       } catch {
-        Alert.alert('خطأ', 'تعذر إنشاء القائمة');
+        Alert.alert(t('خطأ'), t('تعذر إنشاء القائمة'));
       }
     },
     [loadChatLists]
@@ -1124,7 +1129,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         await chatService.saveChatList({ id: list.id, name: list.name, color });
         await loadChatLists();
       } catch {
-        Alert.alert('خطأ', 'تعذر تحديث لون القائمة');
+        Alert.alert(t('خطأ'), t('تعذر تحديث لون القائمة'));
       }
     },
     [loadChatLists]
@@ -1139,7 +1144,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           setSelectedScope('chats');
         }
       } catch {
-        Alert.alert('خطأ', 'تعذر حذف القائمة');
+        Alert.alert(t('خطأ'), t('تعذر حذف القائمة'));
       }
     },
     [loadChatLists, selectedScope]
@@ -1250,6 +1255,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
   // Tab-switch swipe. Manually activated so it loses every conflict it should:
   // a claimed row swipe (rowSwipeLock) and any vertically-dominant scroll.
+  const chipSwipeSign: 1 | -1 = isRTL() ? 1 : -1;
   const tabSwipeGesture = Gesture.Pan()
     .enabled(!selectionMode)
     .manualActivation(true)
@@ -1291,9 +1297,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     })
     .onEnd((e) => {
       'worklet';
-      // Chips run right→left (row-reverse): swiping left advances the order.
-      if (e.translationX < -24) runOnJS(stepScope)(1);
-      else if (e.translationX > 24) runOnJS(stepScope)(-1);
+      // Chips follow the visual order (row-reverse in ar, row in en) — a
+      // drag toward the next chip advances the scope in both languages.
+      if (e.translationX < -24) runOnJS(stepScope)(chipSwipeSign);
+      else if (e.translationX > 24) runOnJS(stepScope)(chipSwipeSign === 1 ? -1 : 1);
     });
 
   // Row swipe shortcuts — the same rules the long-press context menu uses.
@@ -1308,7 +1315,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (canResolve) {
         rightActions.push({
           key: 'resolve',
-          label: 'إنهاء',
+          label: t('إنهاء'),
           icon: 'check-circle-outline',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1318,7 +1325,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       } else if (canClaim) {
         rightActions.push({
           key: 'claim',
-          label: 'استلام',
+          label: t('استلام'),
           icon: 'hand-back-right-outline',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1328,7 +1335,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       } else if (!isAgent) {
         rightActions.push({
           key: 'archive',
-          label: item.archived_at ? 'إلغاء الأرشفة' : 'أرشفة',
+          label: item.archived_at ? t('إلغاء الأرشفة') : t('أرشفة'),
           icon: item.archived_at ? 'archive-arrow-up-outline' : 'archive-arrow-down-outline',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1338,7 +1345,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       } else {
         rightActions.push({
           key: 'more',
-          label: 'المزيد',
+          label: t('المزيد'),
           icon: 'dots-horizontal',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1348,7 +1355,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       }
       rightActions.push({
         key: 'snooze',
-        label: 'تأجيل',
+        label: t('تأجيل'),
         icon: 'alarm-snooze',
         iconSet: 'mci',
         color: '#FFFFFF',
@@ -1361,7 +1368,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       const leftActions: ConvSwipeAction[] = [
         {
           key: 'pin',
-          label: item.is_pinned ? 'إلغاء تثبيت' : 'تثبيت',
+          label: item.is_pinned ? t('إلغاء تثبيت') : t('تثبيت'),
           icon: item.is_pinned ? 'pin-off-outline' : 'pin-outline',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1372,7 +1379,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if ((item.unread_count || 0) === 0) {
         leftActions.push({
           key: 'unread',
-          label: markedUnread ? 'كمقروءة' : 'غير مقروءة',
+          label: markedUnread ? t('كمقروءة') : t('غير مقروءة'),
           icon: markedUnread ? 'email-open-outline' : 'email-mark-as-unread',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1382,7 +1389,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       } else {
         leftActions.push({
           key: 'mute',
-          label: muted ? 'إلغاء الكتم' : 'كتم',
+          label: muted ? t('إلغاء الكتم') : t('كتم'),
           icon: muted ? 'bell-ring-outline' : 'bell-off-outline',
           iconSet: 'mci',
           color: '#FFFFFF',
@@ -1483,7 +1490,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       }
       if (idx > i) parts.push(text.slice(i, idx));
       parts.push(
-        <Text key={`h-${idx}`} style={styles.msgHit}>
+        <Text key={`h-${idx}`} style={dirStyles(baseStyles).msgHit}>
           {text.slice(idx, idx + needle.length)}
         </Text>
       );
@@ -1504,14 +1511,14 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       if (isToday) {
         let hours = date.getHours();
         const minutes = date.getMinutes().toString().padStart(2, '0');
-        const ampm = hours >= 12 ? 'م' : 'ص';
+        const ampm = hours >= 12 ? t('م') : t('ص');
         hours = hours % 12 || 12;
         return `${hours}:${minutes} ${ampm}`;
       }
       const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
-      if (diffDays === 1) return 'أمس';
+      if (diffDays === 1) return t('أمس');
       if (diffDays >= 0 && diffDays < 7) {
-        const days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+        const days = [t('الأحد'), t('الاثنين'), t('الثلاثاء'), t('الأربعاء'), t('الخميس'), t('الجمعة'), t('السبت')];
         return days[date.getDay()];
       }
       return `${date.getDate()}/${date.getMonth() + 1}`;
@@ -1527,47 +1534,47 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
       const title =
         conv.contact_name ||
         (conv.contact_username ? `@${conv.contact_username}` : null) ||
-        (conv.contact_phone ? `+${conv.contact_phone}` : 'عميل');
+        (conv.contact_phone ? `+${conv.contact_phone}` : t('عميل'));
       const typeLabel =
         item.message_type === 'image'
-          ? { icon: 'image-outline' as const, label: 'صورة' }
+          ? { icon: 'image-outline' as const, label: t('صورة') }
           : item.message_type === 'video'
-            ? { icon: 'videocam-outline' as const, label: 'فيديو' }
+            ? { icon: 'videocam-outline' as const, label: t('فيديو') }
             : item.message_type === 'audio' || item.message_type === 'voice'
-              ? { icon: 'mic-outline' as const, label: 'رسالة صوتية' }
+              ? { icon: 'mic-outline' as const, label: t('رسالة صوتية') }
               : item.message_type === 'document'
-                ? { icon: 'document-outline' as const, label: 'مستند' }
+                ? { icon: 'document-outline' as const, label: t('مستند') }
                 : item.message_type === 'sticker'
-                  ? { icon: 'happy-outline' as const, label: 'ملصق' }
+                  ? { icon: 'happy-outline' as const, label: t('ملصق') }
                   : null;
       const body = (item.message || '').trim();
       const isPlaceholder = !!typeLabel && /^\[.+\]$/.test(body);
       const text = isPlaceholder
         ? (item.media_caption || '').trim() || typeLabel!.label
-        : body || (item.media_caption || '').trim() || 'رسالة';
+        : body || (item.media_caption || '').trim() || t('رسالة');
 
       return (
         <TouchableOpacity
           key={`msg-${item.id}`}
-          style={styles.msgRow}
+          style={dirStyles(baseStyles).msgRow}
           activeOpacity={0.65}
           onPress={() => onOpenConversation(conv, item.id)}
         >
           <ChatAvatar conversation={conv} title={title} size={46} />
-          <View style={[styles.msgRowBody, darkMode && dl.msgRowBody]}>
-            <View style={styles.msgRowTop}>
-              <Text style={[styles.msgRowTitle, darkMode && dl.msgRowTitle]} numberOfLines={1}>
+          <View style={[dirStyles(baseStyles).msgRowBody, darkMode && dirStyles(baseDl).msgRowBody]}>
+            <View style={dirStyles(baseStyles).msgRowTop}>
+              <Text style={[dirStyles(baseStyles).msgRowTitle, darkMode && dirStyles(baseDl).msgRowTitle]} numberOfLines={1}>
                 {title}
               </Text>
-              <Text style={[styles.msgRowTime, darkMode && dl.msgRowTime]}>{msgResultTime(item.timestamp)}</Text>
+              <Text style={[dirStyles(baseStyles).msgRowTime, darkMode && dirStyles(baseDl).msgRowTime]}>{msgResultTime(item.timestamp)}</Text>
             </View>
-            <View style={styles.msgRowPreview}>
+            <View style={dirStyles(baseStyles).msgRowPreview}>
               {typeLabel ? (
                 <Ionicons
                   name={typeLabel.icon}
                   size={14}
                   color={darkMode ? ChatDark.meta : '#8696A0'}
-                  style={{ marginLeft: 3 }}
+                  style={isRTL() ? { marginLeft: 3 } : { marginRight: 3 }}
                 />
               ) : null}
               {item.direction === 'outgoing' ? (
@@ -1575,10 +1582,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
                   name="checkmark-done"
                   size={14}
                   color={darkMode ? ChatDark.meta : '#8696A0'}
-                  style={{ marginLeft: 3 }}
+                  style={isRTL() ? { marginLeft: 3 } : { marginRight: 3 }}
                 />
               ) : null}
-              <Text style={[styles.msgRowText, darkMode && dl.msgRowText]} numberOfLines={2}>
+              <Text style={[dirStyles(baseStyles).msgRowText, darkMode && dirStyles(baseDl).msgRowText]} numberOfLines={2}>
                 {highlightQuery(text, debouncedSearch)}
               </Text>
             </View>
@@ -1586,13 +1593,13 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         </TouchableOpacity>
       );
     },
-    [onOpenConversation, debouncedSearch, highlightQuery, msgResultTime, darkMode]
+    [onOpenConversation, debouncedSearch, highlightQuery, msgResultTime, darkMode,]
   );
 
   const peekTitle = peekConv
     ? peekConv.contact_name ||
       (peekConv.contact_username ? `@${peekConv.contact_username}` : null) ||
-      (peekConv.contact_phone ? `+${peekConv.contact_phone}` : 'عميل')
+      (peekConv.contact_phone ? `+${peekConv.contact_phone}` : t('عميل'))
     : '';
 
   const handleExpandAvatar = useCallback(() => {
@@ -1625,7 +1632,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
             downloadUri: uri,
             kind: m.message_type === 'video' ? 'video' : 'image',
             caption: m.media_caption || m.message,
-            senderName: m.direction === 'outgoing' ? 'أنت' : m.sender_name || null,
+            senderName: m.direction === 'outgoing' ? t('أنت') : m.sender_name || null,
             timestamp: m.timestamp,
           },
         ],
@@ -1638,7 +1645,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const messageSection =
     debouncedSearch.length > 0 && msgResults.length > 0 ? (
       <View style={[styles.msgSection, darkMode && dl.msgSection]}>
-        <Text style={[styles.msgSectionTitle, darkMode && dl.msgSectionTitle]}>الرسائل</Text>
+        <Text style={[styles.msgSectionTitle, darkMode && dl.msgSectionTitle]}>{t('الرسائل')}</Text>
         {msgResults.slice(0, 40).map(renderMessageResult)}
       </View>
     ) : null;
@@ -1721,8 +1728,8 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
             >
               {deviceFilter != null
                 ? devices.find((d) => d.id === deviceFilter)?.device_name ||
-                  `جهاز ${deviceFilter}`
-                : 'كل الأجهزة'}
+                  tf('جهاز {}', deviceFilter)
+                : t('كل الأجهزة')}
             </Text>
             <Ionicons
               name="chevron-down"
@@ -1746,10 +1753,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           setListModalState({ visible: true, convs: [], createOnly: true })
         }
         onLongPressCustomList={(list) => {
-          Alert.alert(list.name, 'إدارة القائمة المخصصة', [
-            { text: 'إلغاء', style: 'cancel' },
+          Alert.alert(list.name, t('إدارة القائمة المخصصة'), [
+            { text: t('إلغاء'), style: 'cancel' },
             {
-              text: 'حذف القائمة',
+              text: t('حذف القائمة'),
               style: 'destructive',
               onPress: () => handleDeleteList(list),
             },
@@ -1764,9 +1771,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         <TouchableOpacity style={styles.waitingBanner} activeOpacity={0.8} onPress={onOpenWaitingRoom}>
           <Ionicons name="hourglass" size={14} color="#FFFFFF" />
           <Text style={styles.waitingBannerText}>
-            {waitingCount} محادثة مستنية رد — اضغط لصالة الانتظار
+            {waitingCount} {t('محادثة مستنية رد — اضغط لصالة الانتظار')}
           </Text>
-          <Ionicons name="chevron-back" size={14} color="rgba(255,255,255,0.8)" />
+          <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={14} color="rgba(255,255,255,0.8)" />
         </TouchableOpacity>
       ) : null}
 
@@ -1775,7 +1782,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         {initialLoading && displayedConversations.length === 0 ? (
           <View style={styles.centerLoading}>
             <ActivityIndicator size="large" color={Colors.primary} />
-            <Text style={[styles.loadingText, darkMode && dl.loadingText]}>جاري تحميل المحادثات...</Text>
+            <Text style={[styles.loadingText, darkMode && dl.loadingText]}>{t('جاري تحميل المحادثات...')}</Text>
           </View>
         ) : displayedConversations.length === 0 && !messageSection ? (
           <View style={styles.emptyContainer}>
@@ -1786,15 +1793,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
             />
             <Text style={[styles.emptyTitle, darkMode && dl.emptyTitle]}>
               {selectedScope === 'favorites'
-                ? 'لا توجد محادثات في المفضلة'
-                : 'لا توجد محادثات مطابقة'}
+                ? t('لا توجد محادثات في المفضلة')
+                : t('لا توجد محادثات مطابقة')}
             </Text>
             <Text style={[styles.emptySub, darkMode && dl.emptySub]}>
               {selectedScope === 'favorites'
-                ? 'اضغط ضغطة مطولة على أي محادثة لإضافتها إلى المفضلة للوصول السريع'
+                ? t('اضغط ضغطة مطولة على أي محادثة لإضافتها إلى المفضلة للوصول السريع')
                 : searchQuery
-                  ? 'لم نجد أي محادثة تطابق بحثك الحالي'
-                  : 'ستظهر المحادثات هنا فور استلامها أو بدئها'}
+                  ? t('لم نجد أي محادثة تطابق بحثك الحالي')
+                  : t('ستظهر المحادثات هنا فور استلامها أو بدئها')}
             </Text>
           </View>
         ) : (
@@ -2055,7 +2062,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
@@ -2232,7 +2239,7 @@ const styles = StyleSheet.create({
 // brand-green family so they stay untouched; everything below is the light
 // chrome retinted onto the shared ChatDark palette (same one the chat room
 // uses, so the whole app slides into one hue family).
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   container: { backgroundColor: ChatDark.bg },
   searchRow: { backgroundColor: ChatDark.bg },
   deviceChip: { backgroundColor: ChatDark.surface, borderColor: ChatDark.hairline },

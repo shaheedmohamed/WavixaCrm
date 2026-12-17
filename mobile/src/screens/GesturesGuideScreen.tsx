@@ -20,6 +20,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Colors, ChatDark} from '../constants/theme';
+import { dirIcon, dirNum, dirStyles, t, tf, useDirStyles } from '../services/i18n';
 
 interface GesturesGuideScreenProps {
   onBack: () => void;
@@ -37,19 +38,22 @@ const useLoop = (duration = 2400) => {
   return t;
 };
 
-/** Semi-transparent touch indicator shared by every demo. */
+/** Semi-transparent touch indicator shared by every dirStyles(baseDemo). */
 const FingerDot: React.FC<{ style?: any }> = ({ style }) => (
-  <Animated.View style={[demo.finger, style]} />
+  <Animated.View style={[dirStyles(baseDemo).finger, style]} />
 );
 
 /* 1 ─ Swipe on a conversation → action buttons behind it */
 const DemoRowSwipe = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     transform: [
       {
-        translateX: interpolate(
+        translateX: dx * interpolate(
           t.value,
           [0, 0.18, 0.45, 0.68, 0.92, 1],
           [0, 0, -54, -54, 0, 0]
@@ -79,12 +83,15 @@ const DemoRowSwipe = () => {
 
 /* 2 ─ Two-finger (or edge) horizontal swipe flips the filter chips */
 const DemoFilterSwipe = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const underline = useAnimatedStyle(() => ({
     transform: [
       {
-        translateX: interpolate(
+        translateX: dx * interpolate(
           t.value,
           [0, 0.3, 0.62, 0.95, 1],
           [0, -30, -60, -60, 0]
@@ -95,7 +102,7 @@ const DemoFilterSwipe = () => {
   const dotStyle = useAnimatedStyle(() => ({
     transform: [
       {
-        translateX: interpolate(
+        translateX: dx * interpolate(
           t.value,
           [0, 0.3, 0.62, 0.95, 1],
           [30, 0, -30, -30, 30]
@@ -119,12 +126,15 @@ const DemoFilterSwipe = () => {
 
 /* 3 ─ Hold the mic, drag up to lock, drag in to cancel */
 const DemoVoiceHold = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const dotStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: interpolate(t.value, [0, 0.15, 0.55, 0.8, 1], [18, 0, 0, -34, -34]) },
-      { translateX: interpolate(t.value, [0, 0.55, 0.8, 1], [0, 0, 0, 24, 24]) },
+      { translateX: dx * interpolate(t.value, [0, 0.55, 0.8, 1], [0, 0, 0, 24, 24]) },
       { scale: interpolate(t.value, [0, 0.15, 0.9, 1], [0.8, 1, 1, 0.8]) },
     ],
     opacity: interpolate(t.value, [0, 0.08, 0.92, 1], [0, 1, 1, 0]),
@@ -156,6 +166,8 @@ const DemoVoiceHold = () => {
 
 /* 4 ─ Double-tap a message → 👍 */
 const DemoDoubleTap = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const rippleA = useAnimatedStyle(() => ({
@@ -184,16 +196,19 @@ const DemoDoubleTap = () => {
 
 /* 5 ─ Swipe on a message → quick reply */
 const DemoSwipeReply = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: interpolate(t.value, [0, 0.2, 0.5, 0.7, 0.95, 1], [0, 0, 30, 30, 0, 0]) },
+      { translateX: dx * interpolate(t.value, [0, 0.2, 0.5, 0.7, 0.95, 1], [0, 0, 30, 30, 0, 0]) },
     ],
   }));
   const arrowStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.2, 0.42, 0.6, 0.8], [0, 1, 1, 0]),
-    transform: [{ translateX: interpolate(t.value, [0.2, 0.5], [10, -2]) }],
+    transform: [{ translateX: dx * interpolate(t.value, [0.2, 0.5], [10, -2]) }],
   }));
   return (
     <View style={[demo.box, dark && dl.box]}>
@@ -207,6 +222,8 @@ const DemoSwipeReply = () => {
 
 /* 6 ─ Long-press then drag → multi-select (+ edge auto-scroll) */
 const DemoDragSelect = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const dotStyle = useAnimatedStyle(() => ({
@@ -240,23 +257,26 @@ const DemoDragSelect = () => {
 
 /* 7 ─ Slide-to-confirm (destructive actions) */
 const DemoSlideConfirm = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
-  const t = useLoop();
+  const prog = useLoop();
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: interpolate(t.value, [0.12, 0.55, 0.6, 0.72, 1], [0, -52, -52, 0, 0]) },
+      { translateX: dx * interpolate(prog.value, [0.12, 0.55, 0.6, 0.72, 1], [0, -52, -52, 0, 0]) },
     ],
-    opacity: interpolate(t.value, [0.6, 0.64, 0.72, 0.8], [1, 0, 0, 1]),
+    opacity: interpolate(prog.value, [0.6, 0.64, 0.72, 0.8], [1, 0, 0, 1]),
   }));
   const hintStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(t.value, [0.2, 0.5, 0.75, 0.95], [1, 0.15, 0.15, 1]),
+    opacity: interpolate(prog.value, [0.2, 0.5, 0.75, 0.95], [1, 0.15, 0.15, 1]),
   }));
   return (
     <View style={[demo.box, dark && dl.box]}>
       <View style={demo.slideTrack}>
-        <Animated.Text style={[demo.slideHint, hintStyle]}>اسحب</Animated.Text>
+        <Animated.Text style={[demo.slideHint, hintStyle]}>{t('اسحب')}</Animated.Text>
         <Animated.View style={[demo.slideThumb, dark && dl.slideThumb, thumbStyle]}>
-          <Ionicons name="chevron-back" size={12} color="#00A884" />
+          <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={12} color="#00A884" />
         </Animated.View>
       </View>
     </View>
@@ -265,6 +285,8 @@ const DemoSlideConfirm = () => {
 
 /* 8 ─ Double-tap the chat header → jump to top */
 const DemoHeaderTap = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const ripple = useAnimatedStyle(() => ({
@@ -292,6 +314,8 @@ const DemoHeaderTap = () => {
 
 /* 9 ─ Amber dot on the notes icon = handover notes waiting */
 const DemoNotesDot = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop(2000);
   const pulse = useAnimatedStyle(() => ({
@@ -310,11 +334,14 @@ const DemoNotesDot = () => {
 
 /* 10 ─ Swipe left/right pages through the media gallery */
 const DemoMediaPager = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const stripStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: interpolate(t.value, [0, 0.35, 0.7, 0.9, 1], [0, -46, -46, -46, 0]) },
+      { translateX: dx * interpolate(t.value, [0, 0.35, 0.7, 0.9, 1], [0, -46, -46, -46, 0]) },
     ],
   }));
   return (
@@ -330,6 +357,8 @@ const DemoMediaPager = () => {
 
 /* 11 ─ Pull down → viewer closes */
 const DemoSwipeDismiss = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const cardStyle = useAnimatedStyle(() => ({
@@ -349,6 +378,8 @@ const DemoSwipeDismiss = () => {
 
 /* 12 ─ Story: right third = back, left = next; hold = pause */
 const DemoStoryTap = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const barStyle = useAnimatedStyle(() => ({
@@ -371,6 +402,8 @@ const DemoStoryTap = () => {
 
 /* 13 ─ Long-press a conversation → context menu */
 const DemoLongPressMenu = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
@@ -399,6 +432,8 @@ const DemoLongPressMenu = () => {
 
 /* 14 ─ Long-press an avatar → peek card */
 const DemoAvatarPeek = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const cardStyle = useAnimatedStyle(() => ({
@@ -422,6 +457,8 @@ const DemoAvatarPeek = () => {
 
 /* 15 ─ Long-press the chats tab → first unread */
 const DemoNavLongPress = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const ring = useAnimatedStyle(() => ({
@@ -453,6 +490,8 @@ const DemoNavLongPress = () => {
 
 /* 16 ─ Quick replies: flash icon inside the composer */
 const DemoQuickReply = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const chipStyle = useAnimatedStyle(() => ({
@@ -480,6 +519,8 @@ const DemoQuickReply = () => {
 
 /* 17 ─ Pin a message → banner jumps you back to it */
 const DemoPinBanner = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const bannerStyle = useAnimatedStyle(() => ({
@@ -505,6 +546,8 @@ const DemoPinBanner = () => {
 
 /* 18 ─ Tap the reaction count → who reacted & with what */
 const DemoReactionInfo = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const sheetStyle = useAnimatedStyle(() => ({
@@ -537,6 +580,8 @@ const DemoReactionInfo = () => {
 
 /* 19 ─ Per-chat wallpaper tint */
 const DemoWallpaper = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const bgStyle = useAnimatedStyle(() => ({
@@ -568,6 +613,8 @@ const DemoWallpaper = () => {
 
 /* 20 ─ Star a message → collected under the المميزة tab */
 const DemoStar = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const starStyle = useAnimatedStyle(() => ({
@@ -590,11 +637,14 @@ const DemoStar = () => {
 
 /* 21 ─ Forward a message into another chat */
 const DemoForward = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const arrowStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateX: interpolate(t.value, [0.15, 0.5], [20, -20]) },
+      { translateX: dx * interpolate(t.value, [0.15, 0.5], [20, -20]) },
       { translateY: interpolate(t.value, [0.15, 0.5], [-14, 12]) },
       { scale: interpolate(t.value, [0.15, 0.32, 0.5], [0, 1.15, 1]) },
     ],
@@ -622,6 +672,8 @@ const DemoForward = () => {
 
 /* 22 ─ Multi-select conversations → bulk archive / add-to-list */
 const DemoBulkSelect = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const c0 = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.14, 0.24], [0, 1]) }));
@@ -651,14 +703,16 @@ const DemoBulkSelect = () => {
 
 /* 23 ─ Mute for 8h / a week / forever */
 const DemoMuteTimer = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
-  const t = useLoop();
+  const prog = useLoop();
   const menuStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(t.value, [0.14, 0.28, 0.85, 0.97], [0, 1, 1, 0]),
-    transform: [{ scale: interpolate(t.value, [0.14, 0.3], [0.8, 1]) }],
+    opacity: interpolate(prog.value, [0.14, 0.28, 0.85, 0.97], [0, 1, 1, 0]),
+    transform: [{ scale: interpolate(prog.value, [0.14, 0.3], [0.8, 1]) }],
   }));
-  const bellOnStyle = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.5, 0.62], [1, 0.25]) }));
-  const bellOffStyle = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.5, 0.62], [0, 1]) }));
+  const bellOnStyle = useAnimatedStyle(() => ({ opacity: interpolate(prog.value, [0.5, 0.62], [1, 0.25]) }));
+  const bellOffStyle = useAnimatedStyle(() => ({ opacity: interpolate(prog.value, [0.5, 0.62], [0, 1]) }));
   return (
     <View style={[demo.box, dark && dl.box]}>
       <Animated.View style={[demo.bellWrap, bellOnStyle]}>
@@ -668,7 +722,7 @@ const DemoMuteTimer = () => {
         <Ionicons name="notifications-off" size={17} color="#D97706" />
       </Animated.View>
       <Animated.View style={[demo.muteMenu, dark && dl.muteMenu, menuStyle]}>
-        {['8س', 'أسبوع', '∞'].map((x) => (
+        {[t('8س'), t('أسبوع'), '∞'].map((x) => (
           <View key={x} style={[demo.muteOpt, dark && dl.muteOpt]}>
             <Text style={[demo.muteOptText, dark && dl.muteOptText]}>{x}</Text>
           </View>
@@ -680,11 +734,14 @@ const DemoMuteTimer = () => {
 
 /* 24 ─ Snooze → the chat leaves the inbox and returns on time */
 const DemoSnooze = () => {
+  const dx = dirNum(1, -1);
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const rowStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.35, 0.55, 0.9, 1], [1, 0.35, 0.35, 1]),
-    transform: [{ translateX: interpolate(t.value, [0.35, 0.55, 0.9, 1], [0, -12, -12, 0]) }],
+    transform: [{ translateX: dx * interpolate(t.value, [0.35, 0.55, 0.9, 1], [0, -12, -12, 0]) }],
   }));
   const clockStyle = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.3, 0.42, 0.85, 1], [0, 1, 1, 0]),
@@ -707,6 +764,8 @@ const DemoSnooze = () => {
 
 /* 25 ─ Search narrows the list while you type */
 const DemoSearch = () => {
+  const demo = useDirStyles(baseDemo);
+  const dl = useDirStyles(baseDl);
   const dark = useDarkMode();
   const t = useLoop();
   const typedStyle = useAnimatedStyle(() => ({
@@ -756,38 +815,38 @@ interface GuideSection {
 const SECTIONS: GuideSection[] = [
   {
     id: 'inbox',
-    title: 'قائمة المحادثات',
+    title: t('قائمة المحادثات'),
     accent: '#00A884',
     items: [
       {
         id: 'row-swipe',
-        title: 'اسحب المحادثة يمين أو شمال',
-        desc: 'سحبة جزئية تفتح الأزرار، وسحبة كاملة تنفّذ أول أكشن: إنهاء/استلام/تأجيل من جهة، وتثبيت/غير مقروءة/كتم من التانية.',
-        cue: 'اسحب يمين/شمال',
+        title: t('اسحب المحادثة يمين أو شمال'),
+        desc: t('سحبة جزئية تفتح الأزرار، وسحبة كاملة تنفّذ أول أكشن: إنهاء/استلام/تأجيل من جهة، وتثبيت/غير مقروءة/كتم من التانية.'),
+        cue: t('اسحب يمين/شمال'),
         cueIcon: 'swap-horizontal',
         Demo: DemoRowSwipe,
       },
       {
         id: 'filter-swipe',
-        title: 'التنقل بين الفلاتر بالسحب',
-        desc: 'اسحب أفقياً بصباعين في أي حتة، أو بصباعة واحدة على الفراغات — الكل/لي/غير معينة/المفضلة بتتقلب.',
-        cue: 'اسحب أفقي',
+        title: t('التنقل بين الفلاتر بالسحب'),
+        desc: t('اسحب أفقياً بصباعين في أي حتة، أو بصباعة واحدة على الفراغات — الكل/لي/غير معينة/المفضلة بتتقلب.'),
+        cue: t('اسحب أفقي'),
         cueIcon: 'albums-outline',
         Demo: DemoFilterSwipe,
       },
       {
         id: 'conv-longpress',
-        title: 'ضغطة مطوّلة على المحادثة',
-        desc: 'قائمة الأكشنز الكاملة: رد سريع، تحويل، أرشفة، تثبيت، كتم، إضافة لقائمة مخصصة.',
-        cue: 'دوس مطوّل',
+        title: t('ضغطة مطوّلة على المحادثة'),
+        desc: t('قائمة الأكشنز الكاملة: رد سريع، تحويل، أرشفة، تثبيت، كتم، إضافة لقائمة مخصصة.'),
+        cue: t('دوس مطوّل'),
         cueIcon: 'ellipsis-horizontal-circle-outline',
         Demo: DemoLongPressMenu,
       },
       {
         id: 'avatar-peek',
-        title: 'ضغطة مطوّلة على الأفاتار',
-        desc: 'معاينة سريعة لجهة الاتصال من غير ما تفتح الشات — مفيد لما تحب تتأكد مين اللي بيكلمك.',
-        cue: 'دوس على الصورة',
+        title: t('ضغطة مطوّلة على الأفاتار'),
+        desc: t('معاينة سريعة لجهة الاتصال من غير ما تفتح الشات — مفيد لما تحب تتأكد مين اللي بيكلمك.'),
+        cue: t('دوس على الصورة'),
         cueIcon: 'person-circle-outline',
         Demo: DemoAvatarPeek,
       },
@@ -795,62 +854,62 @@ const SECTIONS: GuideSection[] = [
   },
   {
     id: 'chat',
-    title: 'داخل المحادثة',
+    title: t('داخل المحادثة'),
     accent: '#1F70C1',
     items: [
       {
         id: 'voice-hold',
-        title: 'تسجيل صوتي بإيد واحدة',
-        desc: 'دوس مطوّل على المايك وارفع صباعك = إرسال. اسحب لفوق = قفل وكمّل براحتك. اسحب جوه = إلغاء.',
-        cue: 'دوس + اسحب',
+        title: t('تسجيل صوتي بإيد واحدة'),
+        desc: t('دوس مطوّل على المايك وارفع صباعك = إرسال. اسحب لفوق = قفل وكمّل براحتك. اسحب جوه = إلغاء.'),
+        cue: t('دوس + اسحب'),
         cueIcon: 'mic-outline',
         Demo: DemoVoiceHold,
       },
       {
         id: 'double-tap-like',
-        title: 'دوس مرتين على رسالة = 👍',
-        desc: 'أسرع رد فعل ممكن — الضغطة المزدوجة تبعت 👍 فوراً من غير قوائم.',
-        cue: 'دوس مرتين',
+        title: t('دوس مرتين على رسالة = 👍'),
+        desc: t('أسرع رد فعل ممكن — الضغطة المزدوجة تبعت 👍 فوراً من غير قوائم.'),
+        cue: t('دوس مرتين'),
         cueIcon: 'thumbs-up-outline',
         Demo: DemoDoubleTap,
       },
       {
         id: 'swipe-reply',
-        title: 'اسحب الرسالة للرد',
-        desc: 'سحبة خفيفة على أي فقاعة — يمين أو شمال — تفتح الرد عليها فوراً بدل الضغطة المطوّلة.',
-        cue: 'اسحب للرد',
+        title: t('اسحب الرسالة للرد'),
+        desc: t('سحبة خفيفة على أي فقاعة — يمين أو شمال — تفتح الرد عليها فوراً بدل الضغطة المطوّلة.'),
+        cue: t('اسحب للرد'),
         cueIcon: 'arrow-undo-outline',
         Demo: DemoSwipeReply,
       },
       {
         id: 'drag-select',
-        title: 'تحديد جماعي بالسحب',
-        desc: 'من "تحديد"، دوس مطوّل خفيف واسحب فوق الرسايل — والقايمة بتتحرك لوحدها لو وصلت لطرف الشاشة.',
-        cue: 'دوس + اسحب فوق',
+        title: t('تحديد جماعي بالسحب'),
+        desc: t('من "تحديد"، دوس مطوّل خفيف واسحب فوق الرسايل — والقايمة بتتحرك لوحدها لو وصلت لطرف الشاشة.'),
+        cue: t('دوس + اسحب فوق'),
         cueIcon: 'checkmark-done-outline',
         Demo: DemoDragSelect,
       },
       {
         id: 'header-tap',
-        title: 'دوس مرتين على الهيدر',
-        desc: 'يرجعك لأعلى المحادثة فوراً بدل ما تظل تسكرول. الضغطة العادية لسه بتفتح بيانات جهة الاتصال.',
-        cue: 'دوس مرتين فوق',
+        title: t('دوس مرتين على الهيدر'),
+        desc: t('يرجعك لأعلى المحادثة فوراً بدل ما تظل تسكرول. الضغطة العادية لسه بتفتح بيانات جهة الاتصال.'),
+        cue: t('دوس مرتين فوق'),
         cueIcon: 'arrow-up-circle-outline',
         Demo: DemoHeaderTap,
       },
       {
         id: 'notes-dot',
-        title: 'النقطة البرتقاني = في ملاحظات',
-        desc: 'لو زميل ساب ملاحظة على الشات، دوت صغيرة بتظهر على أيقونة النوت — اقرأها قبل ما ترد على العميل.',
-        cue: 'راقب الأيقونة',
+        title: t('النقطة البرتقاني = في ملاحظات'),
+        desc: t('لو زميل ساب ملاحظة على الشات، دوت صغيرة بتظهر على أيقونة النوت — اقرأها قبل ما ترد على العميل.'),
+        cue: t('راقب الأيقونة'),
         cueIcon: 'alert-circle-outline',
         Demo: DemoNotesDot,
       },
       {
         id: 'slide-confirm',
-        title: 'اسحب للإنهاء',
-        desc: 'إنهاء المحادثة بقى سحبة متعمّدة مش ضغطة — مستحيل تنهي تيكيت بضغطة غلط.',
-        cue: 'اسحب للتأكيد',
+        title: t('اسحب للإنهاء'),
+        desc: t('إنهاء المحادثة بقى سحبة متعمّدة مش ضغطة — مستحيل تنهي تيكيت بضغطة غلط.'),
+        cue: t('اسحب للتأكيد'),
         cueIcon: 'checkmark-circle-outline',
         Demo: DemoSlideConfirm,
       },
@@ -858,30 +917,30 @@ const SECTIONS: GuideSection[] = [
   },
   {
     id: 'media',
-    title: 'الوسائط والحالات',
+    title: t('الوسائط والحالات'),
     accent: '#7C3AED',
     items: [
       {
         id: 'media-pager',
-        title: 'التقليب بين الصور والفيديوهات',
-        desc: 'افتح أي صورة واسحب يمين أو شمال — كل وسائط المحادثة معرض واحد، والاتجاه بيطابق ترتيبها.',
-        cue: 'اسحب يمين/شمال',
+        title: t('التقليب بين الصور والفيديوهات'),
+        desc: t('افتح أي صورة واسحب يمين أو شمال — كل وسائط المحادثة معرض واحد، والاتجاه بيطابق ترتيبها.'),
+        cue: t('اسحب يمين/شمال'),
         cueIcon: 'images-outline',
         Demo: DemoMediaPager,
       },
       {
         id: 'media-dismiss',
-        title: 'اسحب لتحت للقفل',
-        desc: 'عارض الصور وعارض الحالات بيتقفلوا بسحبة لتحت — المحتوى بينزل ويفيد مع إيدك.',
-        cue: 'اسحب لتحت',
+        title: t('اسحب لتحت للقفل'),
+        desc: t('عارض الصور وعارض الحالات بيتقفلوا بسحبة لتحت — المحتوى بينزل ويفيد مع إيدك.'),
+        cue: t('اسحب لتحت'),
         cueIcon: 'arrow-down-outline',
         Demo: DemoSwipeDismiss,
       },
       {
         id: 'story-tap',
-        title: 'التنقل في الحالات',
-        desc: 'دوس شمال الشاشة = الحالة اللي بعدها، يمين = اللي قبلها. دوس مطوّل = إيقاف مؤقت.',
-        cue: 'دوس أو امسك',
+        title: t('التنقل في الحالات'),
+        desc: t('دوس شمال الشاشة = الحالة اللي بعدها، يمين = اللي قبلها. دوس مطوّل = إيقاف مؤقت.'),
+        cue: t('دوس أو امسك'),
         cueIcon: 'play-circle-outline',
         Demo: DemoStoryTap,
       },
@@ -889,14 +948,14 @@ const SECTIONS: GuideSection[] = [
   },
   {
     id: 'nav',
-    title: 'التنقل السريع',
+    title: t('التنقل السريع'),
     accent: '#D97706',
     items: [
       {
         id: 'nav-longpress',
-        title: 'ضغطة مطوّلة على التابات',
-        desc: 'دوس مطوّل على "المحادثات" ياخدك لأول محادثة غير مقروءة فوراً — وعلى "المميزة" يفتح الرسايل المميزة.',
-        cue: 'دوس مطوّل',
+        title: t('ضغطة مطوّلة على التابات'),
+        desc: t('دوس مطوّل على "المحادثات" ياخدك لأول محادثة غير مقروءة فوراً — وعلى "المميزة" يفتح الرسايل المميزة.'),
+        cue: t('دوس مطوّل'),
         cueIcon: 'star-half-outline',
         Demo: DemoNavLongPress,
       },
@@ -904,54 +963,54 @@ const SECTIONS: GuideSection[] = [
   },
   {
     id: 'chat-features',
-    title: 'مميزات داخل المحادثة',
+    title: t('مميزات داخل المحادثة'),
     accent: '#0891B2',
     items: [
       {
         id: 'quick-replies',
-        title: 'الردود السريعة',
-        desc: 'أيقونة البرق ⚡ جوه مربع الكتابة بتفتح ردودك المحفوظة — رد كامل بضغطة واحدة بدل ما تكتب نفس الكلام كل مرة.',
-        cue: 'أيقونة ⚡ في الإدخال',
+        title: t('الردود السريعة'),
+        desc: t('أيقونة البرق ⚡ جوه مربع الكتابة بتفتح ردودك المحفوظة — رد كامل بضغطة واحدة بدل ما تكتب نفس الكلام كل مرة.'),
+        cue: t('أيقونة ⚡ في الإدخال'),
         cueIcon: 'flash-outline',
         Demo: DemoQuickReply,
       },
       {
         id: 'pin-message',
-        title: 'تثبيت رسالة مهمة',
-        desc: 'دوس مطوّل على أي رسالة → "تثبيت الرسالة". بتظهر كبانر فوق الشات — دوس عليه يوصلك ليها على طول.',
-        cue: 'من قائمة الرسالة',
+        title: t('تثبيت رسالة مهمة'),
+        desc: t('دوس مطوّل على أي رسالة → "تثبيت الرسالة". بتظهر كبانر فوق الشات — دوس عليه يوصلك ليها على طول.'),
+        cue: t('من قائمة الرسالة'),
         cueIcon: 'pin-outline',
         Demo: DemoPinBanner,
       },
       {
         id: 'reaction-info',
-        title: 'مين عمل رياكت؟',
-        desc: 'دوس على عداد الرياكشنز تحت الرسالة — شيت بيوريك كل شخص حط إيه بالظبط، وتقدر تشيل رياكتك منه.',
-        cue: 'دوس على العداد',
+        title: t('مين عمل رياكت؟'),
+        desc: t('دوس على عداد الرياكشنز تحت الرسالة — شيت بيوريك كل شخص حط إيه بالظبط، وتقدر تشيل رياكتك منه.'),
+        cue: t('دوس على العداد'),
         cueIcon: 'people-outline',
         Demo: DemoReactionInfo,
       },
       {
         id: 'wallpaper',
-        title: 'خلفية لكل محادثة',
-        desc: 'من بيانات جهة الاتصال → خلفية المحادثة: اختار لون أو صورة للشات ده بس، أو خلفية موحدة للتطبيق كله.',
-        cue: 'من بيانات جهة الاتصال',
+        title: t('خلفية لكل محادثة'),
+        desc: t('من بيانات جهة الاتصال → خلفية المحادثة: اختار لون أو صورة للشات ده بس، أو خلفية موحدة للتطبيق كله.'),
+        cue: t('من بيانات جهة الاتصال'),
         cueIcon: 'color-palette-outline',
         Demo: DemoWallpaper,
       },
       {
         id: 'forward',
-        title: 'إعادة توجيه الرسايل',
-        desc: 'أي رسالة تقدر تبعتها لمحادثة تانية — من "إعادة توجيه" في قائمة الرسالة، أو حدد كذا واحدة وابعتهم مع بعض.',
-        cue: 'من قائمة الرسالة',
+        title: t('إعادة توجيه الرسايل'),
+        desc: t('أي رسالة تقدر تبعتها لمحادثة تانية — من "إعادة توجيه" في قائمة الرسالة، أو حدد كذا واحدة وابعتهم مع بعض.'),
+        cue: t('من قائمة الرسالة'),
         cueIcon: 'arrow-redo-outline',
         Demo: DemoForward,
       },
       {
         id: 'star',
-        title: 'تمييز بنجمة',
-        desc: 'الرسايل المهمة متضيعش وسط الشغل — ميّزها بنجمة وارجع ليها كلها من تاب "المميزة" في أي وقت.',
-        cue: 'من قائمة الرسالة',
+        title: t('تمييز بنجمة'),
+        desc: t('الرسايل المهمة متضيعش وسط الشغل — ميّزها بنجمة وارجع ليها كلها من تاب "المميزة" في أي وقت.'),
+        cue: t('من قائمة الرسالة'),
         cueIcon: 'star-outline',
         Demo: DemoStar,
       },
@@ -959,38 +1018,38 @@ const SECTIONS: GuideSection[] = [
   },
   {
     id: 'inbox-features',
-    title: 'تنظيم البريد الوارد',
+    title: t('تنظيم البريد الوارد'),
     accent: '#DB2777',
     items: [
       {
         id: 'bulk-select',
-        title: 'تحديد عدة محادثات',
-        desc: 'من قائمة المحادثة → "تحديد عدة محادثات" — أرشفة جماعية أو إضافة لقائمة مخصصة بضغطة واحدة.',
-        cue: 'من قائمة المحادثة',
+        title: t('تحديد عدة محادثات'),
+        desc: t('من قائمة المحادثة → "تحديد عدة محادثات" — أرشفة جماعية أو إضافة لقائمة مخصصة بضغطة واحدة.'),
+        cue: t('من قائمة المحادثة'),
         cueIcon: 'layers-outline',
         Demo: DemoBulkSelect,
       },
       {
         id: 'mute-timer',
-        title: 'كتم بمؤقت',
-        desc: 'الكتم مش للأبد بس — اختار ٨ ساعات تغطي الدوام، أسبوع كامل، أو دائم. بيرجع لوحده لما المدة تخلص.',
-        cue: 'دوس مطوّل → كتم',
+        title: t('كتم بمؤقت'),
+        desc: t('الكتم مش للأبد بس — اختار ٨ ساعات تغطي الدوام، أسبوع كامل، أو دائم. بيرجع لوحده لما المدة تخلص.'),
+        cue: t('دوس مطوّل → كتم'),
         cueIcon: 'timer-outline',
         Demo: DemoMuteTimer,
       },
       {
         id: 'snooze',
-        title: 'التأجيل',
-        desc: 'شات مش محتاج رد دلوقتي؟ أجّله — بيختفي من الوارد ويرجع يظهر تاني في المعاد اللي تحدده بالظبط.',
-        cue: 'من قائمة المحادثة',
+        title: t('التأجيل'),
+        desc: t('شات مش محتاج رد دلوقتي؟ أجّله — بيختفي من الوارد ويرجع يظهر تاني في المعاد اللي تحدده بالظبط.'),
+        cue: t('من قائمة المحادثة'),
         cueIcon: 'moon-outline',
         Demo: DemoSnooze,
       },
       {
         id: 'search',
-        title: 'بحث فوري',
-        desc: 'شريط البحث فوق الليستة بيلاقي المحادثة بالاسم أو الرقم — وبيدور جوه الرسايل نفسها كمان، والنتايج بتتحدث وأنت بتكتب.',
-        cue: 'اكتب في البحث',
+        title: t('بحث فوري'),
+        desc: t('شريط البحث فوق الليستة بيلاقي المحادثة بالاسم أو الرقم — وبيدور جوه الرسايل نفسها كمان، والنتايج بتتحدث وأنت بتكتب.'),
+        cue: t('اكتب في البحث'),
         cueIcon: 'search-outline',
         Demo: DemoSearch,
       },
@@ -999,22 +1058,23 @@ const SECTIONS: GuideSection[] = [
 ];
 
 const GestureCard: React.FC<{ item: GuideItem; accent: string }> = ({ item, accent }) => (
-  <View style={styles.card}>
-    <View style={styles.cardText}>
-      <View style={[styles.cueChip, { backgroundColor: `${accent}1A` }]}>
+  <View style={dirStyles(baseStyles).card}>
+    <View style={dirStyles(baseStyles).cardText}>
+      <View style={[dirStyles(baseStyles).cueChip, { backgroundColor: `${accent}1A` }]}>
         <Ionicons name={item.cueIcon} size={11} color={accent} />
-        <Text style={[styles.cueText, { color: accent }]}>{item.cue}</Text>
+        <Text style={[dirStyles(baseStyles).cueText, { color: accent }]}>{item.cue}</Text>
       </View>
-      <Text style={styles.cardTitle}>{item.title}</Text>
-      <Text style={styles.cardDesc}>{item.desc}</Text>
+      <Text style={dirStyles(baseStyles).cardTitle}>{item.title}</Text>
+      <Text style={dirStyles(baseStyles).cardDesc}>{item.desc}</Text>
     </View>
-    <View style={styles.demoWrap}>
+    <View style={dirStyles(baseStyles).demoWrap}>
       <item.Demo />
     </View>
   </View>
 );
 
 export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack }) => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const total = SECTIONS.reduce((n, s) => n + s.items.length, 0);
@@ -1022,8 +1082,8 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
 
   useEffect(() => {
     setHeader({
-      title: 'الإيماءات والاختصارات',
-      sub: `${total} اختصار وميزة توفّر وقتك كل يوم — شوفهم وهما بيتحركوا`,
+      title: t('الإيماءات والاختصارات'),
+      sub: tf('{} اختصار وميزة توفّر وقتك كل يوم — شوفهم وهما بيتحركوا', total),
       onBack,
       right: <MaterialCommunityIcons name="gesture-swipe-horizontal" size={26} color="rgba(255,255,255,0.75)" />,
     });
@@ -1055,7 +1115,7 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
         <View style={styles.footer}>
           <Ionicons name="bulb-outline" size={15} color={dark ? ChatDark.meta : '#8696A0'} />
           <Text style={styles.footerText}>
-            كل الإيماءات شغالة على الـ UI thread — حاسس ببطء؟ بلغ الإدارة على طول.
+            {t('كل الإيماءات شغالة على الـ UI thread — حاسس ببطء؟ بلغ الإدارة على طول.')}
           </Text>
         </View>
       </ScrollView>
@@ -1064,7 +1124,7 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
 };
 
 /* ─── shared demo shapes ─── */
-const demo = StyleSheet.create({
+const baseDemo = StyleSheet.create({
   box: {
     width: 96,
     height: 78,
@@ -1608,7 +1668,7 @@ const demo = StyleSheet.create({
   },
 });
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#F0F2F5',
@@ -1742,7 +1802,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   snoozeClock: { borderColor: ChatDark.hairline },
   searchTyped: { backgroundColor: ChatDark.textSub },
   box: { backgroundColor: ChatDark.surfaceAlt },

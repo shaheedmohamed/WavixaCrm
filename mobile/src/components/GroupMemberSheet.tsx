@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { callService } from '../services/callService';
+import { t, useDirStyles } from '../services/i18n';
 
 export interface GroupSender {
   phone: string | null;
@@ -37,13 +38,15 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
   onClose,
   onMessage,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   if (!member) return null;
 
-  const title = member.name || (member.phone ? `+${member.phone}` : 'عضو الجروب');
-  const subtitle = member.phone ? `+${member.phone}` : 'الرقم غير متاح';
-  const initial = (title || 'ع').slice(0, 1).toUpperCase();
+  const title = member.name || (member.phone ? `+${member.phone}` : t('عضو الجروب'));
+  const subtitle = member.phone ? `+${member.phone}` : t('الرقم غير متاح');
+  const initial = (title || t('ع')).slice(0, 1).toUpperCase();
   const color = member.color || Colors.primary;
 
   const call = () => {
@@ -56,7 +59,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
   const copyNumber = async () => {
     if (!member.phone) return;
     await Clipboard.setStringAsync(`+${member.phone}`).catch(() => {});
-    Alert.alert('تم', 'اتنسخ الرقم');
+    Alert.alert(t('تم'), t('اتنسخ الرقم'));
   };
 
   return (
@@ -85,7 +88,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                   activeOpacity={0.7}
                 >
                   <Ionicons name="chatbubble-ellipses" size={22} color={Colors.primary} />
-                  <Text style={[styles.actionText, dark && dl.actionText]}>مراسلة</Text>
+                  <Text style={[styles.actionText, dark && dl.actionText]}>{t('مراسلة')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.actionBtn, dark && dl.actionBtn, !member.phone && styles.actionDisabled]}
@@ -94,7 +97,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                   activeOpacity={0.7}
                 >
                   <Ionicons name="call" size={22} color={Colors.primary} />
-                  <Text style={[styles.actionText, dark && dl.actionText]}>اتصال</Text>
+                  <Text style={[styles.actionText, dark && dl.actionText]}>{t('اتصال')}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -108,7 +111,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                 activeOpacity={0.7}
               >
                 <MaterialCommunityIcons name="content-copy" size={20} color={dark ? ChatDark.textSub : '#54656F'} />
-                <Text style={[styles.menuText, dark && dl.menuText]}>نسخ الرقم</Text>
+                <Text style={[styles.menuText, dark && dl.menuText]}>{t('نسخ الرقم')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.menuRow, !member.phone && styles.actionDisabled]}
@@ -117,7 +120,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
                 activeOpacity={0.7}
               >
                 <Ionicons name="information-circle-outline" size={22} color={dark ? ChatDark.textSub : '#54656F'} />
-                <Text style={[styles.menuText, dark && dl.menuText]}>عرض محادثة العضو</Text>
+                <Text style={[styles.menuText, dark && dl.menuText]}>{t('عرض محادثة العضو')}</Text>
               </TouchableOpacity>
             </View>
           </TouchableWithoutFeedback>
@@ -127,7 +130,7 @@ export const GroupMemberSheet: React.FC<GroupMemberSheetProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
@@ -216,7 +219,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   name: { color: ChatDark.text },
   sub: { color: ChatDark.textSub },

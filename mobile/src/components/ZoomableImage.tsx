@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useDirStyles } from '../services/i18n';
 
 interface ZoomableImageProps {
   uri: string;
@@ -43,6 +44,7 @@ export const ZoomableImage: React.FC<ZoomableImageProps> = ({
   showControls = true,
   onScaleChange,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const [scaleAnim] = useState(() => new Animated.Value(1));
   const [panXAnim] = useState(() => new Animated.Value(0));
   const [panYAnim] = useState(() => new Animated.Value(0));
@@ -251,7 +253,7 @@ export const ZoomableImage: React.FC<ZoomableImageProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     width: '100%',

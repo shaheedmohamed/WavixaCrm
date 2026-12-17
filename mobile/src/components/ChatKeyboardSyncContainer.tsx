@@ -7,6 +7,7 @@ import ReAnimated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-nat
 import { useGenericKeyboardHandler } from 'react-native-keyboard-controller';
 import { LazyEmojiPanel } from './EmojiPanel';
 import { ChatDark } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 /** GPU-composited keyboard + emoji dock for ChatRoomScreen when native
  *  react-native-keyboard-controller is present. Slides via translateY on the
@@ -28,6 +29,7 @@ export const ChatKeyboardSyncContainer: React.FC<{
   dark = false,
   children,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const restDock = Math.max(0, bottomInset - 2);
   const [emojiDockHeight, setEmojiDockHeight] = useState(292);
   const kbHeightSV = useSharedValue(0);
@@ -168,7 +170,7 @@ export const ChatKeyboardSyncContainer: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   flex: { flex: 1 },
   chatBodyLayer: { zIndex: 2 },
   emojiDockOuter: {

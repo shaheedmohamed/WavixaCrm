@@ -14,6 +14,7 @@ import * as Device from 'expo-device';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, useDirStyles } from '../services/i18n';
 
 const KEY = 'wavixa_battery_prompted_v1';
 
@@ -30,21 +31,23 @@ const KILLER_OEMS = [
 const oemHint = (manufacturer: string): string => {
   const m = manufacturer.toLowerCase();
   if (m.includes('xiaomi') || m.includes('redmi') || m.includes('poco'))
-    return 'وفعّل "التشغيل التلقائي" للتطبيق من الإعدادات ← الأمان ← إدارة التطبيقات';
+    return t('وفعّل "التشغيل التلقائي" للتطبيق من الإعدادات ← الأمان ← إدارة التطبيقات');
   if (m.includes('oppo') || m.includes('realme'))
-    return 'وفعّل "التشغيل التلقائي" من مدير التطبيقات ← Wavixa';
+    return t('وفعّل "التشغيل التلقائي" من مدير التطبيقات ← Wavixa');
   if (m.includes('vivo') || m.includes('iqoo'))
-    return 'ومن الإعدادات ← البطارية ← إدارة استهلاك التطبيقات ← Wavixa ← "سماح العمل في الخلفية"';
+    return t('ومن الإعدادات ← البطارية ← إدارة استهلاك التطبيقات ← Wavixa ← "سماح العمل في الخلفية"');
   if (m.includes('huawei') || m.includes('honor'))
-    return 'ومن الإعدادات ← التطبيقات ← تشغيل التطبيقات ← Wavixa ← "إدارة يدوية" وفعّل التشغيل التلقائي';
+    return t('ومن الإعدادات ← التطبيقات ← تشغيل التطبيقات ← Wavixa ← "إدارة يدوية" وفعّل التشغيل التلقائي');
   if (m.includes('samsung'))
-    return 'ومن العناية بالجهاز ← البطارية ← استخدام البطارية في الخلفية ← Wavixa ← بدون قيود';
+    return t('ومن العناية بالجهاز ← البطارية ← استخدام البطارية في الخلفية ← Wavixa ← بدون قيود');
   if (m.includes('oneplus'))
-    return 'ومن الإعدادات ← البطارية ← تحسين البطارية ← Wavixa ← "عدم التحسين"';
-  return 'ولو جهازك فيه إعداد "تشغيل تلقائي" للتطبيقات فعّله من هناك';
+    return t('ومن الإعدادات ← البطارية ← تحسين البطارية ← Wavixa ← "عدم التحسين"');
+  return t('ولو جهازك فيه إعداد "تشغيل تلقائي" للتطبيقات فعّله من هناك');
 };
 
 export const BatteryOptimizationPrompt: React.FC = () => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [visible, setVisible] = useState(false);
 
@@ -92,20 +95,19 @@ export const BatteryOptimizationPrompt: React.FC = () => {
           <View style={[styles.iconWrap, dark && dl.iconWrap]}>
             <Ionicons name="battery-half" size={30} color="#F59E0B" />
           </View>
-          <Text style={[styles.title, dark && dl.title]}>خلّي الإشعارات توصل دايماً</Text>
+          <Text style={[styles.title, dark && dl.title]}>{t('خلّي الإشعارات توصل دايماً')}</Text>
           <Text style={[styles.body, dark && dl.body]}>
-            جهاز {Device.manufacturer || 'أندرويد'} بيوقّف التطبيقات في الخلفية
-            للحفاظ على البطارية — وممكن يمنع رسايل العملاء من الوصول لساعات.
+            {t('جهاز')} {Device.manufacturer || t('أندرويد')} {t('بيوقّف التطبيقات في الخلفية للحفاظ على البطارية — وممكن يمنع رسايل العملاء من الوصول لساعات.')}
             {'\n\n'}
-            استثني التطبيق من تحسين البطارية{' '}
+            {t('استثني التطبيق من تحسين البطارية')}{' '}
             {oemHint(Device.manufacturer || '')}.
           </Text>
           <TouchableOpacity style={styles.primaryBtn} onPress={exempt} activeOpacity={0.85}>
             <Ionicons name="shield-checkmark" size={17} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>استثناء من تحسين البطارية</Text>
+            <Text style={styles.primaryBtnText}>{t('استثناء من تحسين البطارية')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.skipBtn} onPress={done} activeOpacity={0.7}>
-            <Text style={[styles.skipText, dark && dl.skipText]}>لاحقاً</Text>
+            <Text style={[styles.skipText, dark && dl.skipText]}>{t('لاحقاً')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -113,7 +115,7 @@ export const BatteryOptimizationPrompt: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
@@ -178,7 +180,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   iconWrap: { backgroundColor: 'rgba(245,158,11,0.16)' },
   title: { color: ChatDark.text },

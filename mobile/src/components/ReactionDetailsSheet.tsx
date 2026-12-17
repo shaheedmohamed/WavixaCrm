@@ -14,6 +14,7 @@ import { ChatAvatar } from './ChatAvatar';
 import { Conversation, Message, MessageReaction } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, tf, useDirStyles } from '../services/i18n';
 
 interface ReactionDetailsSheetProps {
   conversation: Conversation | null;
@@ -36,6 +37,8 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
   onClose,
   onRemoveMine,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [emojiFilter, setEmojiFilter] = useState<string | null>(null);
@@ -56,12 +59,12 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
         const isContact =
           !isMine && !!contactDigits && (contactDigits.endsWith(fromDigits) || fromDigits === contactDigits);
         const name = isMine
-          ? 'أنت'
+          ? t('أنت')
           : isContact || !conversation?.is_group
             ? contactTitle
             : fromDigits
               ? `+${fromDigits}`
-              : 'مشارك';
+              : t('مشارك');
         return { reaction: r, isMine, name };
       })
       .filter((row) => !emojiFilter || row.reaction.emoji === emojiFilter)
@@ -89,14 +92,14 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
 
           <View style={styles.headerRow}>
             <Text style={[styles.headerTitle, dark && dl.headerTitle]}>
-              {reactions.length === 1 ? 'تفاعل واحد' : `${reactions.length} تفاعلات`}
+              {reactions.length === 1 ? t('تفاعل واحد') : tf('{} تفاعلات', reactions.length)}
             </Text>
             <TouchableOpacity onPress={onClose} hitSlop={8} style={styles.closeBtn}>
               <Ionicons name="close" size={20} color={dark ? ChatDark.meta : '#667781'} />
             </TouchableOpacity>
           </View>
 
-          {/* Emoji filter chips — "الكل" then one per emoji, like WhatsApp. */}
+          {/* Emoji filter chips — t('الكل') then one per emoji, like WhatsApp. */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -107,7 +110,7 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
               onPress={() => setEmojiFilter(null)}
             >
               <Text style={[styles.chipText, dark && dl.chipText, !emojiFilter && styles.chipTextActive]}>
-                الكل {reactions.length}
+                {t('الكل')} {reactions.length}
               </Text>
             </TouchableOpacity>
             {chips.map(([emoji, count]) => (
@@ -135,7 +138,7 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
                 {row.isMine ? (
                   <View style={styles.selfAvatar}>
                     <Text style={styles.selfAvatarLetter}>
-                      {(selfName || 'أ').trim().charAt(0)}
+                      {(selfName || t('أ')).trim().charAt(0)}
                     </Text>
                   </View>
                 ) : conversation ? (
@@ -150,7 +153,7 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
                     {row.name}
                   </Text>
                   {row.isMine ? (
-                    <Text style={[styles.rowHint, dark && dl.rowHint]}>اضغط للإزالة</Text>
+                    <Text style={[styles.rowHint, dark && dl.rowHint]}>{t('اضغط للإزالة')}</Text>
                   ) : null}
                 </View>
                 <Text style={styles.rowEmoji}>{row.reaction.emoji}</Text>
@@ -163,7 +166,7 @@ export const ReactionDetailsSheet: React.FC<ReactionDetailsSheetProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -196,7 +199,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#111B21',
     textAlign: 'left',
-    writingDirection: 'rtl',
+    writingDirection: 'auto',
   },
   closeBtn: {
     padding: 4,
@@ -262,14 +265,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#111B21',
     textAlign: 'left',
-    writingDirection: 'rtl',
+    writingDirection: 'auto',
   },
   rowHint: {
     fontSize: 11.5,
     color: '#8696A0',
     marginTop: 1,
     textAlign: 'left',
-    writingDirection: 'rtl',
+    writingDirection: 'auto',
   },
   rowEmoji: {
     fontSize: 22,
@@ -278,7 +281,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   handle: { backgroundColor: ChatDark.hairline },
   headerTitle: { color: ChatDark.text },

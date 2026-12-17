@@ -1,5 +1,6 @@
 import { Config } from '../constants/config';
 import { Conversation, Message, StatusItem } from '../types/crm';
+import { t } from './i18n';
 
 // Turn a backend-relative path (/storage/..., /api/...) into an absolute URL.
 export const resolveUrl = (url?: string | null): string | null => {
@@ -143,7 +144,7 @@ export const docInfo = (
       fileName = decodeURIComponent(m.media_url.split('/').pop()?.split('?')[0] || '');
     } catch {}
   }
-  if (!fileName || fileName === m.message) fileName = 'مستند';
+  if (!fileName || fileName === m.message) fileName = t('مستند');
   const extFromName = fileName.includes('.') ? fileName.split('.')!.pop()!.toUpperCase() : '';
   const ext = extFromName || MIME_EXT[m.media_mime_type || ''] || 'FILE';
   const size = m.media_size ? formatBytes(m.media_size) : '';

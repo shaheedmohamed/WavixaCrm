@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { avatarSrc } from '../services/media';
 import { Conversation } from '../types/crm';
 import { ChatDark } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 interface ChatAvatarProps {
   conversation: Pick<Conversation, 'id' | 'contact_jid' | 'contact_avatar' | 'custom_avatar'>;
@@ -25,6 +26,7 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
   badge = false,
   dark = false,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const { token } = useAuth();
   // Track which uri failed rather than a boolean — when the backend heals the
   // avatar the versioned url changes and the placeholder auto-retries.
@@ -85,7 +87,7 @@ const ChatAvatarComponent: React.FC<ChatAvatarProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: {
     position: 'relative',
   },

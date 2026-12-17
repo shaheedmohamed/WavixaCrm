@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchLinkPreview, firstUrl, LinkPreview } from '../services/linkPreview';
 import { ChatDark } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 /**
  * WhatsApp-style OG card rendered under a message bubble's text — lazy
@@ -16,6 +17,7 @@ export const LinkPreviewCard: React.FC<{
   /** WhatsApp-dark palette on the waDark wallpaper. */
   dark?: boolean;
 }> = ({ text, outgoing, dark = false }) => {
+  const styles = useDirStyles(baseStyles);
   const [preview, setPreview] = useState<LinkPreview | null>(null);
   const [loaded, setLoaded] = useState(false);
   const url = firstUrl(text);
@@ -82,7 +84,7 @@ export const LinkPreviewCard: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   card: {
     marginTop: 6,
     borderRadius: 10,

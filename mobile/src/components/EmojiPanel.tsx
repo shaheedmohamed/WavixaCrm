@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { EMOJI_CATEGORIES } from '../data/emojiData';
 import { emojiPrefs } from '../services/emojiPrefs';
 import { Colors, ChatDark } from '../constants/theme';
+import { dirStyles, t, useDirStyles } from '../services/i18n';
 
 const COLS = 8;
 const EMOJI_ROW_H = 46;
@@ -60,6 +61,7 @@ const EmojiRow = memo(function EmojiRow({
   onPick: (e: string) => void;
   onTogglePin: (e: string) => void;
 }) {
+  const styles = useDirStyles(baseStyles);
   return (
     <View style={styles.emojiRow}>
       {items.map((e) => (
@@ -79,6 +81,7 @@ const EmojiRow = memo(function EmojiRow({
 });
 
 export function EmojiPanel({ onPick, height, dark = false }: EmojiPanelProps) {
+  const styles = useDirStyles(baseStyles);
   const [pinned, setPinned] = useState<string[]>(emojiPrefs.getPinned());
   const [recent, setRecent] = useState<string[]>(emojiPrefs.getRecent());
   const [activeTab, setActiveTab] = useState(0);
@@ -111,13 +114,13 @@ export function EmojiPanel({ onPick, height, dark = false }: EmojiPanelProps) {
     const sections: Section[] = [
       {
         id: '__pinned',
-        title: 'مثبّتة',
+        title: t('مثبّتة'),
         icon: 'pin',
-        hint: 'اضغط مطولاً على أي إيموجي لتثبيته هنا',
+        hint: t('اضغط مطولاً على أي إيموجي لتثبيته هنا'),
         items: pinned,
       },
       ...(recent.length
-        ? [{ id: '__recent', title: 'الأخيرة', icon: 'time-outline', items: recent }]
+        ? [{ id: '__recent', title: t('الأخيرة'), icon: 'time-outline', items: recent }]
         : []),
       ...EMOJI_CATEGORIES.map((c) => ({
         id: c.id,
@@ -194,10 +197,10 @@ export function EmojiPanel({ onPick, height, dark = false }: EmojiPanelProps) {
     ({ item }: { item: Row }) => {
       if (item.kind === 'header') {
         return (
-          <View style={styles.headerRow}>
-            <Text style={[styles.headerTitle, dark && styles.headerTitleDark]}>{item.title}</Text>
+          <View style={dirStyles(baseStyles).headerRow}>
+            <Text style={[dirStyles(baseStyles).headerTitle, dark && dirStyles(baseStyles).headerTitleDark]}>{item.title}</Text>
             {item.hint ? (
-              <Text style={styles.headerHint} numberOfLines={1}>
+              <Text style={dirStyles(baseStyles).headerHint} numberOfLines={1}>
                 {item.hint}
               </Text>
             ) : null}
@@ -245,7 +248,7 @@ export function EmojiPanel({ onPick, height, dark = false }: EmojiPanelProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   panel: {
     backgroundColor: '#F0F2F5',
     marginHorizontal: 6,
@@ -326,6 +329,7 @@ export const LazyEmojiPanel: React.FC<{
   style?: StyleProp<ViewStyle>;
   dark?: boolean;
 }> = ({ open, height, onPick, style, dark = false }) => {
+  const lazyStyles = useDirStyles(baseLazyStyles);
   const [everOpened, setEverOpened] = useState(open);
   // Derived-state latch (react.dev/you-might-not-need-an-effect): the first
   // `open` flips this during render so the panel mounts in the same pass —
@@ -341,6 +345,6 @@ export const LazyEmojiPanel: React.FC<{
   );
 };
 
-const lazyStyles = StyleSheet.create({
+const baseLazyStyles = StyleSheet.create({
   hidden: { display: 'none' },
 });

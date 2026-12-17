@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import {
   Alert,
-  I18nManager,
+
   Platform,
   StyleSheet,
   Text,
@@ -36,6 +36,7 @@ import { drafts } from '../services/drafts';
 import { chatService } from '../services/chatService';
 import { invalidatePlaybackAudioMode } from './AudioMessageBubble';
 import { GroupMember, MentionRef } from '../types/crm';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 export interface ChatInputBarHandle {
   focus: () => void;
@@ -161,6 +162,8 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
     // Uncontrolled TextInput: textRef holds the live text without re-writing
     // Android EditText's Editable buffer on every keystroke (prevents Arabic
     // IME composition resets and cursor/keyboard drops on Fabric).
+    const d = useDirStyles(baseD);
+    const styles = useDirStyles(baseStyles);
     const textRef = useRef('');
     const [hasText, setHasText] = useState(false);
     const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -363,7 +366,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
     const pickMention = (member: GroupMember) => {
       const name =
-        (member.name || '').trim() || (member.phone ? `+${member.phone}` : 'عضو');
+        (member.name || '').trim() || (member.phone ? `+${member.phone}` : t('عضو'));
       const token = `@${name}`;
       const jid =
         member.jid || (member.phone ? `${member.phone}@s.whatsapp.net` : null);
@@ -519,8 +522,8 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
             if (!perm.granted) {
               setRecMode('off');
               Alert.alert(
-                'الصلاحية مطلوبة',
-                'اسمح للتطبيق باستخدام الميكروفون لتسجيل الرسائل الصوتية'
+                t('الصلاحية مطلوبة'),
+                t('اسمح للتطبيق باستخدام الميكروفون لتسجيل الرسائل الصوتية')
               );
               return;
             }
@@ -538,7 +541,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
         } catch (err: any) {
           setRecMode('off');
           restorePlaybackAudioMode();
-          Alert.alert('خطأ', err.message || 'تعذر بدء التسجيل');
+          Alert.alert(t('خطأ'), err.message || t('تعذر بدء التسجيل'));
         }
       },
       [recorder, setRecMode]
@@ -583,7 +586,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
       const uri = recorder.uri;
       if (!uri) {
-        Alert.alert('خطأ', 'لم يتم حفظ التسجيل الصوتي');
+        Alert.alert(t('خطأ'), t('لم يتم حفظ التسجيل الصوتي'));
         return;
       }
       if (totalMs < 450) return;
@@ -623,7 +626,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
       else void finishAndSendRecordingRef.current();
     }, []);
 
-    const cancelSign = I18nManager.isRTL ? -1 : 1;
+    const cancelSign = isRTL() ? -1 : 1;
 
     useEffect(() => {
       panEnabledSV.value = recMode !== 'lock' && !hasText;
@@ -691,8 +694,8 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
               <Ionicons name="image-outline" size={22} color={Colors.primary} />
             </View>
             <View style={styles.pasteBody}>
-              <Text style={[styles.pasteTitle, dark && d.pasteTitle]}>صورة في الحافظة</Text>
-              <Text style={[styles.pasteSub, dark && d.pasteSub]}>اضغط لصق لإرسالها</Text>
+              <Text style={[styles.pasteTitle, dark && d.pasteTitle]}>{t('صورة في الحافظة')}</Text>
+              <Text style={[styles.pasteSub, dark && d.pasteSub]}>{t('اضغط لصق لإرسالها')}</Text>
             </View>
             <TouchableOpacity
               style={styles.pasteBtn}
@@ -703,7 +706,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
               }}
             >
               <Ionicons name="clipboard-outline" size={15} color="#FFFFFF" />
-              <Text style={styles.pasteBtnText}>لصق</Text>
+              <Text style={styles.pasteBtnText}>{t('لصق')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => {
@@ -720,7 +723,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
           <View style={[styles.mentionPanel, dark && d.mentionPanel]}>
             {mentionSuggestions.map((m) => {
               const label =
-                (m.name || '').trim() || (m.phone ? `+${m.phone}` : 'عضو');
+                (m.name || '').trim() || (m.phone ? `+${m.phone}` : t('عضو'));
               const sub = m.phone ? `+${m.phone}` : m.jid;
               return (
                 <TouchableOpacity
@@ -743,7 +746,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                     </Text>
                   </View>
                   {m.admin ? (
-                    <Text style={styles.mentionAdmin}>مشرف</Text>
+                    <Text style={styles.mentionAdmin}>{t('مشرف')}</Text>
                   ) : null}
                 </TouchableOpacity>
               );
@@ -763,7 +766,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                     name="send"
                     size={18}
                     color="#FFFFFF"
-                    style={{ transform: [{ scaleX: -1 }] }}
+                    style={isRTL() ? { transform: [{ scaleX: -1 }] } : undefined}
                   />
                 </TouchableOpacity>
               ) : recMode === 'hold' ? (
@@ -783,7 +786,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                       name="send"
                       size={18}
                       color="#FFFFFF"
-                      style={{ transform: [{ scaleX: -1 }] }}
+                      style={isRTL() ? { transform: [{ scaleX: -1 }] } : undefined}
                     />
                   ) : (
                     <Ionicons name="mic" size={21} color="#FFFFFF" />
@@ -811,7 +814,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
                   <View style={styles.recordingInfo}>
                     <Text style={[styles.recordingHint, dark && d.recordingHint, recPaused && styles.recordingHintPaused]}>
-                      {recPaused ? 'متوقف مؤقتاً' : 'جاري تسجيل مقطع صوتي...'}
+                      {recPaused ? t('متوقف مؤقتاً') : t('جاري تسجيل مقطع صوتي...')}
                     </Text>
                     <Text style={[styles.recordingTimer, dark && d.recordingTimer]}>{formatRecTime(recordSecs)}</Text>
                     {!recPaused && <View style={styles.recordingBlinkDot} />}
@@ -829,7 +832,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                       style={[styles.cancelHint, dark && d.cancelHint, willCancel && styles.cancelHintActive]}
                       numberOfLines={1}
                     >
-                      {willCancel ? 'اتركه للإلغاء' : 'اسحب للإلغاء'}
+                      {willCancel ? t('اتركه للإلغاء') : t('اسحب للإلغاء')}
                     </Text>
                     <Ionicons
                       name={cancelSign > 0 ? 'arrow-forward' : 'arrow-back'}
@@ -888,7 +891,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
               <TextInput
                 ref={inputRef}
                 style={[styles.textInput, dark && d.textInput]}
-                placeholder="اكتب رسالة..."
+                placeholder={t('اكتب رسالة...')}
                 placeholderTextColor="#8696A0"
                 defaultValue=""
                 onChangeText={handleChangeText}
@@ -896,7 +899,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
                 onFocus={handleInputFocus}
                 onBlur={handleInputBlur}
                 multiline
-                textAlign="right"
+                textAlign={isRTL() ? 'right' : 'left'}
               />
 
               <TouchableOpacity
@@ -916,7 +919,7 @@ const ChatInputBarInner = forwardRef<ChatInputBarHandle, ChatInputBarProps>(
 
 export const ChatInputBar = memo(ChatInputBarInner);
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   pasteBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1066,7 +1069,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingTop: 7,
     paddingBottom: 7,
-    writingDirection: 'rtl',
+    writingDirection: 'auto',
   },
   sendFab: {
     width: 45,
@@ -1149,7 +1152,7 @@ const styles = StyleSheet.create({
 });
 
 // WhatsApp dark-theme overrides — waDark wallpaper on.
-const d = StyleSheet.create({
+const baseD = StyleSheet.create({
   cancelHint: { color: ChatDark.meta },
   composerPill: { backgroundColor: ChatDark.surface },
   recordingPill: { backgroundColor: ChatDark.surface },

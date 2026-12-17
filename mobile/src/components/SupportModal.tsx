@@ -15,8 +15,9 @@ import * as Application from 'expo-application';
 import { useAuth } from '../context/AuthContext';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { dirIcon, t, tf, useDirStyles } from '../services/i18n';
 
-/** App support entry-point — the single place every "تواصل مع الدعم" affordance
+/** App support entry-point — the single place every t('تواصل مع الدعم') affordance
  *  opens. WhatsApp first (this IS a WhatsApp product), direct call second,
  *  copy-number third. The wa.me text ships the account + build info so
  *  support doesn't have to ask for it. */
@@ -29,6 +30,8 @@ interface SupportModalProps {
 }
 
 export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { user } = useAuth();
   const dark = useDarkMode();
   const [copied, setCopied] = useState(false);
@@ -37,11 +40,11 @@ export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) 
     const version = Application.nativeApplicationVersion ?? '';
     const build = Application.nativeBuildVersion ?? '';
     const text = [
-      'أهلًا فريق دعم CareBot 👋',
-      'محتاج مساعدة في التطبيق.',
+      t('أهلًا فريق دعم CareBot 👋'),
+      t('محتاج مساعدة في التطبيق.'),
       '',
-      `الحساب: ${user?.email ?? '—'}`,
-      version ? `الإصدار: ${version} (${build})` : '',
+      tf('الحساب: {}', user?.email ?? '—'),
+      version ? tf('الإصدار: {} ({})', version, build) : '',
     ].filter(Boolean).join('\n');
     const url = `https://wa.me/${SUPPORT_PHONE_INTL}?text=${encodeURIComponent(text)}`;
     Linking.openURL(url).catch(() => {});
@@ -72,35 +75,35 @@ export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) 
               <View style={[styles.logoWrap, dark && dl.logoWrap]}>
                 <Image source={require('../../assets/logo.png')} style={styles.logo} />
               </View>
-              <Text style={[styles.title, dark && dl.title]}>دعم CareBot</Text>
+              <Text style={[styles.title, dark && dl.title]}>{t('دعم CareBot')}</Text>
               <Text style={[styles.sub, dark && dl.sub]}>
-                فريق الدعم جاهز يساعدك — ابعتلنا وهنرد عليك في أقرب وقت
+                {t('فريق الدعم جاهز يساعدك — ابعتلنا وهنرد عليك في أقرب وقت')}
               </Text>
 
               <TouchableOpacity style={styles.primaryBtn} activeOpacity={0.8} onPress={openWhatsApp}>
                 <MaterialCommunityIcons name="whatsapp" size={22} color="#FFFFFF" />
                 <View style={styles.btnTextWrap}>
-                  <Text style={styles.primaryBtnTitle}>راسلنا على واتساب</Text>
-                  <Text style={styles.primaryBtnSub}>رسالتك هتوصل جاهزة ببيانات حسابك</Text>
+                  <Text style={styles.primaryBtnTitle}>{t('راسلنا على واتساب')}</Text>
+                  <Text style={styles.primaryBtnSub}>{t('رسالتك هتوصل جاهزة ببيانات حسابك')}</Text>
                 </View>
-                <Ionicons name="chevron-back" size={17} color="rgba(255,255,255,0.75)" />
+                <Ionicons name={dirIcon('chevron-back', 'chevron-forward')} size={17} color="rgba(255,255,255,0.75)" />
               </TouchableOpacity>
 
               <View style={styles.secondaryRow}>
                 <TouchableOpacity style={[styles.secondaryBtn, dark && dl.secondaryBtn]} activeOpacity={0.75} onPress={callSupport}>
                   <Ionicons name="call" size={18} color={dark ? '#00A884' : Colors.primaryDark} />
-                  <Text style={[styles.secondaryBtnText, dark && dl.secondaryBtnText]}>اتصال مباشر</Text>
+                  <Text style={[styles.secondaryBtnText, dark && dl.secondaryBtnText]}>{t('اتصال مباشر')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={[styles.secondaryBtn, dark && dl.secondaryBtn]} activeOpacity={0.75} onPress={copyNumber}>
                   <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={18} color={copied ? '#059669' : dark ? '#00A884' : Colors.primaryDark} />
                   <Text style={[styles.secondaryBtnText, dark && dl.secondaryBtnText, copied && { color: '#059669' }]}>
-                    {copied ? 'اتنسخ' : 'نسخ الرقم'}
+                    {copied ? t('اتنسخ') : t('نسخ الرقم')}
                   </Text>
                 </TouchableOpacity>
               </View>
 
               <Text style={[styles.phoneLine, dark && dl.phoneLine]}>
-                رقم الدعم: <Text style={[styles.phoneNumber, dark && dl.phoneNumber]}>0102 452 0482</Text>
+                {t('رقم الدعم:')} <Text style={[styles.phoneNumber, dark && dl.phoneNumber]}>0102 452 0482</Text>
               </Text>
             </View>
           </TouchableWithoutFeedback>
@@ -110,7 +113,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ visible, onClose }) 
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -188,7 +191,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   grabber: { backgroundColor: ChatDark.hairline },
   logoWrap: { backgroundColor: ChatDark.surfaceAlt },

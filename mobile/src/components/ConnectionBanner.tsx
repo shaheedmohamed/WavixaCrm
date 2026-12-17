@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { realtime, RealtimeStatus } from '../services/realtime';
+import { t, useDirStyles } from '../services/i18n';
 
 /**
  * Thin WhatsApp-style connectivity strip pinned to the very top of the app.
@@ -9,6 +10,7 @@ import { realtime, RealtimeStatus } from '../services/realtime';
  * drops so a silent gap never reads as "no new messages".
  */
 export const ConnectionBanner: React.FC = () => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<RealtimeStatus>(realtime.getStatus());
   // -1 hidden, 0 shown — useState keeps the Animated.Value identity stable.
@@ -61,13 +63,13 @@ export const ConnectionBanner: React.FC = () => {
       ]}
     >
       <Text style={styles.text}>
-        {status === 'disconnected' ? 'مفيش اتصال — بيحاول تاني…' : 'بيجهّز الاتصال…'}
+        {status === 'disconnected' ? t('مفيش اتصال — بيحاول تاني…') : t('بيجهّز الاتصال…')}
       </Text>
     </Animated.View>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrap: {
     position: 'absolute',
     top: 0,

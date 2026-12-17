@@ -76,8 +76,12 @@ import {
   Message,
   MessageReaction,
   PinnedPreview,
+  StatusGroup,
+  StatusQuoteRef,
 } from '../types/crm';
+import { StatusViewer } from '../components/StatusViewer';
 import { Colors, ChatDark } from '../constants/theme';
+import { dirIcon, dirStyles, getLang, isRTL, locale, t, tf, useDirStyles } from '../services/i18n';
 
 interface ChatRoomScreenProps {
   conversation: Conversation;
@@ -105,16 +109,16 @@ const dayKey = (t?: string | null) => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
-const dayLabel = (t?: string | null) => {
-  if (!t) return '';
+const dayLabel = (raw?: string | null) => {
+  if (!raw) return '';
   try {
-    const d = new Date(t);
+    const d = new Date(raw);
     const today = new Date();
     const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const diff = Math.round((startOf(today) - startOf(d)) / 86400000);
-    if (diff === 0) return 'اليوم';
-    if (diff === 1) return 'أمس';
-    return d.toLocaleDateString('ar-EG', {
+    if (diff === 0) return t('اليوم');
+    if (diff === 1) return t('أمس');
+    return d.toLocaleDateString(locale(), {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -132,14 +136,14 @@ const formatLastSeen = (iso?: string | null) => {
     const now = new Date();
     const hh = d.getHours();
     const mm = String(d.getMinutes()).padStart(2, '0');
-    const ampm = hh >= 12 ? 'م' : 'ص';
+    const ampm = hh >= 12 ? t('م') : t('ص');
     const h12 = hh % 12 || 12;
     const time = `${h12}:${mm} ${ampm}`;
     const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
     const diff = Math.round((startOf(now) - startOf(d)) / 86400000);
-    if (diff === 0) return `آخر ظهور اليوم ${time}`;
-    if (diff === 1) return `آخر ظهور أمس ${time}`;
-    return `آخر ظهور ${d.getDate()}/${d.getMonth() + 1} ${time}`;
+    if (diff === 0) return tf('آخر ظهور اليوم {}', time);
+    if (diff === 1) return tf('آخر ظهور أمس {}', time);
+    return tf('آخر ظهور {}/{} {}', d.getDate(), d.getMonth() + 1, time);
   } catch {
     return '';
   }
@@ -150,17 +154,17 @@ const msgLabel = (m?: PinnedPreview | Message | null): string => {
   const raw = ((m as Message).media_caption || m.message || '').trim();
   if (raw && !isPlaceholderText(m as any)) return raw;
   const labels: Record<string, string> = {
-    image: '📷 صورة',
-    video: '🎥 فيديو',
-    audio: '🎤 تسجيل صوتي',
-    voice: '🎤 تسجيل صوتي',
-    document: '📄 مستند',
-    sticker: 'ملصق',
-    location: '📍 موقع',
-    contact: '👤 جهة اتصال',
-    call: '📞 مكالمة',
+    image: t('📷 صورة'),
+    video: t('🎥 فيديو'),
+    audio: t('🎤 تسجيل صوتي'),
+    voice: t('🎤 تسجيل صوتي'),
+    document: t('📄 مستند'),
+    sticker: t('ملصق'),
+    location: t('📍 موقع'),
+    contact: t('👤 جهة اتصال'),
+    call: t('📞 مكالمة'),
   };
-  return labels[m.message_type] || m.message || 'رسالة';
+  return labels[m.message_type] || m.message || t('رسالة');
 };
 
 const REPLY_COLORS = [
@@ -300,6 +304,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   focusMessageId = null,
   onOpenConversation,
 }) => {
+  const styles = useDirStyles(baseStyles);
+  const d = useDirStyles(baseD);
   const { user, token, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
 
@@ -1041,9 +1047,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         if (status === 404 || status === 409 || status === 423) {
           setIsDeadConversation(true);
           Alert.alert(
-            'تنبيه',
-            err?.response?.data?.message || 'هذه المحادثة غير متاحة حالياً',
-            [{ text: 'العودة للمحادثات', onPress: () => onBackRef.current() }]
+            t('تنبيه'),
+            err?.response?.data?.message || t('هذه المحادثة غير متاحة حالياً'),
+            [{ text: t('العودة للمحادثات'), onPress: () => onBackRef.current() }]
           );
         } else if (!initialLoadDone.current) {
           // Offline open — paint whatever the local store holds so the room
@@ -1645,7 +1651,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             )
           );
           if (!isAmb && typeof res?.message === 'string') {
-            Alert.alert('فشل الإرسال', res.message);
+            Alert.alert(t('فشل الإرسال'), res.message);
           }
           if (isAmb) fetchLatestWindow('poll');
         }
@@ -1703,7 +1709,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   error_message:
                     serverRow?.error_message ??
                     data?.message ??
-                    (isTimeout ? 'انتهت مهلة الاتصال — جاري التحقق من الإرسال' : m.error_message),
+                    (isTimeout ? t('انتهت مهلة الاتصال — جاري التحقق من الإرسال') : m.error_message),
                 }
               : m
           )
@@ -1745,7 +1751,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             ),
           );
           fetchLatestWindow('poll');
-          Alert.alert('فشل التعديل', e?.response?.data?.message || 'حاول تاني');
+          Alert.alert(t('فشل التعديل'), e?.response?.data?.message || t('حاول تاني'));
         };
         const sendEdit = () =>
           chatService.editMessage(initialConv.id, target.message_id || target.id, text);
@@ -1875,12 +1881,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             last_message:
               caption ||
               (mediaType === 'image'
-                ? '📷 صورة'
+                ? t('📷 صورة')
                 : mediaType === 'video'
-                  ? '🎥 فيديو'
+                  ? t('🎥 فيديو')
                   : mediaType === 'document'
-                    ? '📄 مستند'
-                    : '🎤 تسجيل صوتي'),
+                    ? t('📄 مستند')
+                    : t('🎤 تسجيل صوتي')),
             last_message_type: mediaType,
             last_message_direction: 'outgoing',
             last_message_status: 'sent',
@@ -1918,7 +1924,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             )
           );
           if (!isAmb && typeof res?.message === 'string') {
-            Alert.alert('فشل الإرسال', res.message);
+            Alert.alert(t('فشل الإرسال'), res.message);
           }
           if (isAmb) fetchLatestWindow('poll');
         }
@@ -1955,7 +1961,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   error_message:
                     serverRow?.error_message ??
                     data?.message ??
-                    (isTimeout ? 'انتهت مهلة الاتصال — جاري التحقق من الإرسال' : m.error_message),
+                    (isTimeout ? t('انتهت مهلة الاتصال — جاري التحقق من الإرسال') : m.error_message),
                 }
               : m
           )
@@ -2146,7 +2152,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       if (!cachedMediaPerm) {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!perm.granted) {
-          Alert.alert('الصلاحية مطلوبة', 'يرجى السماح بالوصول لمعرض الصور والفيديو');
+          Alert.alert(t('الصلاحية مطلوبة'), t('يرجى السماح بالوصول لمعرض الصور والفيديو'));
           return;
         }
         cachedMediaPerm = true;
@@ -2191,7 +2197,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       setMediaQueue(all.slice(1));
       setMediaQueueTotal(all.length);
     } catch (err: any) {
-      Alert.alert('خطأ', err.message || 'تعذر اختيار الملف');
+      Alert.alert(t('خطأ'), err.message || t('تعذر اختيار الملف'));
     }
   }, []);
 
@@ -2212,7 +2218,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         fileSize: asset.size,
       });
     } catch (err: any) {
-      Alert.alert('خطأ', err.message || 'تعذر اختيار المستند');
+      Alert.alert(t('خطأ'), err.message || t('تعذر اختيار المستند'));
     }
   }, []);
 
@@ -2223,7 +2229,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       try {
         const clip = img ?? (await Clipboard.getImageAsync({ format: 'png' }));
         if (!clip?.data) {
-          Alert.alert('مفيش صورة', 'الحافظة مفيهاش صورة حالياً');
+          Alert.alert(t('مفيش صورة'), t('الحافظة مفيهاش صورة حالياً'));
           return;
         }
         const b64 = clip.data.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
@@ -2241,7 +2247,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           height: clip.size?.height,
         });
       } catch {
-        Alert.alert('خطأ', 'تعذر لصق الصورة من الحافظة');
+        Alert.alert(t('خطأ'), t('تعذر لصق الصورة من الحافظة'));
       }
     },
     []
@@ -2346,10 +2352,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         if (res?.success && res.conversation?.id) {
           onOpenConversation(res.conversation);
         } else {
-          Alert.alert('خطأ', res?.message || 'تعذر فتح المحادثة');
+          Alert.alert(t('خطأ'), res?.message || t('تعذر فتح المحادثة'));
         }
       } catch (err: any) {
-        Alert.alert('خطأ', err?.response?.data?.message || 'تعذر فتح المحادثة');
+        Alert.alert(t('خطأ'), err?.response?.data?.message || t('تعذر فتح المحادثة'));
       } finally {
         openingSenderRef.current = false;
       }
@@ -2367,7 +2373,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           onOpenConversation(res.conversation);
         }
       } catch (err: any) {
-        Alert.alert('خطأ', err.response?.data?.message || 'تعذر فتح محادثة خاصة');
+        Alert.alert(t('خطأ'), err.response?.data?.message || t('تعذر فتح محادثة خاصة'));
       }
     },
     [conversation.id, onOpenConversation]
@@ -2390,7 +2396,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     try {
       await chatService.setMessageNote(m.id, trimmed);
     } catch (err: any) {
-      Alert.alert('خطأ', err.response?.data?.message || 'فشل حفظ الملاحظة');
+      Alert.alert(t('خطأ'), err.response?.data?.message || t('فشل حفظ الملاحظة'));
       fetchLatestWindow('poll');
     }
   }, [noteTarget, noteDraft, fetchLatestWindow]);
@@ -2401,13 +2407,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     if (translations[key] || translatingKey) return;
     setTranslatingKey(key);
     try {
-      const res = await chatService.translate(m.message || '', 'ar');
+      const res = await chatService.translate(m.message || '', getLang());
       const t = res?.translation || res?.translated || res?.text || '';
       if (t) {
         setTranslations((prev) => ({ ...prev, [key]: t }));
       }
     } catch {
-      Alert.alert('خطأ', 'تعذرت الترجمة الآن');
+      Alert.alert(t('خطأ'), t('تعذرت الترجمة الآن'));
     } finally {
       setTranslatingKey(null);
     }
@@ -2461,7 +2467,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     async (sendAt: Date) => {
       const text = composerRef.current?.getText?.()?.trim();
       if (!text) {
-        Alert.alert('رسالة مجدولة', 'اكتب الرسالة أولاً ثم اختر وقت الإرسال');
+        Alert.alert(t('رسالة مجدولة'), t('اكتب الرسالة أولاً ثم اختر وقت الإرسال'));
         return;
       }
       try {
@@ -2477,10 +2483,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               [...prev, res.scheduled].sort((a, b) => a.send_at.localeCompare(b.send_at))
             );
           }
-          Alert.alert('تم', `سيتم الإرسال ${sendAt.toLocaleString('ar-EG')}`);
+          Alert.alert(t('تم'), tf('سيتم الإرسال {}', sendAt.toLocaleString(locale())));
         }
       } catch (err: any) {
-        Alert.alert('خطأ', err.response?.data?.message || 'فشل جدولة الرسالة');
+        Alert.alert(t('خطأ'), err.response?.data?.message || t('فشل جدولة الرسالة'));
       }
     },
     [conversation.id]
@@ -2507,7 +2513,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         setPinnedMsg(res.pinned);
       }
     } catch (err: any) {
-      Alert.alert('خطأ', err.response?.data?.message || 'فشل تثبيت الرسالة');
+      Alert.alert(t('خطأ'), err.response?.data?.message || t('فشل تثبيت الرسالة'));
     } finally {
       setSelectedMsgForPin(null);
     }
@@ -2527,31 +2533,31 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
 
   const handleActionDelete = useCallback(
     (m: Message) => {
-      Alert.alert('حذف الرسالة', 'هل تريد حذف هذه الرسالة؟', [
-        { text: 'إلغاء', style: 'cancel' },
+      Alert.alert(t('حذف الرسالة'), t('هل تريد حذف هذه الرسالة؟'), [
+        { text: t('إلغاء'), style: 'cancel' },
         {
-          text: 'حذف لدي فقط',
+          text: t('حذف لدي فقط'),
           style: 'destructive',
           onPress: async () => {
             try {
               await chatService.deleteMessage(m.id, conversation.id, false);
               setMessages((prev) => prev.filter((x) => x.id !== m.id));
             } catch (err: any) {
-              Alert.alert('خطأ', err.response?.data?.message || 'تعذر حذف الرسالة');
+              Alert.alert(t('خطأ'), err.response?.data?.message || t('تعذر حذف الرسالة'));
             }
           },
         },
         ...(m.direction === 'outgoing'
           ? [
               {
-                text: 'حذف لدى الجميع',
+                text: t('حذف لدى الجميع'),
                 style: 'destructive' as const,
                 onPress: async () => {
                   try {
                     await chatService.deleteMessage(m.id, conversation.id, true);
                     fetchLatestWindow('poll');
                   } catch (err: any) {
-                    Alert.alert('خطأ', err.response?.data?.message || 'تعذر الحذف لدى الجميع');
+                    Alert.alert(t('خطأ'), err.response?.data?.message || t('تعذر الحذف لدى الجميع'));
                   }
                 },
               },
@@ -2578,16 +2584,16 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         }
       }
       if (failed) {
-        Alert.alert('خطأ', `تعذر حذف ${failed} رسالة — تأكد أن الجهاز متصل`);
+        Alert.alert(t('خطأ'), tf('تعذر حذف {} رسالة — تأكد أن الجهاز متصل', failed));
       }
     };
     const buttons: any[] = [
-      { text: 'إلغاء', style: 'cancel' },
-      { text: 'حذف لدي فقط', style: 'destructive', onPress: doLocal },
+      { text: t('إلغاء'), style: 'cancel' },
+      { text: t('حذف لدي فقط'), style: 'destructive', onPress: doLocal },
     ];
     if (allOutgoing) {
       buttons.push({
-        text: 'حذف لدى الجميع',
+        text: t('حذف لدى الجميع'),
         style: 'destructive',
         onPress: async () => {
           clearSelection();
@@ -2600,7 +2606,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         },
       });
     }
-    Alert.alert('حذف الرسائل', `حذف ${sel.length} رسالة؟`, buttons);
+    Alert.alert(t('حذف الرسائل'), tf('حذف {} رسالة؟', sel.length), buttons);
   }, [selectedMessages, conversation.id, clearSelection, fetchLatestWindow]);
 
   const handleActionReaction = useCallback(
@@ -2790,6 +2796,43 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     [initialConv.id, syncToCache]
   );
 
+  // Status-reply quote card tap → open the story itself. The payload only
+  // carries a snapshot, so fetch the row fresh (viewed/deleted state + lazy
+  // media); a reply to an unstored phone-posted status falls back to the
+  // حالتي ring (incoming replies are always to OUR status).
+  const [statusQuoteGroup, setStatusQuoteGroup] = useState<StatusGroup | null>(null);
+  const openStatusQuote = useCallback(async (ref: StatusQuoteRef) => {
+    try {
+      if (ref.status_id) {
+        const res = await chatService.getStatusItems({ status_id: ref.status_id });
+        const item = res?.items?.[0];
+        if (item) {
+          setStatusQuoteGroup({
+            poster_phone: item.poster_phone || '',
+            poster_name: item.poster_name,
+            poster_avatar: item.poster_avatar,
+            count: 1,
+            items: [item],
+          });
+          return;
+        }
+      }
+      if (ref.is_mine) {
+        const res = await chatService.getStatusItems({ mine: true });
+        const items = res?.items ?? [];
+        if (items.length) {
+          setStatusQuoteGroup({
+            poster_phone: '',
+            poster_name: t('حالتي'),
+            poster_avatar: items[0].poster_avatar,
+            count: items.length,
+            items,
+          });
+        }
+      }
+    } catch {}
+  }, []);
+
   // In-conversation search — server scan, jump + highlight per match.
   const runSearch = useCallback(
     async (q: string) => {
@@ -2860,7 +2903,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const contactTitle =
     conversation.contact_name ||
     (conversation.contact_username ? `@${conversation.contact_username}` : null) ||
-    (conversation.contact_phone ? `+${conversation.contact_phone}` : 'عميل');
+    (conversation.contact_phone ? `+${conversation.contact_phone}` : t('عميل'));
 
   // Voice call via the WhatsApp call bridge — groups dial their @g.us JID,
   // contacts dial their phone number.
@@ -2870,7 +2913,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       : conversation.contact_phone ||
         (conversation.contact_jid || '').replace(/\D/g, '');
     if (!to) {
-      Alert.alert('غير متاح', 'لا يوجد رقم لإجراء مكالمة');
+      Alert.alert(t('غير متاح'), t('لا يوجد رقم لإجراء مكالمة'));
       return;
     }
     callService.dial(to, contactTitle);
@@ -2897,7 +2940,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               kind: item.message_type === 'video' ? 'video' : 'image',
               caption: item.media_caption || (!isPlaceholderText(item) ? item.message : null),
               senderName:
-                item.direction === 'outgoing' ? 'أنت' : item.sender_name || contactTitle,
+                item.direction === 'outgoing' ? t('أنت') : item.sender_name || contactTitle,
               timestamp: item.timestamp,
             });
           }
@@ -2914,7 +2957,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 downloadUri: cachedUri || (m.id > 0 && token ? Config.getMediaUrl(m.id, token, true) : mUri),
                 kind: m.message_type === 'video' ? 'video' : 'image',
                 caption: m.media_caption || m.message,
-                senderName: m.direction === 'outgoing' ? 'أنت' : m.sender_name || contactTitle,
+                senderName: m.direction === 'outgoing' ? t('أنت') : m.sender_name || contactTitle,
                 timestamp: m.timestamp,
               },
             ],
@@ -2995,20 +3038,20 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       return (
         <View ref={regRow} collapsable={false}>
           {isFirstOfDay && (
-            <View style={styles.daySeparatorWrap}>
-              <View style={[styles.dayPill, darkChat && d.dayPill]}>
-                <Text style={[styles.dayPillText, darkChat && d.dayPillText]}>{dayLabel(item.timestamp)}</Text>
+            <View style={dirStyles(baseStyles).daySeparatorWrap}>
+              <View style={[dirStyles(baseStyles).dayPill, darkChat && dirStyles(baseD).dayPill]}>
+                <Text style={[dirStyles(baseStyles).dayPillText, darkChat && dirStyles(baseD).dayPillText]}>{dayLabel(item.timestamp)}</Text>
               </View>
             </View>
           )}
 
           {isUnreadAnchor && (
-            <View style={styles.unreadSeparatorWrap}>
-              <View style={[styles.unreadSeparatorLine, darkChat && d.unreadSeparatorLine]} />
-              <View style={[styles.unreadPill, darkChat && d.unreadPill]}>
-                <Text style={[styles.unreadPillText, darkChat && d.unreadPillText]}>رسائل غير مقروءة</Text>
+            <View style={dirStyles(baseStyles).unreadSeparatorWrap}>
+              <View style={[dirStyles(baseStyles).unreadSeparatorLine, darkChat && dirStyles(baseD).unreadSeparatorLine]} />
+              <View style={[dirStyles(baseStyles).unreadPill, darkChat && dirStyles(baseD).unreadPill]}>
+                <Text style={[dirStyles(baseStyles).unreadPillText, darkChat && dirStyles(baseD).unreadPillText]}>{t('رسائل غير مقروءة')}</Text>
               </View>
-              <View style={[styles.unreadSeparatorLine, darkChat && d.unreadSeparatorLine]} />
+              <View style={[dirStyles(baseStyles).unreadSeparatorLine, darkChat && dirStyles(baseD).unreadSeparatorLine]} />
             </View>
           )}
 
@@ -3034,6 +3077,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               }
               onViewMedia={handleViewMedia}
               onPressQuoted={jumpToMessageKey}
+              onPressStatusQuote={openStatusQuote}
               onRetry={handleRetryMessage}
               onDismissFailed={handleDismissFailed}
               onCallBack={handleCallContact}
@@ -3049,23 +3093,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             />
           </SwipeableMessageRow>
           {item.internal_note ? (
-            <View style={[styles.internalNoteChip, darkChat && d.internalNoteChip]}>
+            <View style={[dirStyles(baseStyles).internalNoteChip, darkChat && dirStyles(baseD).internalNoteChip]}>
               <Ionicons name="document-text-outline" size={12} color="#8B5CF6" />
-              <Text style={[styles.internalNoteText, darkChat && d.internalNoteText]} numberOfLines={3}>
+              <Text style={[dirStyles(baseStyles).internalNoteText, darkChat && dirStyles(baseD).internalNoteText]} numberOfLines={3}>
                 {item.internal_note}
                 {item.internal_note_by ? ` — ${item.internal_note_by}` : ''}
               </Text>
             </View>
           ) : null}
           {translatingKey === rowKey ? (
-            <View style={[styles.translationChip, darkChat && d.translationChip]}>
+            <View style={[dirStyles(baseStyles).translationChip, darkChat && dirStyles(baseD).translationChip]}>
               <ActivityIndicator size="small" color="#0EA5E9" />
-              <Text style={[styles.translationText, darkChat && d.translationText]}>جاري الترجمة...</Text>
+              <Text style={[dirStyles(baseStyles).translationText, darkChat && dirStyles(baseD).translationText]}>{t('جاري الترجمة...')}</Text>
             </View>
           ) : translations[rowKey] ? (
-            <View style={[styles.translationChip, darkChat && d.translationChip]}>
+            <View style={[dirStyles(baseStyles).translationChip, darkChat && dirStyles(baseD).translationChip]}>
               <Ionicons name="language-outline" size={12} color="#0EA5E9" />
-              <Text style={[styles.translationText, darkChat && d.translationText]} numberOfLines={4}>
+              <Text style={[dirStyles(baseStyles).translationText, darkChat && dirStyles(baseD).translationText]} numberOfLines={4}>
                 {translations[rowKey]}
               </Text>
             </View>
@@ -3083,6 +3127,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       messagesByWamid,
       handleViewMedia,
       jumpToMessageKey,
+      openStatusQuote,
       handleRetryMessage,
       handleDismissFailed,
       handleCallContact,
@@ -3098,8 +3143,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       translations,
       translatingKey,
       getRowRef,
-      darkChat,
-    ]
+      darkChat]
   );
 
   const handleToggleEmoji = useCallback(() => {
@@ -3164,7 +3208,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           >
             <Ionicons name="close" size={24} color="#FFFFFF" />
           </TouchableOpacity>
-          <Text style={styles.selectionCount}>{selectedIds.size} محدد</Text>
+          <Text style={styles.selectionCount}>{selectedIds.size} {t('محدد')}</Text>
         </View>
         <View style={styles.headerActions}>
           {selectedIds.size === 1 && selectedMessages[0] ? (
@@ -3235,7 +3279,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             style={styles.backBtn}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="arrow-forward" size={24} color="#FFFFFF" />
+            <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={24} color="#FFFFFF" />
           </TouchableOpacity>
 
           <GestureDetector gesture={headerTapGesture}>
@@ -3260,11 +3304,11 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               >
                 {typing
                   ? typing.by
-                    ? `${typing.by} يكتب الآن…`
-                    : 'يكتب الآن…'
+                    ? tf('{} يكتب الآن…', typing.by)
+                    : t('يكتب الآن…')
                   : null}
                 {!typing && !isGroup && conversation.presence === 'available'
-                  ? 'متصل الآن'
+                  ? t('متصل الآن')
                   : null}
                 {!typing && !isGroup && conversation.presence !== 'available' && conversation.last_seen_at
                   ? formatLastSeen(conversation.last_seen_at)
@@ -3274,11 +3318,11 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   ? ` • ${conversation.session.device_name}`
                   : ''}
                 {!typing && conversation.assigned_agent
-                  ? ` • مع ${
+                  ? tf(' • مع {}', 
                       conversation.assigned_agent.id === user?.id
-                        ? 'أنا'
+                        ? t('أنا')
                         : conversation.assigned_agent.name
-                    }`
+                    )
                   : ''}
               </Text>
             </View>
@@ -3324,10 +3368,10 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             style={[styles.searchInput, darkChat && d.searchInput]}
             value={searchQuery}
             onChangeText={onSearchChange}
-            placeholder="ابحث في المحادثة..."
+            placeholder={t('ابحث في المحادثة...')}
             placeholderTextColor={darkChat ? ChatDark.meta : '#8696A0'}
             autoFocus
-            textAlign="right"
+            textAlign={isRTL() ? 'right' : 'left'}
           />
           {searchBusy ? (
             <ActivityIndicator size="small" color="#00A884" />
@@ -3380,7 +3424,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               style={{ transform: [{ rotate: '45deg' }] }}
             />
             <View style={styles.pinnedTextWrap}>
-              <Text style={styles.pinnedTitle}>رسالة مثبتة</Text>
+              <Text style={styles.pinnedTitle}>{t('رسالة مثبتة')}</Text>
               <Text style={[styles.pinnedText, darkChat && d.pinnedText]} numberOfLines={1}>
                 {msgLabel(pinnedMsg)}
               </Text>
@@ -3396,7 +3440,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       {conversation.transferred_by ? (
         <View style={[styles.transferBanner, darkChat && d.transferBanner]}>
           <Ionicons name="information-circle" size={15} color={darkChat ? '#00A884' : '#008069'} />
-          <Text style={[styles.transferBannerText, darkChat && d.transferBannerText]}>تم تحويل هذه المحادثة إليك</Text>
+          <Text style={[styles.transferBannerText, darkChat && d.transferBannerText]}>{t('تم تحويل هذه المحادثة إليك')}</Text>
         </View>
       ) : null}
 
@@ -3409,7 +3453,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               {initialLoading && invertedMessages.length === 0 ? (
                 <View style={[styles.topSyncPill, darkChat && d.topSyncPill]}>
                   <ActivityIndicator color={Colors.primary} size="small" />
-                  <Text style={[styles.topSyncText, darkChat && d.topSyncText]}>جاري مزامنة المحادثة...</Text>
+                  <Text style={[styles.topSyncText, darkChat && d.topSyncText]}>{t('جاري مزامنة المحادثة...')}</Text>
                 </View>
               ) : null}
 
@@ -3547,7 +3591,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                           numberOfLines={1}
                         >
                           {replyTarget.direction === 'outgoing'
-                            ? 'أنت'
+                            ? t('أنت')
                             : replyTarget.sender_name || contactTitle}
                         </Text>
                         <Text style={[styles.replyMessageText, darkChat && d.replyMessageText]} numberOfLines={1}>
@@ -3573,7 +3617,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                   </View>
                   <View style={styles.replyPreviewContent}>
                     <Text style={[styles.replySenderName, { color: '#F59E0B' }]} numberOfLines={1}>
-                      تعديل الرسالة
+                      {t('تعديل الرسالة')}
                     </Text>
                     <Text style={[styles.replyMessageText, darkChat && d.replyMessageText]} numberOfLines={1}>
                       {editingMsg.message}
@@ -3673,7 +3717,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           currentAgentId={user?.id}
           onClose={() => setTransferVisible(false)}
           onTransferred={() => {
-            Alert.alert('نجاح', 'تم تحويل المحادثة للزميل بنجاح');
+            Alert.alert(t('نجاح'), t('تم تحويل المحادثة للزميل بنجاح'));
             onBack();
           }}
         />
@@ -3685,7 +3729,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           conversationId={conversation.id}
           onClose={() => setResolveVisible(false)}
           onResolved={() => {
-            Alert.alert('نجاح', 'تم إنهاء المحادثة (مكتمل) بنجاح');
+            Alert.alert(t('نجاح'), t('تم إنهاء المحادثة (مكتمل) بنجاح'));
             if (isAgent) {
               onBack();
             } else {
@@ -3845,6 +3889,14 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         />
       ) : null}
 
+      {/* Status-reply deep link — the quote card opens the story itself. */}
+      <StatusViewer
+        visible={!!statusQuoteGroup}
+        group={statusQuoteGroup}
+        token={token}
+        onClose={() => setStatusQuoteGroup(null)}
+      />
+
       {/* Header ⋮ overflow menu — everything that used to crowd the bar. */}
       {headerMenuVisible ? (
         <Modal
@@ -3861,29 +3913,29 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             {[
               {
                 icon: <Ionicons name="search-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
-                label: 'بحث في المحادثة',
+                label: t('بحث في المحادثة'),
                 onPress: () => setSearchMode(true),
               },
               {
                 icon: <Ionicons name="call-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
-                label: 'مكالمة صوتية',
+                label: t('مكالمة صوتية'),
                 onPress: handleCallContact,
               },
               {
                 icon: (
                   <Ionicons name="information-circle-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />
                 ),
-                label: isGroup ? 'معلومات الجروب' : 'معلومات جهة الاتصال',
+                label: isGroup ? t('معلومات الجروب') : t('معلومات جهة الاتصال'),
                 onPress: () => setContactInfoVisible(true),
               },
               {
                 icon: <Ionicons name="time-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
-                label: 'رسالة مجدولة',
+                label: t('رسالة مجدولة'),
                 onPress: openSchedule,
               },
               {
                 icon: <Ionicons name="flash-outline" size={18} color={darkChat ? ChatDark.textSub : '#54656F'} />,
-                label: 'ردود جاهزة',
+                label: t('ردود جاهزة'),
                 onPress: () => setQuickRepliesVisible(true),
               },
               {
@@ -3894,7 +3946,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                     color={darkChat ? ChatDark.textSub : '#54656F'}
                   />
                 ),
-                label: 'تحويل المحادثة',
+                label: t('تحويل المحادثة'),
                 onPress: () => setTransferVisible(true),
               },
             ].map((item) => (
@@ -3926,23 +3978,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       >
         <Pressable style={styles.noteBackdrop} onPress={() => setNoteTarget(null)}>
           <Pressable style={[styles.noteCard, darkChat && d.noteCard]} onPress={() => {}}>
-            <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>ملاحظة داخلية (الفريق فقط)</Text>
+            <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>{t('ملاحظة داخلية (الفريق فقط)')}</Text>
             <TextInput
               style={[styles.noteInput, darkChat && d.noteInput]}
               value={noteDraft}
               onChangeText={setNoteDraft}
-              placeholder="اكتب ملاحظة للفريق على هذه الرسالة..."
+              placeholder={t('اكتب ملاحظة للفريق على هذه الرسالة...')}
               placeholderTextColor={darkChat ? ChatDark.meta : '#8696A0'}
               multiline
               autoFocus
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
             <View style={styles.noteActions}>
               <TouchableOpacity onPress={() => setNoteTarget(null)} hitSlop={8}>
-                <Text style={[styles.noteCancel, darkChat && d.noteCancel]}>إلغاء</Text>
+                <Text style={[styles.noteCancel, darkChat && d.noteCancel]}>{t('إلغاء')}</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={saveInternalNote} hitSlop={8}>
-                <Text style={styles.noteSave}>حفظ</Text>
+                <Text style={styles.noteSave}>{t('حفظ')}</Text>
               </TouchableOpacity>
             </View>
           </Pressable>
@@ -3960,13 +4012,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       >
         <Pressable style={styles.noteBackdrop} onPress={() => setScheduleVisible(false)}>
           <Pressable style={[styles.scheduleCard, darkChat && d.scheduleCard]} onPress={() => {}}>
-            <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>رسالة مجدولة</Text>
-            <Text style={[styles.scheduleHint, darkChat && d.scheduleHint]}>اكتب الرسالة في الأسفل ثم اختر وقت الإرسال</Text>
+            <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>{t('رسالة مجدولة')}</Text>
+            <Text style={[styles.scheduleHint, darkChat && d.scheduleHint]}>{t('اكتب الرسالة في الأسفل ثم اختر وقت الإرسال')}</Text>
             {[
-              { label: 'بعد ساعة', at: () => new Date(Date.now() + 3600_000) },
-              { label: 'غداً 9 صباحاً', at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; } },
-              { label: 'غداً 6 مساءً', at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d; } },
-              { label: 'بعد 3 أيام 9 صباحاً', at: () => { const d = new Date(); d.setDate(d.getDate() + 3); d.setHours(9, 0, 0, 0); return d; } },
+              { label: t('بعد ساعة'), at: () => new Date(Date.now() + 3600_000) },
+              { label: t('غداً 9 صباحاً'), at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; } },
+              { label: t('غداً 6 مساءً'), at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d; } },
+              { label: t('بعد 3 أيام 9 صباحاً'), at: () => { const d = new Date(); d.setDate(d.getDate() + 3); d.setHours(9, 0, 0, 0); return d; } },
             ].map((p) => (
               <TouchableOpacity
                 key={p.label}
@@ -3979,13 +4031,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             ))}
             {scheduledList.length > 0 ? (
               <View style={[styles.scheduleList, darkChat && d.scheduleList]}>
-                <Text style={[styles.scheduleListTitle, darkChat && d.scheduleListTitle]}>مجدولة حالياً</Text>
+                <Text style={[styles.scheduleListTitle, darkChat && d.scheduleListTitle]}>{t('مجدولة حالياً')}</Text>
                 {scheduledList.map((s) => (
                   <View key={s.id} style={styles.scheduleRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.scheduleRowText, darkChat && d.scheduleRowText]} numberOfLines={1}>{s.body}</Text>
                       <Text style={[styles.scheduleRowAt, darkChat && d.scheduleRowAt]}>
-                        {new Date(s.send_at).toLocaleString('ar-EG')}
+                        {new Date(s.send_at).toLocaleString(locale())}
                       </Text>
                     </View>
                     <TouchableOpacity onPress={() => cancelScheduled(s.id)} hitSlop={8}>
@@ -4003,7 +4055,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.headerBg,
@@ -4564,7 +4616,7 @@ const styles = StyleSheet.create({
 
 // WhatsApp dark-theme overrides — applied over the light styles when the
 // waDark wallpaper is on (see ChatDark in constants/theme). Header untouched.
-const d = StyleSheet.create({
+const baseD = StyleSheet.create({
   chatBackground: { backgroundColor: ChatDark.bg },
   searchBar: { backgroundColor: ChatDark.surface, borderBottomColor: ChatDark.surfaceAlt },
   searchInput: { color: ChatDark.text },

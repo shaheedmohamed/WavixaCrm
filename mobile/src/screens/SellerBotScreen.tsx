@@ -27,6 +27,7 @@ import {
   SellerBotSettings,
 } from '../types/crm';
 import { Colors, ChatDark} from '../constants/theme';
+import { isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 interface SellerBotScreenProps {
   onBack: () => void;
@@ -35,29 +36,31 @@ interface SellerBotScreenProps {
 type TabKey = 'coach' | 'knowledge' | 'orders' | 'settings';
 
 const TABS: { key: TabKey; label: string; icon: string }[] = [
-  { key: 'coach', label: 'تدريب البياع', icon: 'chat-question-outline' },
-  { key: 'knowledge', label: 'المعرفة', icon: 'brain' },
-  { key: 'orders', label: 'الطلبات', icon: 'receipt' },
-  { key: 'settings', label: 'الإعدادات', icon: 'cog-outline' },
+  { key: 'coach', label: t('تدريب البياع'), icon: 'chat-question-outline' },
+  { key: 'knowledge', label: t('المعرفة'), icon: 'brain' },
+  { key: 'orders', label: t('الطلبات'), icon: 'receipt' },
+  { key: 'settings', label: t('الإعدادات'), icon: 'cog-outline' },
 ];
 
 const KIND_LABELS: Record<string, string> = {
-  fact: 'معلومة',
-  faq: 'سؤال شائع',
-  policy: 'سياسة',
-  tactic: 'أسلوب بيع',
-  product: 'منتج',
+  fact: t('معلومة'),
+  faq: t('سؤال شائع'),
+  policy: t('سياسة'),
+  tactic: t('أسلوب بيع'),
+  product: t('منتج'),
 };
 
 const ORDER_STATUS: Record<string, { label: string; color: string; bg: string }> = {
-  pending_confirmation: { label: 'بانتظار التأكيد', color: '#B45309', bg: '#FEF3C7' },
-  confirmed: { label: 'مؤكد', color: '#047857', bg: '#D1FAE5' },
-  submitted: { label: 'اتبعت للمتجر', color: '#1D4ED8', bg: '#DBEAFE' },
-  submit_failed: { label: 'فشل إرسال المتجر', color: '#B91C1C', bg: '#FEE2E2' },
-  cancelled: { label: 'ملغي', color: '#6B7280', bg: '#F3F4F6' },
+  pending_confirmation: { label: t('بانتظار التأكيد'), color: '#B45309', bg: '#FEF3C7' },
+  confirmed: { label: t('مؤكد'), color: '#047857', bg: '#D1FAE5' },
+  submitted: { label: t('اتبعت للمتجر'), color: '#1D4ED8', bg: '#DBEAFE' },
+  submit_failed: { label: t('فشل إرسال المتجر'), color: '#B91C1C', bg: '#FEE2E2' },
+  cancelled: { label: t('ملغي'), color: '#6B7280', bg: '#F3F4F6' },
 };
 
 export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [tab, setTab] = useState<TabKey>('coach');
   const [settings, setSettings] = useState<SellerBotSettings | null>(null);
@@ -67,8 +70,8 @@ export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack }) => {
 
   useEffect(() => {
     setHeader({
-      title: 'البياع',
-      sub: settings?.is_enabled ? 'شغال وبيبيع دلوقتي 🟢' : 'شاتبوت مبيعات تريندات',
+      title: t('البياع'),
+      sub: settings?.is_enabled ? t('شغال وبيبيع دلوقتي 🟢') : t('شاتبوت مبيعات تريندات'),
       onBack,
     });
     return () => setHeader(null);
@@ -133,6 +136,8 @@ export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack }) => {
 // ── Coach chat ──────────────────────────────────────────────────────────
 
 const CoachTab: React.FC = () => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [messages, setMessages] = useState<SellerBotCoachMessage[]>([]);
@@ -182,7 +187,7 @@ const CoachTab: React.FC = () => {
         {
           id: nextId.current--,
           role: 'bot',
-          content: 'حصل خطأ أثناء التواصل — جرب تاني.',
+          content: t('حصل خطأ أثناء التواصل — جرب تاني.'),
           created_at: new Date().toISOString(),
         },
       ]);
@@ -196,7 +201,7 @@ const CoachTab: React.FC = () => {
       <View style={styles.coachHint}>
         <MaterialCommunityIcons name="school-outline" size={15} color={Colors.primaryDark} />
         <Text style={styles.coachHintText}>
-          علّم البياع هنا — ابعتله معلومات أو تعليمات وهو هيحفظها في قاعدة معرفته ويعتمد عليها مع العملاء
+          {t('علّم البياع هنا — ابعتله معلومات أو تعليمات وهو هيحفظها في قاعدة معرفته ويعتمد عليها مع العملاء')}
         </Text>
       </View>
 
@@ -215,7 +220,7 @@ const CoachTab: React.FC = () => {
             <View style={styles.emptyWrap}>
               <MaterialCommunityIcons name="robot-happy-outline" size={44} color={Colors.textMuted} />
               <Text style={[styles.emptyText, dark && dl.emptyText]}>
-                أهلاً! أنا البياع 🏪{'\n'}ابعتلي أي معلومة عن المنتجات أو العروض أو سياسات البيع وهحفظها عندي.
+                {t('أهلاً! أنا البياع 🏪')}{'\n'}{t('ابعتلي أي معلومة عن المنتجات أو العروض أو سياسات البيع وهحفظها عندي.')}
               </Text>
             </View>
           }
@@ -231,7 +236,7 @@ const CoachTab: React.FC = () => {
                 <View style={styles.learnedChip}>
                   <Ionicons name="checkmark-done" size={12} color={Colors.primaryDark} />
                   <Text style={styles.learnedText}>
-                    حفظ: {item.learned.map((l) => l.title).join('، ')}
+                    {t('حفظ:')} {item.learned.map((l) => l.title).join(t('، '))}
                   </Text>
                 </View>
               ) : null}
@@ -249,17 +254,17 @@ const CoachTab: React.FC = () => {
           {sending ? (
             <ActivityIndicator size="small" color="#FFF" />
           ) : (
-            <Ionicons name="send" size={20} color="#FFFFFF" style={{ transform: [{ scaleX: -1 }] }} />
+            <Ionicons name="send" size={20} color="#FFFFFF" style={isRTL() ? { transform: [{ scaleX: -1 }] } : undefined} />
           )}
         </TouchableOpacity>
         <TextInput
           style={[styles.input, dark && dl.input]}
-          placeholder="اكتب معلومة أو تعليمات للبياع…"
+          placeholder={t('اكتب معلومة أو تعليمات للبياع…')}
           placeholderTextColor={Colors.textMuted}
           value={input}
           onChangeText={setInput}
           multiline
-          textAlign="right"
+          textAlign={isRTL() ? 'right' : 'left'}
         />
       </View>
     </KeyboardSafeView>
@@ -269,6 +274,8 @@ const CoachTab: React.FC = () => {
 // ── Knowledge base ──────────────────────────────────────────────────────
 
 const KnowledgeTab: React.FC = () => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [items, setItems] = useState<SellerBotKnowledgeItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -295,10 +302,10 @@ const KnowledgeTab: React.FC = () => {
   };
 
   const remove = (item: SellerBotKnowledgeItem) => {
-    Alert.alert('حذف المعلومة', `تحذف "${item.title}" من معرفة البياع؟`, [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('حذف المعلومة'), tf('تحذف "{}" من معرفة البياع؟', item.title), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'حذف',
+        text: t('حذف'),
         style: 'destructive',
         onPress: () => {
           setItems((prev) => prev.filter((i) => i.id !== item.id));
@@ -323,7 +330,7 @@ const KnowledgeTab: React.FC = () => {
         setEditItem(null);
         load();
       })
-      .catch(() => Alert.alert('خطأ', 'مش قادر أحفظ — جرب تاني'))
+      .catch(() => Alert.alert(t('خطأ'), t('مش قادر أحفظ — جرب تاني')))
       .finally(() => setSaving(false));
   };
 
@@ -342,13 +349,13 @@ const KnowledgeTab: React.FC = () => {
             <View style={styles.emptyWrap}>
               <MaterialCommunityIcons name="brain" size={44} color={Colors.textMuted} />
               <Text style={[styles.emptyText, dark && dl.emptyText]}>
-                قاعدة معرفة البياع فاضية — علّمه من تاب «تدريب البياع» أو ضيف معلومة يدوياً من الزرار تحت.
+                {t('قاعدة معرفة البياع فاضية — علّمه من تاب «تدريب البياع» أو ضيف معلومة يدوياً من الزرار تحت.')}
               </Text>
             </View>
           }
           renderItem={({ item }) => (
             <View style={styles.knowCard}>
-              <View style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 8 }}>
+              <View style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
                 <View style={[styles.kindChip, dark && dl.kindChip]}>
                   <Text style={styles.kindChipText}>{KIND_LABELS[item.kind] ?? item.kind}</Text>
                 </View>
@@ -358,21 +365,21 @@ const KnowledgeTab: React.FC = () => {
                   onValueChange={() => toggle(item)}
                   trackColor={{ false: '#D1D5DB', true: Colors.primaryLight }}
                   thumbColor={item.is_enabled ? Colors.primary : '#9CA3AF'}
-                  style={{ transform: [{ scaleX: -1 }] }}
+                  style={isRTL() ? { transform: [{ scaleX: -1 }] } : undefined}
                 />
               </View>
               <Text style={[styles.knowContent, dark && dl.knowContent]} numberOfLines={3}>{item.content}</Text>
-              <View style={{ flexDirection: 'row-reverse', gap: 14, marginTop: 8 }}>
-                <TouchableOpacity onPress={() => setEditItem(item)} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 4 }}>
+              <View style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', gap: 14, marginTop: 8 }}>
+                <TouchableOpacity onPress={() => setEditItem(item)} style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', alignItems: 'center', gap: 4 }}>
                   <Ionicons name="pencil" size={14} color={Colors.info} />
-                  <Text style={{ color: Colors.info, fontSize: 12 }}>تعديل</Text>
+                  <Text style={{ color: Colors.info, fontSize: 12 }}>{t('تعديل')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => remove(item)} style={{ flexDirection: 'row-reverse', alignItems: 'center', gap: 4 }}>
+                <TouchableOpacity onPress={() => remove(item)} style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', alignItems: 'center', gap: 4 }}>
                   <Ionicons name="trash-outline" size={14} color={Colors.danger} />
-                  <Text style={{ color: Colors.danger, fontSize: 12 }}>حذف</Text>
+                  <Text style={{ color: Colors.danger, fontSize: 12 }}>{t('حذف')}</Text>
                 </TouchableOpacity>
                 {item.source === 'coach' && (
-                  <Text style={{ color: Colors.textMuted, fontSize: 11 }}>اتعلمتها من التدريب</Text>
+                  <Text style={{ color: Colors.textMuted, fontSize: 11 }}>{t('اتعلمتها من التدريب')}</Text>
                 )}
               </View>
             </View>
@@ -387,23 +394,23 @@ const KnowledgeTab: React.FC = () => {
       <Modal visible={!!editItem} transparent animationType="slide" onRequestClose={() => setEditItem(null)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{editItem?.id ? 'تعديل معلومة' : 'معلومة جديدة للبياع'}</Text>
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{editItem?.id ? t('تعديل معلومة') : t('معلومة جديدة للبياع')}</Text>
             <TextInput
               style={[styles.modalInput, dark && dl.modalInput]}
-              placeholder="العنوان (مثال: سياسة الاستبدال)"
+              placeholder={t('العنوان (مثال: سياسة الاستبدال)')}
               placeholderTextColor={Colors.textMuted}
               value={editItem?.title ?? ''}
               onChangeText={(t) => setEditItem((p) => ({ ...p, title: t }))}
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
             <TextInput
               style={[styles.modalInput, dark && dl.modalInput, { height: 110, textAlignVertical: 'top' }]}
-              placeholder="المحتوى بالتفصيل — البياع هيعتمد عليه مع العملاء"
+              placeholder={t('المحتوى بالتفصيل — البياع هيعتمد عليه مع العملاء')}
               placeholderTextColor={Colors.textMuted}
               value={editItem?.content ?? ''}
               onChangeText={(t) => setEditItem((p) => ({ ...p, content: t }))}
               multiline
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
             <View style={styles.kindRow}>
               {(Object.keys(KIND_LABELS) as SellerBotKnowledgeKind[]).map((k) => (
@@ -420,10 +427,10 @@ const KnowledgeTab: React.FC = () => {
             </View>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               <TouchableOpacity style={styles.modalSave} onPress={save} disabled={saving}>
-                {saving ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.modalSaveText}>حفظ</Text>}
+                {saving ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.modalSaveText}>{t('حفظ')}</Text>}
               </TouchableOpacity>
               <TouchableOpacity style={[styles.modalCancel, dark && dl.modalCancel]} onPress={() => setEditItem(null)}>
-                <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>إلغاء</Text>
+                <Text style={[styles.modalCancelText, dark && dl.modalCancelText]}>{t('إلغاء')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -436,6 +443,8 @@ const KnowledgeTab: React.FC = () => {
 // ── Orders ──────────────────────────────────────────────────────────────
 
 const OrdersTab: React.FC = () => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [orders, setOrders] = useState<SellerBotOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -472,31 +481,31 @@ const OrdersTab: React.FC = () => {
         ) : (
           <View style={styles.emptyWrap}>
             <MaterialCommunityIcons name="receipt" size={44} color={Colors.textMuted} />
-            <Text style={[styles.emptyText, dark && dl.emptyText]}>مفيش طلبات لسه — أول ما البياع يقفل بيع هتلاقيه هنا.</Text>
+            <Text style={[styles.emptyText, dark && dl.emptyText]}>{t('مفيش طلبات لسه — أول ما البياع يقفل بيع هتلاقيه هنا.')}</Text>
           </View>
         )
       }
       renderItem={({ item }) => {
         const st = ORDER_STATUS[item.status] ?? ORDER_STATUS.pending_confirmation;
-        const itemsList = (item.items ?? []).map((i) => `${i.name} ×${i.qty}`).join('، ');
+        const itemsList = (item.items ?? []).map((i) => `${i.name} ×${i.qty}`).join(t('، '));
         return (
           <View style={styles.orderCard}>
-            <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={[styles.orderId, dark && dl.orderId]}>طلب #{item.id}</Text>
+            <View style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={[styles.orderId, dark && dl.orderId]}>{t('طلب #')}{item.id}</Text>
               <View style={[styles.statusChip, { backgroundColor: st.bg }]}>
                 <Text style={[styles.statusText, { color: st.color }]}>{st.label}</Text>
               </View>
             </View>
             <Text style={[styles.orderCustomer, dark && dl.orderCustomer]} numberOfLines={1}>
-              {item.customer_name || 'عميل'} — {item.customer_phone || item.customer_jid?.split('@')[0]}
+              {item.customer_name || t('عميل')} — {item.customer_phone || item.customer_jid?.split('@')[0]}
             </Text>
             {itemsList ? <Text style={[styles.orderItems, dark && dl.orderItems]} numberOfLines={2}>{itemsList}</Text> : null}
-            <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', marginTop: 6 }}>
+            <View style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', justifyContent: 'space-between', marginTop: 6 }}>
               <Text style={styles.orderTotal}>
-                {item.total != null ? `${item.total} ${item.currency || 'جنيه'}` : '—'}
+                {item.total != null ? tf('{} {}', item.total, item.currency || t('جنيه')) : '—'}
               </Text>
               {item.store_order_id ? (
-                <Text style={styles.orderStore}>متجر #{item.store_order_id}</Text>
+                <Text style={styles.orderStore}>{t('متجر #')}{item.store_order_id}</Text>
               ) : null}
             </View>
             {item.address ? <Text style={[styles.orderAddress, dark && dl.orderAddress]} numberOfLines={2}>📍 {item.address}</Text> : null}
@@ -515,6 +524,8 @@ const SettingsTab: React.FC<{
   sessions: SellerBotSessionDevice[];
   onSaved: (s: SellerBotSettings) => void;
 }> = ({ loaded, settings, sessions, onSaved }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [form, setForm] = useState<Partial<SellerBotSettings> & { session_id?: number; store_api_key?: string }>({});
   const [seeded, setSeeded] = useState(false);
@@ -526,14 +537,14 @@ const SettingsTab: React.FC<{
   // instead of an effect so the state update doesn't cascade renders.
   if (!seeded && (settings || sessions.length)) {
     setSeeded(true);
-    setForm(settings ? { ...settings } : { session_id: sessions[0].id, store_slug: 'trendat', currency: 'جنيه' });
+    setForm(settings ? { ...settings } : { session_id: sessions[0].id, store_slug: 'trendat', currency: t('جنيه') });
   }
 
   const set = (k: string, v: unknown) => setForm((p) => ({ ...p, [k]: v }));
 
   const save = () => {
     if (!form.session_id) {
-      Alert.alert('اختار جهاز', 'لازم تختار رقم الواتساب اللي البياع هيشتغل عليه');
+      Alert.alert(t('اختار جهاز'), t('لازم تختار رقم الواتساب اللي البياع هيشتغل عليه'));
       return;
     }
     setSaving(true);
@@ -541,9 +552,9 @@ const SettingsTab: React.FC<{
       .saveSettings(form as never)
       .then((res) => {
         onSaved(res.settings);
-        Alert.alert('تم', 'إعدادات البياع اتحفظت ✅');
+        Alert.alert(t('تم'), t('إعدادات البياع اتحفظت ✅'));
       })
-      .catch(() => Alert.alert('خطأ', 'مش قادر أحفظ الإعدادات'))
+      .catch(() => Alert.alert(t('خطأ'), t('مش قادر أحفظ الإعدادات')))
       .finally(() => setSaving(false));
   };
 
@@ -553,7 +564,7 @@ const SettingsTab: React.FC<{
     sellerBotService
       .testStore(form.session_id)
       .then((res) => setTestResult((res.ok ? '✅ ' : '❌ ') + (res.message || '')))
-      .catch(() => setTestResult('❌ فشل الاتصال'))
+      .catch(() => setTestResult(t('❌ فشل الاتصال')))
       .finally(() => setTesting(false));
   };
 
@@ -568,8 +579,8 @@ const SettingsTab: React.FC<{
   return (
     <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
       <View style={styles.setCard}>
-        <View style={{ flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={[styles.setTitle, dark && dl.setTitle]}>تفعيل البياع</Text>
+        <View style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={[styles.setTitle, dark && dl.setTitle]}>{t('تفعيل البياع')}</Text>
           <Switch
             value={!!form.is_enabled}
             onValueChange={(v) => set('is_enabled', v)}
@@ -577,13 +588,13 @@ const SettingsTab: React.FC<{
             thumbColor={form.is_enabled ? Colors.primary : '#9CA3AF'}
           />
         </View>
-        <Text style={[styles.setHint, dark && dl.setHint]}>لما يتفعل، البياع يرد على كل رسايل العملاء على الرقم المختار — والرد التلقائي العادي بيسكتله.</Text>
+        <Text style={[styles.setHint, dark && dl.setHint]}>{t('لما يتفعل، البياع يرد على كل رسايل العملاء على الرقم المختار — والرد التلقائي العادي بيسكتله.')}</Text>
       </View>
 
       <View style={styles.setCard}>
-        <Text style={[styles.setTitle, dark && dl.setTitle]}>رقم الواتساب</Text>
+        <Text style={[styles.setTitle, dark && dl.setTitle]}>{t('رقم الواتساب')}</Text>
         {sessions.length === 0 ? (
-          <Text style={[styles.setHint, dark && dl.setHint]}>مفيش أجهزة واتساب متصلة — وصّل جهاز الأول.</Text>
+          <Text style={[styles.setHint, dark && dl.setHint]}>{t('مفيش أجهزة واتساب متصلة — وصّل جهاز الأول.')}</Text>
         ) : (
           sessions.map((s) => (
             <TouchableOpacity
@@ -597,7 +608,7 @@ const SettingsTab: React.FC<{
                 color={form.session_id === s.id ? Colors.primary : Colors.textMuted}
               />
               <Text style={[styles.sessionText, dark && dl.sessionText]}>
-                {s.phone_number || `جهاز #${s.id}`} {s.device_name ? `• ${s.device_name}` : ''}
+                {s.phone_number || tf('جهاز #{}', s.id)} {s.device_name ? `• ${s.device_name}` : ''}
               </Text>
               <View style={[styles.sessionDot, { backgroundColor: s.status === 'connected' ? '#22C55E' : '#EF4444' }]} />
             </TouchableOpacity>
@@ -606,43 +617,43 @@ const SettingsTab: React.FC<{
       </View>
 
       <View style={styles.setCard}>
-        <Text style={[styles.setTitle, dark && dl.setTitle]}>ربط متجر تريندات (SuqLive)</Text>
-        <Text style={[styles.setHint, dark && dl.setHint]}>البياع يقرأ المنتجات والأسعار من الـ API ده — قراءة فقط، من غير أي تعديل.</Text>
-        <Field label="رابط المتجر" value={form.store_base_url ?? ''} onChange={(v) => set('store_base_url', v)} placeholder="https://suqlive.example.com" />
+        <Text style={[styles.setTitle, dark && dl.setTitle]}>{t('ربط متجر تريندات (SuqLive)')}</Text>
+        <Text style={[styles.setHint, dark && dl.setHint]}>{t('البياع يقرأ المنتجات والأسعار من الـ API ده — قراءة فقط، من غير أي تعديل.')}</Text>
+        <Field label={t('رابط المتجر')} value={form.store_base_url ?? ''} onChange={(v) => set('store_base_url', v)} placeholder="https://suqlive.example.com" />
         <Field
-          label={settings?.store_api_key_set ? 'مفتاح الـ API (محفوظ — سيبه فاضي لو مش عايز تغيره)' : 'مفتاح الـ API'}
+          label={settings?.store_api_key_set ? t('مفتاح الـ API (محفوظ — سيبه فاضي لو مش عايز تغيره)') : t('مفتاح الـ API')}
           value={form.store_api_key ?? ''}
           onChange={(v) => set('store_api_key', v)}
           placeholder="sk-…"
           secure
         />
-        <Field label="مسار المنتجات" value={form.store_products_path ?? ''} onChange={(v) => set('store_products_path', v)} placeholder="/api/bot/products" />
-        <Field label="مسار إنشاء الطلب (اختياري)" value={form.store_order_path ?? ''} onChange={(v) => set('store_order_path', v)} placeholder="/api/bot/orders" />
-        <Field label="مسار تسعير الطلب (اختياري)" value={form.store_quote_path ?? ''} onChange={(v) => set('store_quote_path', v)} placeholder="/api/bot/quote" />
-        <Field label="المتجر (slug)" value={form.store_slug ?? 'trendat'} onChange={(v) => set('store_slug', v)} placeholder="trendat" />
+        <Field label={t('مسار المنتجات')} value={form.store_products_path ?? ''} onChange={(v) => set('store_products_path', v)} placeholder="/api/bot/products" />
+        <Field label={t('مسار إنشاء الطلب (اختياري)')} value={form.store_order_path ?? ''} onChange={(v) => set('store_order_path', v)} placeholder="/api/bot/orders" />
+        <Field label={t('مسار تسعير الطلب (اختياري)')} value={form.store_quote_path ?? ''} onChange={(v) => set('store_quote_path', v)} placeholder="/api/bot/quote" />
+        <Field label={t('المتجر (slug)')} value={form.store_slug ?? 'trendat'} onChange={(v) => set('store_slug', v)} placeholder="trendat" />
         <TouchableOpacity style={styles.testBtn} onPress={testStore} disabled={testing}>
-          {testing ? <ActivityIndicator size="small" color={Colors.primaryDark} /> : <Text style={styles.testBtnText}>اختبار الاتصال بالمتجر</Text>}
+          {testing ? <ActivityIndicator size="small" color={Colors.primaryDark} /> : <Text style={styles.testBtnText}>{t('اختبار الاتصال بالمتجر')}</Text>}
         </TouchableOpacity>
         {testResult ? <Text style={[styles.testResult, dark && dl.testResult]}>{testResult}</Text> : null}
       </View>
 
       <View style={styles.setCard}>
-        <Text style={[styles.setTitle, dark && dl.setTitle]}>شخصية البياع (اختياري)</Text>
+        <Text style={[styles.setTitle, dark && dl.setTitle]}>{t('شخصية البياع (اختياري)')}</Text>
         <TextInput
           style={[styles.modalInput, dark && dl.modalInput, { height: 90, textAlignVertical: 'top' }]}
-          placeholder="تعليمات إضافية لشخصية البياع — مثال: كلم العميل بالعامية، ركّز على عروض الجملة…"
+          placeholder={t('تعليمات إضافية لشخصية البياع — مثال: كلم العميل بالعامية، ركّز على عروض الجملة…')}
           placeholderTextColor={Colors.textMuted}
           value={form.persona ?? ''}
           onChangeText={(t) => set('persona', t)}
           multiline
-          textAlign="right"
+          textAlign={isRTL() ? 'right' : 'left'}
         />
-        <Field label="موديل الذكاء الاصطناعي" value={form.ai_model ?? ''} onChange={(v) => set('ai_model', v)} placeholder="google/gemini-2.5-flash" />
-        <Field label="العملة" value={form.currency ?? 'جنيه'} onChange={(v) => set('currency', v)} placeholder="جنيه" />
+        <Field label={t('موديل الذكاء الاصطناعي')} value={form.ai_model ?? ''} onChange={(v) => set('ai_model', v)} placeholder="google/gemini-2.5-flash" />
+        <Field label={t('العملة')} value={form.currency ?? t('جنيه')} onChange={(v) => set('currency', v)} placeholder={t('جنيه')} />
       </View>
 
       <TouchableOpacity style={styles.saveBtn} onPress={save} disabled={saving}>
-        {saving ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.saveBtnText}>حفظ الإعدادات</Text>}
+        {saving ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.saveBtnText}>{t('حفظ الإعدادات')}</Text>}
       </TouchableOpacity>
     </ScrollView>
   );
@@ -655,6 +666,8 @@ const Field: React.FC<{
   placeholder?: string;
   secure?: boolean;
 }> = ({ label, value, onChange, placeholder, secure }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   return (
   <View style={{ marginTop: 10 }}>
@@ -667,13 +680,13 @@ const Field: React.FC<{
       placeholderTextColor={Colors.textMuted}
       secureTextEntry={secure}
       autoCapitalize="none"
-      textAlign="right"
+      textAlign={isRTL() ? 'right' : 'left'}
     />
   </View>
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#ECE5DD' },
   header: {
     backgroundColor: Colors.headerBg,
@@ -874,7 +887,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   tabsBar: { borderBottomColor: ChatDark.hairline },
   tabLabel: { color: ChatDark.textSub },

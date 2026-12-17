@@ -5,13 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, ChatDark} from '../../constants/theme';
 import { EmptyState, formatSeconds, LoadingCenter, ManagerHeader, Pill, StatChip } from './managerUi';
 import { AgentPerformance, AgentPerfMember, getAgentPerformance } from '../../services/managerService';
+import { t, useDirStyles } from '../../services/i18n';
 
 type Period = 'today' | '7d' | '30d' | 'all';
 const PERIODS: { key: Period; label: string }[] = [
-  { key: 'today', label: 'اليوم' },
-  { key: '7d', label: '٧ أيام' },
-  { key: '30d', label: '٣٠ يوم' },
-  { key: 'all', label: 'الكل' },
+  { key: 'today', label: t('اليوم') },
+  { key: '7d', label: t('٧ أيام') },
+  { key: '30d', label: t('٣٠ يوم') },
+  { key: 'all', label: t('الكل') },
 ];
 
 const Stars: React.FC<{ value: number | null }> = ({ value }) => {
@@ -26,6 +27,8 @@ const Stars: React.FC<{ value: number | null }> = ({ value }) => {
 };
 
 const MemberCard: React.FC<{ m: AgentPerfMember; rank: number }> = ({ m, rank }) => {
+  const dl = useDirStyles(baseDl);
+  const st = useDirStyles(baseSt);
   const dark = useDarkMode();
   return (
   <View style={[st.card, dark && dl.card]}>
@@ -40,16 +43,18 @@ const MemberCard: React.FC<{ m: AgentPerfMember; rank: number }> = ({ m, rank })
       <Text style={st.score}>{m.avg_rating != null ? m.avg_rating.toFixed(1) : '—'}</Text>
     </View>
     <View style={st.chipsRow}>
-      <StatChip label="رسائل" value={m.messages_sent} />
-      <StatChip label="مفتوحة" value={m.conversations_open} />
-      <StatChip label="مستنية" value={m.awaiting_reply} color={m.awaiting_reply > 0 ? '#B91C1C' : '#111B21'} />
-      <StatChip label="متوسط الرد" value={formatSeconds(m.avg_response_seconds)} />
+      <StatChip label={t('رسائل')} value={m.messages_sent} />
+      <StatChip label={t('مفتوحة')} value={m.conversations_open} />
+      <StatChip label={t('مستنية')} value={m.awaiting_reply} color={m.awaiting_reply > 0 ? '#B91C1C' : '#111B21'} />
+      <StatChip label={t('متوسط الرد')} value={formatSeconds(m.avg_response_seconds)} />
     </View>
   </View>
   );
 };
 
 export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const st = useDirStyles(baseSt);
   const [period, setPeriod] = useState<Period>('7d');
   const dark = useDarkMode();
   const [perf, setPerf] = useState<AgentPerformance | null>(null);
@@ -71,7 +76,7 @@ export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
   return (
     <View style={[st.safeArea, dark && dl.safeArea]}>
-      <ManagerHeader title="تقييمات الموظفين" sub="ترتيب حسب متوسط التقييم" icon="star" onBack={onBack} />
+      <ManagerHeader title={t('تقييمات الموظفين')} sub={t('ترتيب حسب متوسط التقييم')} icon="star" onBack={onBack} />
       <View style={st.periodRow}>
         {PERIODS.map((p) => (
           <Pill key={p.key} label={p.label} active={period === p.key} onPress={() => setPeriod(p.key)} />
@@ -84,14 +89,14 @@ export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           renderItem={({ item, index }) => <MemberCard m={item} rank={index + 1} />}
           contentContainerStyle={st.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(period); }} colors={[Colors.primary]} />}
-          ListEmptyComponent={<EmptyState icon="star-outline" title="لا توجد بيانات" sub="لسه مفيش تقييمات في الفترة دي" />}
+          ListEmptyComponent={<EmptyState icon="star-outline" title={t('لا توجد بيانات')} sub={t('لسه مفيش تقييمات في الفترة دي')} />}
         />
       )}
     </View>
   );
 };
 
-const st = StyleSheet.create({
+const baseSt = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   periodRow: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
   listContent: { paddingHorizontal: 14, gap: 10, paddingBottom: 24 },
@@ -105,7 +110,7 @@ const st = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   card: { borderColor: ChatDark.hairline },
   rankBadge: { backgroundColor: 'rgba(245,158,11,0.16)' },

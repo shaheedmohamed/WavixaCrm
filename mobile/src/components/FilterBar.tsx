@@ -4,6 +4,7 @@ import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { Colors, ChatDark } from '../constants/theme';
 import { ChatList, FilterScope } from '../types/crm';
 import { FAVORITES_LIST_NAME } from '../services/chatPrefs';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 interface FilterBarProps {
   selectedScope: FilterScope;
@@ -48,45 +49,45 @@ export const buildFilterItems = ({
   const customLists = chatLists.filter((l) => l.name !== FAVORITES_LIST_NAME);
   const unreadChip: FilterItem = {
     id: 'unread',
-    label: 'غير مقروءة',
+    label: t('غير مقروءة'),
     badge: unreadCount > 0 ? unreadCount : undefined,
   };
   const favoritesChip: FilterItem = {
     id: 'favorites',
-    label: 'المفضلة',
+    label: t('المفضلة'),
     icon: 'heart-outline',
     badge: favoritesCount > 0 ? favoritesCount : undefined,
   };
   const groupsChips: FilterItem[] = hideGroups
     ? []
-    : [{ id: 'groups' as FilterScope, label: 'المجموعات', icon: 'account-group-outline' }];
+    : [{ id: 'groups' as FilterScope, label: t('المجموعات'), icon: 'account-group-outline' }];
 
   // Work queues lead the row — agents triage «محادثاتي / جديد / بانتظار رد»
   // all day, owners watch «بانتظار رد / جديد» first. Sinks (resolved,
   // snoozed, archive) and custom lists trail behind.
   const base: FilterItem[] = isAgent
     ? [
-        { id: 'chats', label: 'الشاتات', icon: 'chat-outline' },
-        { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
+        { id: 'chats', label: t('الشاتات'), icon: 'chat-outline' },
+        { id: 'mine', label: t('محادثاتي'), icon: 'account-outline' },
         unreadChip,
-        { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
-        { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
-        { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
-        { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
+        { id: 'unassigned', label: t('جديد / متاح'), icon: 'account-plus-outline' },
+        { id: 'waiting', label: t('بانتظار رد'), icon: 'timer-sand' },
+        { id: 'snoozed', label: t('مؤجلة'), icon: 'sleep' },
+        { id: 'resolved' as FilterScope, label: t('المكتملة'), icon: 'check-circle-outline' },
         favoritesChip,
         ...groupsChips,
       ]
     : [
-        { id: 'chats', label: 'الشاتات', icon: 'chat-outline' },
+        { id: 'chats', label: t('الشاتات'), icon: 'chat-outline' },
         unreadChip,
-        { id: 'waiting', label: 'بانتظار رد', icon: 'timer-sand' },
-        { id: 'unassigned', label: 'جديد / متاح', icon: 'account-plus-outline' },
-        { id: 'mine', label: 'محادثاتي', icon: 'account-outline' },
-        { id: 'resolved' as FilterScope, label: 'المكتملة', icon: 'check-circle-outline' },
+        { id: 'waiting', label: t('بانتظار رد'), icon: 'timer-sand' },
+        { id: 'unassigned', label: t('جديد / متاح'), icon: 'account-plus-outline' },
+        { id: 'mine', label: t('محادثاتي'), icon: 'account-outline' },
+        { id: 'resolved' as FilterScope, label: t('المكتملة'), icon: 'check-circle-outline' },
         favoritesChip,
         ...groupsChips,
-        { id: 'snoozed', label: 'مؤجلة', icon: 'sleep' },
-        { id: 'archived' as FilterScope, label: 'المؤرشفة', icon: 'archive-outline' },
+        { id: 'snoozed', label: t('مؤجلة'), icon: 'sleep' },
+        { id: 'archived' as FilterScope, label: t('المؤرشفة'), icon: 'archive-outline' },
       ];
 
   return [
@@ -114,6 +115,8 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
   onLongPressScope,
   dark = false,
 }) {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const userScrolledRef = useRef(false);
 
@@ -136,7 +139,9 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
           // row-reverse pins the first chip (الشاتات) to the content's
           // right edge, but offset 0 shows the left edge (المؤرشفة). Keep
           // the visual start anchored until the user scrolls manually.
-          if (!userScrolledRef.current) {
+          // English (mirrored row) already anchors the start at offset 0 —
+          // only the RTL row-reverse needs the end-anchor.
+          if (!userScrolledRef.current && isRTL()) {
             requestAnimationFrame(() =>
               scrollRef.current?.scrollToEnd({ animated: false })
             );
@@ -202,7 +207,7 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
             activeOpacity={0.75}
           >
             <Ionicons name="add" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
-            <Text style={[styles.addListText, dark && dl.addListText]}>قائمة</Text>
+            <Text style={[styles.addListText, dark && dl.addListText]}>{t('قائمة')}</Text>
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -210,7 +215,7 @@ export const FilterBar: React.FC<FilterBarProps> = React.memo(function FilterBar
   );
 });
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   listColorDot: {
     width: 10,
     height: 10,
@@ -295,7 +300,7 @@ const styles = StyleSheet.create({
 // «الوضع الداكن» — the row rides on the ChatDark canvas; inactive chips lift
 // to surface, the selected chip keeps the brand green so the active state
 // reads exactly like the light theme.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   wrapper: { backgroundColor: ChatDark.bg, borderBottomColor: ChatDark.hairline },
   chip: { backgroundColor: ChatDark.surface },
   chipText: { color: ChatDark.textSub },

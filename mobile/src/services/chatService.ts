@@ -12,6 +12,7 @@ import {
   GroupMembersResponse,
   StatusesResponse,
   StatusItemsResponse,
+  StatusViewerRow,
   ConversationNote,
   MediaLibraryItem,
   MediaLibraryKind,
@@ -557,8 +558,9 @@ export const chatService = {
   },
 
   // Full story list for one poster — archived/truncated rings lazy-load
-  // through here; pass { mine: true } for the owner's own stories.
-  async getStatusItems(opts: { poster_phone?: string; mine?: boolean }) {
+  // through here; pass { mine: true } for the owner's own stories or
+  // { status_id } to fetch a single row (status-reply quote deep link).
+  async getStatusItems(opts: { poster_phone?: string; mine?: boolean; status_id?: number }) {
     const response = await apiClient.get<StatusItemsResponse>('/crm/statuses/items', {
       params: opts,
     });
@@ -567,6 +569,110 @@ export const chatService = {
 
   async viewStatus(id: number | string) {
     const response = await apiClient.post(`/crm/statuses/${id}/view`);
+    return response.data;
+  },
+
+  // Post a status — text goes as JSON, media/voice as multipart like
+  // sendMedia. `privacy` = {mode:'contacts'|'except'|'only', list:[phone]}.
+  async postStatus(opts: {
+    type: 'text' | 'image' | 'video' | 'voice';
+    text?: string;
+    backgroundColor?: string;
+    font?: number;
+    caption?: string;
+    sessionId?: number;
+    privacy?: { mode: string; list: string[] };
+    file?: { uri: string; name?: string; mimeType?: string };
+    onUploadProgress?: (percent: number) => void;
+  }) {
+    if (opts.type === 'text' || !opts.file) {
+      const response = await apiClient.post('/crm/statuses', {
+        type: 'text',
+        text: opts.text ?? '',
+        background_color: opts.backgroundColor,
+        font: opts.font,
+        session_id: opts.sessionId,
+        privacy: opts.privacy,
+      }, { timeout: 120000 });
+      return response.data;
+    }
+
+    const formData = new FormData();
+    formData.append('type', opts.type);
+    if (opts.caption) formData.append('caption', opts.caption);
+    if (opts.sessionId) formData.append('session_id', String(opts.sessionId));
+    // PHP parses privacy[mode]/privacy[list][] into the array the validator
+    // expects — a raw JSON string would fail 'privacy' => 'array'.
+    if (opts.privacy) {
+      formData.append('privacy[mode]', opts.privacy.mode);
+      for (const p of opts.privacy.list) formData.append('privacy[list][]', p);
+    }
+    const filename = opts.file.name || opts.file.uri.split('/').pop() || 'status.bin';
+    // @ts-ignore React Native file object
+    formData.append('file', {
+      uri: opts.file.uri,
+      name: filename,
+      type: opts.file.mimeType || 'application/octet-stream',
+    });
+    const response = await apiClient.post('/crm/statuses', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
+      onUploadProgress: (progressEvent) => {
+        if (!opts.onUploadProgress) return;
+        const total = progressEvent.total ?? 0;
+        if (total > 0) {
+          opts.onUploadProgress(Math.round((progressEvent.loaded / total) * 100));
+        }
+      },
+    });
+    return response.data;
+  },
+
+  async deleteStatus(id: number | string) {
+    const response = await apiClient.delete(`/crm/statuses/${id}`);
+    return response.data;
+  },
+
+  async getStatusViewers(id: number | string) {
+    const response = await apiClient.get<{ success: boolean; count: number; viewers: StatusViewerRow[] }>(
+      `/crm/statuses/${id}/viewers`
+    );
+    return response.data;
+  },
+
+  async replyStatus(id: number | string, text: string) {
+    const response = await apiClient.post(`/crm/statuses/${id}/reply`, { text }, { timeout: 120000 });
+    return response.data;
+  },
+
+  // Empty emoji removes our reaction.
+  async reactStatus(id: number | string, emoji: string) {
+    const response = await apiClient.post(`/crm/statuses/${id}/react`, { emoji }, { timeout: 60000 });
+    return response.data;
+  },
+
+  async muteStatus(posterPhone: string) {
+    const response = await apiClient.post('/crm/statuses/mute', { poster_phone: posterPhone });
+    return response.data;
+  },
+
+  async unmuteStatus(posterPhone: string) {
+    const response = await apiClient.post('/crm/statuses/unmute', { poster_phone: posterPhone });
+    return response.data;
+  },
+
+  async saveStatusPrivacy(sessionId: number, privacy: { mode: string; list: string[] }) {
+    const response = await apiClient.post('/crm/statuses/privacy', {
+      session_id: sessionId,
+      ...privacy,
+    });
+    return response.data;
+  },
+
+  async forwardStatus(id: number | string, conversationId: number) {
+    const response = await apiClient.post(`/crm/statuses/${id}/forward`, {
+      conversation_id: conversationId,
+    });
     return response.data;
   },
 

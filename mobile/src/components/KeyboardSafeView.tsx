@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView as ControllerKeyboardAvoidingView,
   useKeyboardState,
 } from 'react-native-keyboard-controller';
+import { useDirStyles } from '../services/i18n';
 
 // react-native-keyboard-controller is only present in dev-client/production
 // APKs — Expo Go does not bundle it. Probe the turbo module directly so
@@ -58,6 +59,7 @@ export const KeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
   behavior = 'padding',
   onKeyboardVisibleChange,
 }) => {
+  const styles = useDirStyles(baseStyles);
   if (HAS_KEYBOARD_SYNC) {
     return (
       <ControllerKeyboardAvoidingView
@@ -91,6 +93,7 @@ const FallbackKeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
   extraOffset = 0,
   onKeyboardVisibleChange,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const rootRef = useRef<React.ComponentRef<typeof View>>(null);
   const [pad, setPad] = useState(0);
   const onChangeRef = useRef(onKeyboardVisibleChange);
@@ -130,6 +133,6 @@ const FallbackKeyboardSafeView: React.FC<KeyboardSafeViewProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   flex: { flex: 1 },
 });

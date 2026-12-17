@@ -41,6 +41,7 @@ import { ForwardModal } from '../components/ForwardModal';
 import { MediaViewerModal, GalleryMediaItem } from '../components/MediaViewerModal';
 import { Conversation, MediaLibraryItem, MediaLibraryKind } from '../types/crm';
 import { Colors, ChatDark} from '../constants/theme';
+import { dirStyles, locale, t, tf, useDirStyles } from '../services/i18n';
 
 interface MediaLibraryScreenProps {
   onBack: () => void;
@@ -55,19 +56,19 @@ const CELL_SIZE = (SCREEN_W - GRID_GAP * (GRID_COLS + 1)) / GRID_COLS;
 const PAGE_LIMIT = 90;
 
 const TABS: { key: MediaLibraryKind; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'media', label: 'الوسائط', icon: 'images-outline' },
-  { key: 'docs', label: 'المستندات', icon: 'document-text-outline' },
-  { key: 'links', label: 'الروابط', icon: 'link-outline' },
+  { key: 'media', label: t('الوسائط'), icon: 'images-outline' },
+  { key: 'docs', label: t('المستندات'), icon: 'document-text-outline' },
+  { key: 'links', label: t('الروابط'), icon: 'link-outline' },
 ];
 
 /* ------------------------------ helpers ------------------------------ */
 
 const convTitle = (conv?: MediaLibraryItem['conversation'] | null): string => {
-  if (!conv) return 'محادثة';
+  if (!conv) return t('محادثة');
   return (
     conv.contact_name ||
     (conv.contact_username ? `@${conv.contact_username}` : null) ||
-    (conv.contact_phone ? `+${conv.contact_phone}` : 'عميل')
+    (conv.contact_phone ? `+${conv.contact_phone}` : t('عميل'))
   );
 };
 
@@ -77,7 +78,7 @@ const convTitle = (conv?: MediaLibraryItem['conversation'] | null): string => {
 const attributionOf = (item: MediaLibraryItem): { icon: 'up' | 'down' | 'wa'; label: string } => {
   if (item.direction === 'outgoing') {
     if (item.sent_by?.name) return { icon: 'up', label: item.sent_by.name };
-    return { icon: 'wa', label: 'واتساب' };
+    return { icon: 'wa', label: t('واتساب') };
   }
   const conv = item.conversation;
   const label =
@@ -98,7 +99,7 @@ const dayKey = (ts?: string | null): string => {
 };
 
 const dayTitle = (ts?: string | null): string => {
-  if (!ts) return 'بدون تاريخ';
+  if (!ts) return t('بدون تاريخ');
   try {
     const d = new Date(ts);
     const now = new Date();
@@ -106,16 +107,16 @@ const dayTitle = (ts?: string | null): string => {
       d.getDate() === now.getDate() &&
       d.getMonth() === now.getMonth() &&
       d.getFullYear() === now.getFullYear();
-    if (sameDay) return 'اليوم';
+    if (sameDay) return t('اليوم');
     const yesterday = new Date(now.getTime() - 86400000);
     if (
       d.getDate() === yesterday.getDate() &&
       d.getMonth() === yesterday.getMonth() &&
       d.getFullYear() === yesterday.getFullYear()
     ) {
-      return 'أمس';
+      return t('أمس');
     }
-    return d.toLocaleDateString('ar-EG', {
+    return d.toLocaleDateString(locale(), {
       weekday: 'long',
       day: 'numeric',
       month: 'long',
@@ -131,7 +132,7 @@ const formatTime = (ts?: string | null): string => {
     const d = new Date(ts);
     let hours = d.getHours();
     const minutes = d.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'م' : 'ص';
+    const ampm = hours >= 12 ? t('م') : t('ص');
     hours = hours % 12 || 12;
     return `${hours}:${minutes} ${ampm}`;
   } catch {
@@ -286,6 +287,8 @@ const useLibraryData = (kind: MediaLibraryKind, active: boolean) => {
 /* --------------------------- shared bits --------------------------- */
 
 const SectionHeader: React.FC<{ title: string }> = React.memo(({ title }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   return (
     <View style={[styles.dayHeader, dark && dl.dayHeader]}>
@@ -300,6 +303,7 @@ SectionHeader.displayName = 'SectionHeader';
 // WhatsApp glyph when the message left from the phone app directly.
 const SenderTag: React.FC<{ item: MediaLibraryItem; onDark?: boolean }> = React.memo(
   ({ item, onDark }) => {
+  const styles = useDirStyles(baseStyles);
     const a = attributionOf(item);
     const color = onDark ? '#E9EDEF' : '#54656F';
     return (
@@ -330,6 +334,8 @@ const EmptyPane: React.FC<{ icon: keyof typeof Ionicons.glyphMap; title: string;
   title,
   sub,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   return (
     <View style={styles.centerBox}>
@@ -347,20 +353,22 @@ const PaneFooter: React.FC<{ loadingMore: boolean; hasMore: boolean; count: numb
   hasMore,
   count,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   return (
   <View style={styles.paneFooter}>
     {loadingMore ? (
       <ActivityIndicator size="small" color={Colors.primary} />
     ) : hasMore ? (
-      <Text style={[styles.paneFooterText, dark && dl.paneFooterText]}>اسحب للأسفل لتحميل المزيد</Text>
+      <Text style={[styles.paneFooterText, dark && dl.paneFooterText]}>{t('اسحب للأسفل لتحميل المزيد')}</Text>
     ) : (
       <Text style={[styles.paneFooterText, dark && dl.paneFooterText]}>
-        {count > 0 ? 'وصلت لنهاية الوسائط المتاحة' : ''}
+        {count > 0 ? t('وصلت لنهاية الوسائط المتاحة') : ''}
       </Text>
     )}
     <Text style={styles.hintText}>
-      ضغطة مطولة للتحديد — وأثناء العرض زرار المحادثة ينقلك للرسالة
+      {t('ضغطة مطولة للتحديد — وأثناء العرض زرار المحادثة ينقلك للرسالة')}
     </Text>
   </View>
   );
@@ -379,6 +387,8 @@ const MediaGridPane: React.FC<{
   onItems: (items: MediaLibraryItem[]) => void;
   onOpenViewer: (items: MediaLibraryItem[], index: number) => void;
 }> = ({ active, selectedIds, onToggleSelect, onItems, onOpenViewer }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { token } = useAuth();
   const dark = useDarkMode();
   const { items, loading, refreshing, loadingMore, hasMore, started, load, loadMore } =
@@ -427,7 +437,7 @@ const MediaGridPane: React.FC<{
       return (
         <TouchableOpacity
           key={m.id}
-          style={styles.cell}
+          style={dirStyles(baseStyles).cell}
           activeOpacity={0.85}
           onPress={() =>
             selectionMode
@@ -441,9 +451,9 @@ const MediaGridPane: React.FC<{
           delayLongPress={240}
         >
           {imgUri ? (
-            <Image source={{ uri: imgUri }} style={styles.cellImage} contentFit="cover" />
+            <Image source={{ uri: imgUri }} style={dirStyles(baseStyles).cellImage} contentFit="cover" />
           ) : (
-            <View style={[styles.cellImage, styles.cellNoThumb]}>
+            <View style={[dirStyles(baseStyles).cellImage, dirStyles(baseStyles).cellNoThumb]}>
               <Ionicons
                 name={isVid ? 'videocam-outline' : 'image-outline'}
                 size={22}
@@ -453,21 +463,21 @@ const MediaGridPane: React.FC<{
           )}
 
           {isVid ? (
-            <View style={styles.cellVideoPill}>
+            <View style={dirStyles(baseStyles).cellVideoPill}>
               <Ionicons name="videocam" size={10} color="#FFFFFF" />
-              <Text style={styles.cellVideoText}>
-                {m.media_meta?.seconds ? formatAudioSeconds(m.media_meta.seconds) : 'فيديو'}
+              <Text style={dirStyles(baseStyles).cellVideoText}>
+                {m.media_meta?.seconds ? formatAudioSeconds(m.media_meta.seconds) : t('فيديو')}
               </Text>
             </View>
           ) : null}
 
           {m.revoked_at ? (
-            <View style={styles.cellRevokedBadge}>
+            <View style={dirStyles(baseStyles).cellRevokedBadge}>
               <MaterialCommunityIcons name="delete-outline" size={10} color="#FCA5A5" />
             </View>
           ) : null}
 
-          <View style={styles.cellSenderStrip}>
+          <View style={dirStyles(baseStyles).cellSenderStrip}>
             {a.icon === 'wa' ? (
               <FontAwesome5 name="whatsapp" size={8.5} color="#4ADE80" />
             ) : (
@@ -477,14 +487,14 @@ const MediaGridPane: React.FC<{
                 color={a.icon === 'up' ? '#7DD3C8' : '#E9EDEF'}
               />
             )}
-            <Text style={styles.cellSenderText} numberOfLines={1}>
+            <Text style={dirStyles(baseStyles).cellSenderText} numberOfLines={1}>
               {a.label}
             </Text>
           </View>
 
           {isSel ? (
-            <View style={styles.cellSelectedOverlay}>
-              <View style={styles.cellSelectedCheck}>
+            <View style={dirStyles(baseStyles).cellSelectedOverlay}>
+              <View style={dirStyles(baseStyles).cellSelectedCheck}>
                 <Ionicons name="checkmark" size={13} color="#FFFFFF" />
               </View>
             </View>
@@ -499,11 +509,11 @@ const MediaGridPane: React.FC<{
     ({ item }: { item: GridEntry }) => {
       if (item.type === 'header') return <SectionHeader title={item.title} />;
       return (
-        <View style={styles.gridRow}>
+        <View style={dirStyles(baseStyles).gridRow}>
           {item.cells.map(renderCell)}
           {item.cells.length < GRID_COLS
             ? Array.from({ length: GRID_COLS - item.cells.length }).map((_, i) => (
-                <View key={`pad-${i}`} style={styles.cellPad} />
+                <View key={`pad-${i}`} style={dirStyles(baseStyles).cellPad} />
               ))
             : null}
         </View>
@@ -516,7 +526,7 @@ const MediaGridPane: React.FC<{
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الوسائط...</Text>
+        <Text style={[styles.centerText, dark && dl.centerText]}>{t('جاري تحميل الوسائط...')}</Text>
       </View>
     );
   }
@@ -525,8 +535,8 @@ const MediaGridPane: React.FC<{
     return (
       <EmptyPane
         icon="images-outline"
-        title="لا توجد وسائط"
-        sub="أي صورة أو فيديو يوصل أو يتبعت في أي محادثة هيظهر هنا"
+        title={t('لا توجد وسائط')}
+        sub={t('أي صورة أو فيديو يوصل أو يتبعت في أي محادثة هيظهر هنا')}
       />
     );
   }
@@ -564,6 +574,8 @@ const DocsPane: React.FC<{
   onItems: (items: MediaLibraryItem[]) => void;
   onOpenChat: (item: MediaLibraryItem) => void;
 }> = ({ active, selectedIds, onToggleSelect, onItems, onOpenChat }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { token } = useAuth();
   const dark = useDarkMode();
   const { items, loading, refreshing, loadingMore, hasMore, started, load, loadMore } =
@@ -607,55 +619,55 @@ const DocsPane: React.FC<{
       const conv = item.conversation;
       const isSel = selectedIds.has(item.id);
       return (
-        <View style={[styles.docCardWrap, dark && dl.docCardWrap, isSel && styles.docCardSelected]}>
+        <View style={[dirStyles(baseStyles).docCardWrap, dark && dirStyles(baseDl).docCardWrap, isSel && dirStyles(baseStyles).docCardSelected]}>
           <TouchableOpacity
-            style={styles.docRow}
+            style={dirStyles(baseStyles).docRow}
             activeOpacity={0.75}
             onPress={() => (selectionMode ? onToggleSelect(item) : openFile(item))}
             onLongPress={() => onToggleSelect(item)}
             delayLongPress={240}
           >
             {selectionMode ? (
-              <View style={[styles.selCircle, isSel && styles.selCircleOn]}>
+              <View style={[dirStyles(baseStyles).selCircle, isSel && dirStyles(baseStyles).selCircleOn]}>
                 {isSel ? <Ionicons name="checkmark" size={13} color="#FFFFFF" /> : null}
               </View>
             ) : null}
             {isAudio ? (
-              <View style={[styles.docIconBox, { backgroundColor: '#7C3AED' }]}>
+              <View style={[dirStyles(baseStyles).docIconBox, { backgroundColor: '#7C3AED' }]}>
                 <Ionicons name="musical-notes" size={18} color="#FFFFFF" />
-                <Text style={styles.docIconExt} numberOfLines={1}>
+                <Text style={dirStyles(baseStyles).docIconExt} numberOfLines={1}>
                   {item.media_meta?.seconds
                     ? formatAudioSeconds(item.media_meta.seconds)
-                    : 'صوت'}
+                    : t('صوت')}
                 </Text>
               </View>
             ) : (
-              <View style={[styles.docIconBox, { backgroundColor: doc!.color }]}>
+              <View style={[dirStyles(baseStyles).docIconBox, { backgroundColor: doc!.color }]}>
                 <FontAwesome5 name="file-alt" size={16} color="#FFFFFF" />
-                <Text style={styles.docIconExt} numberOfLines={1}>
+                <Text style={dirStyles(baseStyles).docIconExt} numberOfLines={1}>
                   {doc!.ext}
                 </Text>
               </View>
             )}
 
-            <View style={styles.docBody}>
-              <Text style={[styles.docName, dark && dl.docName]} numberOfLines={1}>
+            <View style={dirStyles(baseStyles).docBody}>
+              <Text style={[dirStyles(baseStyles).docName, dark && dirStyles(baseDl).docName]} numberOfLines={1}>
                 {isAudio
                   ? item.media_meta?.fileName ||
                     (item.message_type === 'voice' || item.message_type === 'ptt'
-                      ? 'رسالة صوتية'
-                      : 'ملف صوتي')
+                      ? t('رسالة صوتية')
+                      : t('ملف صوتي'))
                   : doc!.fileName}
               </Text>
-              <Text style={[styles.docSub, dark && dl.docSub]} numberOfLines={1}>
-                {isAudio ? `صوت${audioSub ? ` • ${audioSub}` : ''}` : doc!.sub}
+              <Text style={[dirStyles(baseStyles).docSub, dark && dirStyles(baseDl).docSub]} numberOfLines={1}>
+                {isAudio ? tf('صوت{}', audioSub ? ` • ${audioSub}` : '') : doc!.sub}
               </Text>
             </View>
 
             <Ionicons name="download-outline" size={17} color={dark ? ChatDark.meta : '#94A3B8'} />
           </TouchableOpacity>
 
-          <View style={[styles.metaRow, dark && dl.metaRow]}>
+          <View style={[dirStyles(baseStyles).metaRow, dark && dirStyles(baseDl).metaRow]}>
             <ChatAvatar
               conversation={{
                 id: conv?.id ?? 0,
@@ -665,17 +677,17 @@ const DocsPane: React.FC<{
               title={convTitle(conv)}
               size={22}
             />
-            <Text style={[styles.metaConv, dark && dl.metaConv]} numberOfLines={1}>
+            <Text style={[dirStyles(baseStyles).metaConv, dark && dirStyles(baseDl).metaConv]} numberOfLines={1}>
               {convTitle(conv)}
-              {conv?.is_group ? ' (مجموعة)' : ''}
+              {conv?.is_group ? t(' (مجموعة)') : ''}
             </Text>
             <SenderTag item={item} />
-            <Text style={[styles.metaTime, dark && dl.metaTime]}>{formatTime(item.timestamp)}</Text>
+            <Text style={[dirStyles(baseStyles).metaTime, dark && dirStyles(baseDl).metaTime]}>{formatTime(item.timestamp)}</Text>
             {!selectionMode ? (
               <TouchableOpacity
                 onPress={() => onOpenChat(item)}
                 hitSlop={8}
-                style={styles.metaJumpBtn}
+                style={dirStyles(baseStyles).metaJumpBtn}
               >
                 <Ionicons name="chatbox-ellipses-outline" size={15} color={Colors.primary} />
               </TouchableOpacity>
@@ -684,14 +696,14 @@ const DocsPane: React.FC<{
         </View>
       );
     },
-    [openFile, onOpenChat, selectedIds, selectionMode, onToggleSelect, dark]
+    [openFile, onOpenChat, selectedIds, selectionMode, onToggleSelect, dark,]
   );
 
   if (!started || (loading && items.length === 0)) {
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل المستندات...</Text>
+        <Text style={[styles.centerText, dark && dl.centerText]}>{t('جاري تحميل المستندات...')}</Text>
       </View>
     );
   }
@@ -700,8 +712,8 @@ const DocsPane: React.FC<{
     return (
       <EmptyPane
         icon="document-text-outline"
-        title="لا توجد مستندات"
-        sub="الملفات والمستندات والمقاطع الصوتية المتبادلة هتتجمع هنا"
+        title={t('لا توجد مستندات')}
+        sub={t('الملفات والمستندات والمقاطع الصوتية المتبادلة هتتجمع هنا')}
       />
     );
   }
@@ -742,6 +754,8 @@ const LinksPane: React.FC<{
   onItems: (items: MediaLibraryItem[]) => void;
   onOpenChat: (item: MediaLibraryItem) => void;
 }> = ({ active, selectedIds, onToggleSelect, onItems, onOpenChat }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const { items, loading, refreshing, loadingMore, hasMore, started, load, loadMore } =
     useLibraryData('links', active);
@@ -770,9 +784,9 @@ const LinksPane: React.FC<{
         : (item.message || '').replace(url || '', '').trim();
       const isSel = selectedIds.has(item.id);
       return (
-        <View style={[styles.docCardWrap, dark && dl.docCardWrap, isSel && styles.docCardSelected]}>
+        <View style={[dirStyles(baseStyles).docCardWrap, dark && dirStyles(baseDl).docCardWrap, isSel && dirStyles(baseStyles).docCardSelected]}>
           <TouchableOpacity
-            style={styles.docRow}
+            style={dirStyles(baseStyles).docRow}
             activeOpacity={0.75}
             onPress={() =>
               selectionMode
@@ -783,23 +797,23 @@ const LinksPane: React.FC<{
             delayLongPress={240}
           >
             {selectionMode ? (
-              <View style={[styles.selCircle, isSel && styles.selCircleOn]}>
+              <View style={[dirStyles(baseStyles).selCircle, isSel && dirStyles(baseStyles).selCircleOn]}>
                 {isSel ? <Ionicons name="checkmark" size={13} color="#FFFFFF" /> : null}
               </View>
             ) : null}
-            <View style={[styles.docIconBox, { backgroundColor: '#1F70C1' }]}>
+            <View style={[dirStyles(baseStyles).docIconBox, { backgroundColor: '#1F70C1' }]}>
               <Ionicons name="link" size={18} color="#FFFFFF" />
             </View>
-            <View style={styles.docBody}>
-              <Text style={styles.linkUrl} numberOfLines={1}>
-                {url ? urlHost(url) : 'رابط'}
+            <View style={dirStyles(baseStyles).docBody}>
+              <Text style={dirStyles(baseStyles).linkUrl} numberOfLines={1}>
+                {url ? urlHost(url) : t('رابط')}
               </Text>
               {preview ? (
-                <Text style={[styles.docSub, dark && dl.docSub]} numberOfLines={2}>
+                <Text style={[dirStyles(baseStyles).docSub, dark && dirStyles(baseDl).docSub]} numberOfLines={2}>
                   {preview}
                 </Text>
               ) : url ? (
-                <Text style={[styles.docSub, dark && dl.docSub]} numberOfLines={1}>
+                <Text style={[dirStyles(baseStyles).docSub, dark && dirStyles(baseDl).docSub]} numberOfLines={1}>
                   {url}
                 </Text>
               ) : null}
@@ -807,7 +821,7 @@ const LinksPane: React.FC<{
             <Ionicons name="open-outline" size={16} color={dark ? ChatDark.meta : '#94A3B8'} />
           </TouchableOpacity>
 
-          <View style={[styles.metaRow, dark && dl.metaRow]}>
+          <View style={[dirStyles(baseStyles).metaRow, dark && dirStyles(baseDl).metaRow]}>
             <ChatAvatar
               conversation={{
                 id: conv?.id ?? 0,
@@ -817,17 +831,17 @@ const LinksPane: React.FC<{
               title={convTitle(conv)}
               size={22}
             />
-            <Text style={[styles.metaConv, dark && dl.metaConv]} numberOfLines={1}>
+            <Text style={[dirStyles(baseStyles).metaConv, dark && dirStyles(baseDl).metaConv]} numberOfLines={1}>
               {convTitle(conv)}
-              {conv?.is_group ? ' (مجموعة)' : ''}
+              {conv?.is_group ? t(' (مجموعة)') : ''}
             </Text>
             <SenderTag item={item} />
-            <Text style={[styles.metaTime, dark && dl.metaTime]}>{formatTime(item.timestamp)}</Text>
+            <Text style={[dirStyles(baseStyles).metaTime, dark && dirStyles(baseDl).metaTime]}>{formatTime(item.timestamp)}</Text>
             {!selectionMode ? (
               <TouchableOpacity
                 onPress={() => onOpenChat(item)}
                 hitSlop={8}
-                style={styles.metaJumpBtn}
+                style={dirStyles(baseStyles).metaJumpBtn}
               >
                 <Ionicons name="chatbox-ellipses-outline" size={15} color={Colors.primary} />
               </TouchableOpacity>
@@ -836,14 +850,14 @@ const LinksPane: React.FC<{
         </View>
       );
     },
-    [onOpenChat, selectedIds, selectionMode, onToggleSelect, dark]
+    [onOpenChat, selectedIds, selectionMode, onToggleSelect, dark,]
   );
 
   if (!started || (loading && items.length === 0)) {
     return (
       <View style={styles.centerBox}>
         <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={[styles.centerText, dark && dl.centerText]}>جاري تحميل الروابط...</Text>
+        <Text style={[styles.centerText, dark && dl.centerText]}>{t('جاري تحميل الروابط...')}</Text>
       </View>
     );
   }
@@ -852,8 +866,8 @@ const LinksPane: React.FC<{
     return (
       <EmptyPane
         icon="link-outline"
-        title="لا توجد روابط"
-        sub="أي لينك اتشارك في أي محادثة — في نص أو مع صورة — هيظهر هنا"
+        title={t('لا توجد روابط')}
+        sub={t('أي لينك اتشارك في أي محادثة — في نص أو مع صورة — هيظهر هنا')}
       />
     );
   }
@@ -891,6 +905,8 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   onBack,
   onOpenConversation,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const { token } = useAuth();
   const [tabIndex, setTabIndex] = useState(0);
@@ -998,7 +1014,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
     const items = getSelectedItems().filter(isFileItem);
     const skipped = selectedIds.size - items.length;
     if (items.length === 0) {
-      Alert.alert('تحميل', 'العناصر المحددة روابط — مفيش ملفات تتحمل');
+      Alert.alert(t('تحميل'), t('العناصر المحددة روابط — مفيش ملفات تتحمل'));
       return;
     }
     setActionBusy(true);
@@ -1007,7 +1023,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
     try {
       const perm = await MediaLibrary.requestPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('تحميل', 'محتاجين إذن الوصول للمعرض عشان نحفظ الملفات');
+        Alert.alert(t('تحميل'), t('محتاجين إذن الوصول للمعرض عشان نحفظ الملفات'));
         return;
       }
       for (const m of items) {
@@ -1024,10 +1040,10 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
         }
       }
       Alert.alert(
-        'تحميل',
-        `اتحفظ ${saved} ${saved === 1 ? 'عنصر' : 'عناصر'} في المعرض` +
-          (failed ? `\nتعذر حفظ ${failed}` : '') +
-          (skipped ? `\nاتخطى ${skipped} (روابط بدون ملف)` : '')
+        t('تحميل'),
+        tf('اتحفظ {} {} في المعرض', saved, saved === 1 ? t('عنصر') : t('عناصر')) +
+          (failed ? tf('\nتعذر حفظ {}', failed) : '') +
+          (skipped ? tf('\nاتخطى {} (روابط بدون ملف)', skipped) : '')
       );
       clearSelection();
     } finally {
@@ -1054,7 +1070,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
       const linkUrls = linkItems.map(firstUrl).filter((u): u is string => Boolean(u));
 
       if (files.length === 0 && linkUrls.length === 0) {
-        Alert.alert('مشاركة', 'تعذر تجهيز أي عنصر للمشاركة');
+        Alert.alert(t('مشاركة'), t('تعذر تجهيز أي عنصر للمشاركة'));
         return;
       }
       // expo-sharing hands one URI to the system sheet per call — multi-file
@@ -1083,27 +1099,27 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   useEffect(() => {
     if (selectionMode) {
       setHeader({
-        title: `${selectedIds.size} ${selectedIds.size === 1 ? 'محدد' : 'محددين'}`,
-        sub: 'اختر إجراء من الأيقونات',
+        title: tf('{} {}', selectedIds.size, selectedIds.size === 1 ? t('محدد') : t('محددين')),
+        sub: t('اختر إجراء من الأيقونات'),
         onBack: clearSelection,
         right: actionBusy ? (
-          <ActivityIndicator size="small" color="#FFFFFF" style={styles.headerAction} />
+          <ActivityIndicator size="small" color="#FFFFFF" style={dirStyles(baseStyles).headerAction} />
         ) : (
-          <View style={styles.headerActions}>
+          <View style={dirStyles(baseStyles).headerActions}>
             <TouchableOpacity
               onPress={() => {
                 setForwardItems(getSelectedItems());
                 setForwardVisible(true);
               }}
-              style={styles.headerAction}
+              style={dirStyles(baseStyles).headerAction}
               hitSlop={8}
             >
               <Ionicons name="arrow-redo-outline" size={21} color="#FFFFFF" />
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleDownloadSelected} style={styles.headerAction} hitSlop={8}>
+            <TouchableOpacity onPress={handleDownloadSelected} style={dirStyles(baseStyles).headerAction} hitSlop={8}>
               <Ionicons name="download-outline" size={22} color="#FFFFFF" />
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleShareSelected} style={styles.headerAction} hitSlop={8}>
+            <TouchableOpacity onPress={handleShareSelected} style={dirStyles(baseStyles).headerAction} hitSlop={8}>
               <Ionicons name="share-social-outline" size={21} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
@@ -1111,8 +1127,8 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
       });
     } else {
       setHeader({
-        title: 'مكتبة الوسائط',
-        sub: 'كل الصور والملفات والروابط في مكان واحد',
+        title: t('مكتبة الوسائط'),
+        sub: t('كل الصور والملفات والروابط في مكان واحد'),
         onBack,
         right: (
           <MaterialCommunityIcons
@@ -1277,7 +1293,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
 
 /* ------------------------------ styles ------------------------------ */
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F0F2F5',
@@ -1632,7 +1648,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   centerText: { color: ChatDark.textSub },
   emptyIconWrap: { backgroundColor: ChatDark.surface },

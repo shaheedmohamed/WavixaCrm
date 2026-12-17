@@ -21,12 +21,15 @@ import {
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, StatChip, formatDayTime } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { dirStyles, isRTL, t, useDirStyles } from '../../services/i18n';
 
 interface AdminConsoleScreenProps {
   onBack: () => void;
 }
 
 export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const dark = useDarkMode();
   const [customers, setCustomers] = useState<AdminCustomer[]>([]);
@@ -57,7 +60,7 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
 
   const doCreate = useCallback(async () => {
     if (!form.name.trim() || !form.email.trim() || !form.password.trim()) {
-      Alert.alert('بيانات ناقصة', 'الاسم والإيميل والباسورد مطلوبين');
+      Alert.alert(t('بيانات ناقصة'), t('الاسم والإيميل والباسورد مطلوبين'));
       return;
     }
     setSaving(true);
@@ -67,33 +70,33 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
       setForm({ name: '', email: '', password: '' });
       load('refresh');
     } catch {
-      Alert.alert('خطأ', 'إنشاء العميل فشل — الإيميل ممكن يكون متاخد');
+      Alert.alert(t('خطأ'), t('إنشاء العميل فشل — الإيميل ممكن يكون متاخد'));
     } finally {
       setSaving(false);
     }
   }, [form, load]);
 
   const renderCustomer = useCallback(({ item }: { item: AdminCustomer }) => (
-    <View style={[styles.card, dark && dl.card]}>
-      <View style={[styles.avatar, dark && dl.avatar]}>
-        <Text style={styles.avatarText}>{(item.name || '؟').slice(0, 2)}</Text>
+    <View style={[dirStyles(baseStyles).card, dark && dirStyles(baseDl).card]}>
+      <View style={[dirStyles(baseStyles).avatar, dark && dirStyles(baseDl).avatar]}>
+        <Text style={dirStyles(baseStyles).avatarText}>{(item.name || t('؟')).slice(0, 2)}</Text>
       </View>
-      <View style={styles.cardBody}>
-        <Text style={[styles.customerName, dark && dl.customerName]} numberOfLines={1}>{item.name}</Text>
-        <Text style={[styles.customerMeta, dark && dl.customerMeta]} numberOfLines={1}>{item.email}</Text>
-        <Text style={[styles.customerMeta, dark && dl.customerMeta]} numberOfLines={1}>
-          {item.conversations_count ?? 0} محادثة • {item.devices_count ?? 0} جهاز • {item.agents_count ?? 0} موظف
+      <View style={dirStyles(baseStyles).cardBody}>
+        <Text style={[dirStyles(baseStyles).customerName, dark && dirStyles(baseDl).customerName]} numberOfLines={1}>{item.name}</Text>
+        <Text style={[dirStyles(baseStyles).customerMeta, dark && dirStyles(baseDl).customerMeta]} numberOfLines={1}>{item.email}</Text>
+        <Text style={[dirStyles(baseStyles).customerMeta, dark && dirStyles(baseDl).customerMeta]} numberOfLines={1}>
+          {item.conversations_count ?? 0} {t('محادثة •')} {item.devices_count ?? 0} {t('جهاز •')} {item.agents_count ?? 0} {t('موظف')}
         </Text>
       </View>
-      <Text style={[styles.customerDate, dark && dl.customerDate]}>{item.created_at ? formatDayTime(item.created_at) : ''}</Text>
+      <Text style={[dirStyles(baseStyles).customerDate, dark && dirStyles(baseDl).customerDate]}>{item.created_at ? formatDayTime(item.created_at) : ''}</Text>
     </View>
-  ), [dark]);
+  ), [dark,]);
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="كونسول المنصة"
-        sub="نظرة كاملة على كل العملاء"
+        title={t('كونسول المنصة')}
+        sub={t('نظرة كاملة على كل العملاء')}
         onBack={onBack}
         icon="grid"
         iconColor="#FDBA74"
@@ -106,11 +109,11 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
 
       {overview ? (
         <View style={styles.statsRow}>
-          <StatChip label="عملاء" value={overview.customers} color={Colors.primary} />
-          <StatChip label="موظفين" value={overview.agents} />
-          <StatChip label="محادثات" value={overview.conversations} color="#1D4ED8" />
-          <StatChip label="أجهزة" value={overview.devices ?? 0} />
-          <StatChip label="رسايل اليوم" value={overview.messages_today ?? 0} color="#7C3AED" />
+          <StatChip label={t('عملاء')} value={overview.customers} color={Colors.primary} />
+          <StatChip label={t('موظفين')} value={overview.agents} />
+          <StatChip label={t('محادثات')} value={overview.conversations} color="#1D4ED8" />
+          <StatChip label={t('أجهزة')} value={overview.devices ?? 0} />
+          <StatChip label={t('رسايل اليوم')} value={overview.messages_today ?? 0} color="#7C3AED" />
         </View>
       ) : null}
 
@@ -120,8 +123,8 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
           value={search}
           onChangeText={setSearch}
           onSubmitEditing={() => load('initial')}
-          placeholder="دوّر على عميل بالاسم أو الإيميل"
-          textAlign="right"
+          placeholder={t('دوّر على عميل بالاسم أو الإيميل')}
+          textAlign={isRTL() ? 'right' : 'left'}
           returnKeyType="search"
         />
         <TouchableOpacity style={styles.searchBtn} onPress={() => load('initial')}>
@@ -130,9 +133,9 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
       </View>
 
       {loading ? (
-        <LoadingCenter label="جاري تحميل العملاء..." />
+        <LoadingCenter label={t('جاري تحميل العملاء...')} />
       ) : customers.length === 0 ? (
-        <EmptyState icon="business-outline" title="مفيش عملاء" sub={search ? 'مفيش نتايج للبحث ده' : 'اضغط + فوق عشان تضيف أول عميل'} />
+        <EmptyState icon="business-outline" title={t('مفيش عملاء')} sub={search ? t('مفيش نتايج للبحث ده') : t('اضغط + فوق عشان تضيف أول عميل')} />
       ) : (
         <FlatList
           data={customers}
@@ -147,16 +150,16 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
       <Modal visible={adding} transparent animationType="slide" onRequestClose={() => setAdding(false)}>
         <View style={styles.modalWrap}>
           <View style={[styles.modalCard, dark && dl.modalCard]}>
-            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>عميل جديد</Text>
-            <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder="اسم العميل / الشركة" textAlign="right" />
-            <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder="الإيميل" keyboardType="email-address" autoCapitalize="none" textAlign="right" />
-            <TextInput style={[styles.input, dark && dl.input]} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder="الباسورد" secureTextEntry textAlign="right" />
+            <Text style={[styles.modalTitle, dark && dl.modalTitle]}>{t('عميل جديد')}</Text>
+            <TextInput style={[styles.input, dark && dl.input]} value={form.name} onChangeText={(t) => setForm((f) => ({ ...f, name: t }))} placeholder={t('اسم العميل / الشركة')} textAlign={isRTL() ? 'right' : 'left'} />
+            <TextInput style={[styles.input, dark && dl.input]} value={form.email} onChangeText={(t) => setForm((f) => ({ ...f, email: t }))} placeholder={t('الإيميل')} keyboardType="email-address" autoCapitalize="none" textAlign={isRTL() ? 'right' : 'left'} />
+            <TextInput style={[styles.input, dark && dl.input]} value={form.password} onChangeText={(t) => setForm((f) => ({ ...f, password: t }))} placeholder={t('الباسورد')} secureTextEntry textAlign={isRTL() ? 'right' : 'left'} />
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.saveBtn} disabled={saving} onPress={doCreate}>
-                <Text style={styles.saveBtnText}>{saving ? 'جاري الإنشاء...' : 'إنشاء'}</Text>
+                <Text style={styles.saveBtnText}>{saving ? t('جاري الإنشاء...') : t('إنشاء')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.cancelBtn, dark && dl.cancelBtn]} onPress={() => setAdding(false)}>
-                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>إلغاء</Text>
+                <Text style={[styles.cancelBtnText, dark && dl.cancelBtnText]}>{t('إلغاء')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -166,7 +169,7 @@ export const AdminConsoleScreen: React.FC<AdminConsoleScreenProps> = ({ onBack }
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   addBtn: {
     width: 38,
@@ -255,7 +258,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   searchInput: { backgroundColor: ChatDark.surface, color: ChatDark.text, borderColor: ChatDark.hairline },
   card: { backgroundColor: ChatDark.surface },

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CareBotLogo } from './CareBotLogo';
 import { useAuth } from '../context/AuthContext';
 import { Colors } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 interface HeaderProps {
   onOpenMenu: () => void;
@@ -18,6 +19,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpenMyChats, activeChatsOverride }) => {
+  const styles = useDirStyles(baseStyles);
   const { user, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
 
@@ -95,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMenu, onOpenProfile, onOpe
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   header: {
     backgroundColor: Colors.headerBg,
     paddingHorizontal: 16,

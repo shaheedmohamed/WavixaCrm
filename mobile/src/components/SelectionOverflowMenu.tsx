@@ -16,6 +16,7 @@ import { Message } from '../types/crm';
 import { useNow } from '../hooks/useNow';
 import { ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 const POPULAR_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
@@ -56,6 +57,8 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   onInternalNote,
   onTranslate,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const ic = dark ? ChatDark.textSub : '#54656F';
@@ -107,12 +110,12 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   const items = [
     {
       icon: <Ionicons name="arrow-undo-outline" size={18} color={ic} />,
-      label: 'رد على الرسالة',
+      label: t('رد على الرسالة'),
       onPress: act(() => onReply(message)),
     },
     {
       icon: <MaterialCommunityIcons name="pin-outline" size={18} color={ic} />,
-      label: 'تثبيت الرسالة',
+      label: t('تثبيت الرسالة'),
       onPress: act(() => onPin(message)),
     },
     {
@@ -123,14 +126,14 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
           color={message.starred_at ? '#F59E0B' : ic}
         />
       ),
-      label: message.starred_at ? 'إلغاء التمييز بنجمة' : 'تمييز بنجمة',
+      label: message.starred_at ? t('إلغاء التمييز بنجمة') : t('تمييز بنجمة'),
       onPress: act(() => onStar(message)),
     },
     ...(isGroup && !isOutgoing && onReplyPrivately
       ? [
           {
             icon: <Ionicons name="chatbubble-ellipses-outline" size={18} color={ic} />,
-            label: 'رد خاص',
+            label: t('رد خاص'),
             onPress: act(() => onReplyPrivately(message)),
           },
         ]
@@ -139,7 +142,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
       ? [
           {
             icon: <Ionicons name="copy-outline" size={18} color={ic} />,
-            label: 'نسخ النص',
+            label: t('نسخ النص'),
             onPress: act(() => {
               Clipboard.setStringAsync(message.message || '').catch(() => {});
             }),
@@ -150,7 +153,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
       ? [
           {
             icon: <Ionicons name="language-outline" size={18} color={ic} />,
-            label: 'ترجم',
+            label: t('ترجم'),
             onPress: act(() => onTranslate(message)),
           },
         ]
@@ -159,7 +162,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
       ? [
           {
             icon: <Ionicons name="document-text-outline" size={18} color={ic} />,
-            label: message.internal_note ? 'تعديل الملاحظة الداخلية' : 'ملاحظة داخلية',
+            label: message.internal_note ? t('تعديل الملاحظة الداخلية') : t('ملاحظة داخلية'),
             onPress: act(() => onInternalNote(message)),
           },
         ]
@@ -168,7 +171,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
       ? [
           {
             icon: <Ionicons name="create-outline" size={18} color={ic} />,
-            label: 'تعديل الرسالة',
+            label: t('تعديل الرسالة'),
             onPress: act(() => onEdit(message)),
           },
         ]
@@ -177,14 +180,14 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
       ? [
           {
             icon: <Ionicons name="information-circle-outline" size={18} color={ic} />,
-            label: 'معلومات الرسالة',
+            label: t('معلومات الرسالة'),
             onPress: act(() => onInfo(message)),
           },
         ]
       : []),
     {
       icon: <Ionicons name="checkmark-circle-outline" size={18} color={ic} />,
-      label: 'إلغاء التحديد',
+      label: t('إلغاء التحديد'),
       onPress: () => {
         onActionDone();
         onClose();
@@ -192,7 +195,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
     },
     {
       icon: <Ionicons name="trash-outline" size={18} color="#EF4444" />,
-      label: 'حذف الرسالة',
+      label: t('حذف الرسالة'),
       danger: true,
       onPress: act(() => onDelete(message)),
     },
@@ -214,7 +217,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
                 dark && dl.card,
                 {
                   top: Math.max(insets.top + 46, 54),
-                  left: 8,
+                  ...(isRTL() ? { left: 8 } : { right: 8 }),
                   opacity: pop,
                   transform: [{ scale }, { translateY }],
                 },
@@ -256,7 +259,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     position: 'absolute',
     top: 0,
@@ -325,7 +328,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   card: { backgroundColor: ChatDark.surface },
   divider: { backgroundColor: ChatDark.hairline },
   itemText: { color: ChatDark.text },

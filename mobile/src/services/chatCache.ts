@@ -161,6 +161,8 @@ export const chatCache = {
         MSGS_STORAGE_KEY,
         LISTS_STORAGE_KEY,
         OWNER_STORAGE_KEY,
+        // Statuses snapshot — account-scoped data, must not survive a switch.
+        'wavixa_statuses_v1',
       ]);
     } catch {}
   },

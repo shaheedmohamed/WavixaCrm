@@ -18,24 +18,25 @@ import {
 } from '../../services/managerService';
 import { EmptyState, LoadingCenter, ManagerHeader, Pill, StatChip, formatDayTime } from './managerUi';
 import { Colors, ChatDark} from '../../constants/theme';
+import { t, tf, useDirStyles } from '../../services/i18n';
 
 interface OriginsScreenProps {
   onBack: () => void;
 }
 
 const COUNTRY_NAMES: Record<string, string> = {
-  EG: 'مصر', SA: 'السعودية', AE: 'الإمارات', KW: 'الكويت', QA: 'قطر',
-  BH: 'البحرين', OM: 'عمان', JO: 'الأردن', LB: 'لبنان', IQ: 'العراق',
-  MA: 'المغرب', DZ: 'الجزائر', TN: 'تونس', LY: 'ليبيا', SD: 'السودان',
-  YE: 'اليمن', PS: 'فلسطين', SY: 'سوريا', TR: 'تركيا', US: 'أمريكا',
-  GB: 'بريطانيا', DE: 'ألمانيا', FR: 'فرنسا', IN: 'الهند', PK: 'باكستان',
+  EG: t('مصر'), SA: t('السعودية'), AE: t('الإمارات'), KW: t('الكويت'), QA: t('قطر'),
+  BH: t('البحرين'), OM: t('عمان'), JO: t('الأردن'), LB: t('لبنان'), IQ: t('العراق'),
+  MA: t('المغرب'), DZ: t('الجزائر'), TN: t('تونس'), LY: t('ليبيا'), SD: t('السودان'),
+  YE: t('اليمن'), PS: t('فلسطين'), SY: t('سوريا'), TR: t('تركيا'), US: t('أمريكا'),
+  GB: t('بريطانيا'), DE: t('ألمانيا'), FR: t('فرنسا'), IN: t('الهند'), PK: t('باكستان'),
 };
 
 const DAY_OPTIONS = [7, 30, 90];
 const MAX_SECTION_ROWS = 12;
 
 const countryName = (code?: string | null) =>
-  code ? (COUNTRY_NAMES[code] ?? code) : 'غير معروف';
+  code ? (COUNTRY_NAMES[code] ?? code) : t('غير معروف');
 
 const openMap = (lat?: number | null, lng?: number | null) => {
   if (lat == null || lng == null) return;
@@ -43,17 +44,21 @@ const openMap = (lat?: number | null, lng?: number | null) => {
 };
 
 const MapButton: React.FC<{ lat?: number | null; lng?: number | null }> = ({ lat, lng }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   if (lat == null || lng == null) return null;
   return (
     <TouchableOpacity style={[styles.mapBtn, dark && dl.mapBtn]} onPress={() => openMap(lat, lng)} activeOpacity={0.7}>
       <Ionicons name="map-outline" size={12} color="#0369A1" />
-      <Text style={styles.mapBtnText}>خريطة</Text>
+      <Text style={styles.mapBtnText}>{t('خريطة')}</Text>
     </TouchableOpacity>
   );
 };
 
 const LocatedRow: React.FC<{ c: LocatedContact }> = ({ c }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   return (
   <View style={styles.cardRow}>
@@ -82,6 +87,8 @@ const LocatedRow: React.FC<{ c: LocatedContact }> = ({ c }) => {
 };
 
 const PinRow: React.FC<{ p: SharedPin }> = ({ p }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   return (
   <View style={styles.cardRow}>
@@ -101,6 +108,8 @@ const PinRow: React.FC<{ p: SharedPin }> = ({ p }) => {
 };
 
 export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const [days, setDays] = useState(30);
   const dark = useDarkMode();
   const [data, setData] = useState<MessageOrigins | null>(null);
@@ -129,8 +138,8 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
       <ManagerHeader
-        title="خريطة العملاء"
-        sub={`آخر ${days} يوم • ${totals?.incoming_messages ?? 0} رسالة واردة`}
+        title={t('خريطة العملاء')}
+        sub={tf('آخر {} يوم • {} رسالة واردة', days, totals?.incoming_messages ?? 0)}
         onBack={onBack}
         icon="earth"
         iconColor="#9CA3AF"
@@ -138,23 +147,23 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
 
       <View style={styles.pillsRow}>
         {DAY_OPTIONS.map((d) => (
-          <Pill key={d} label={`${d} يوم`} active={days === d} onPress={() => setDays(d)} />
+          <Pill key={d} label={tf('{} يوم', d)} active={days === d} onPress={() => setDays(d)} />
         ))}
       </View>
 
       {data && totals ? (
         <View style={styles.statsRow}>
-          <StatChip label="دولة" value={data.by_country.length} color={Colors.primary} />
-          <StatChip label="معروفة البلد" value={totals.with_country} />
-          <StatChip label="عناوين مسجلة" value={totals.located_contacts} color="#1D4ED8" />
-          <StatChip label="دبابيس" value={totals.shared_pins} color="#7C3AED" />
+          <StatChip label={t('دولة')} value={data.by_country.length} color={Colors.primary} />
+          <StatChip label={t('معروفة البلد')} value={totals.with_country} />
+          <StatChip label={t('عناوين مسجلة')} value={totals.located_contacts} color="#1D4ED8" />
+          <StatChip label={t('دبابيس')} value={totals.shared_pins} color="#7C3AED" />
         </View>
       ) : null}
 
       {loading ? (
-        <LoadingCenter label="جاري تحميل التوزيع..." />
+        <LoadingCenter label={t('جاري تحميل التوزيع...')} />
       ) : !data || data.by_country.length === 0 ? (
-        <EmptyState icon="earth-outline" title="مفيش بيانات جغرافية" sub="الدولة بتتستنتج من كود تليفون المرسل — لسه مفيش رسايل متتبعة في الفترة دي" />
+        <EmptyState icon="earth-outline" title={t('مفيش بيانات جغرافية')} sub={t('الدولة بتتستنتج من كود تليفون المرسل — لسه مفيش رسايل متتبعة في الفترة دي')} />
       ) : (
         <FlatList
           data={data.by_country}
@@ -186,14 +195,14 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
                   <View style={[styles.section, dark && dl.section]}>
                     <View style={styles.sectionHead}>
                       <Ionicons name="business-outline" size={14} color="#1D4ED8" />
-                      <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>عناوين دقيقة معروفة</Text>
-                      <Text style={[styles.sectionSub, dark && dl.sectionSub]}>من بروفايل واتساب أعمال</Text>
+                      <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('عناوين دقيقة معروفة')}</Text>
+                      <Text style={[styles.sectionSub, dark && dl.sectionSub]}>{t('من بروفايل واتساب أعمال')}</Text>
                     </View>
                     {data.located.slice(0, MAX_SECTION_ROWS).map((c) => (
                       <LocatedRow key={c.id} c={c} />
                     ))}
                     {data.located.length > MAX_SECTION_ROWS ? (
-                      <Text style={[styles.moreNote, dark && dl.moreNote]}>+{data.located.length - MAX_SECTION_ROWS} جهة أخرى — القائمة الكاملة على لوحة الويب</Text>
+                      <Text style={[styles.moreNote, dark && dl.moreNote]}>+{data.located.length - MAX_SECTION_ROWS} {t('جهة أخرى — القائمة الكاملة على لوحة الويب')}</Text>
                     ) : null}
                   </View>
                 ) : null}
@@ -202,14 +211,14 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
                   <View style={[styles.section, dark && dl.section]}>
                     <View style={styles.sectionHead}>
                       <Ionicons name="location" size={14} color="#7C3AED" />
-                      <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>مواقع شاركها العملاء</Text>
-                      <Text style={[styles.sectionSub, dark && dl.sectionSub]}>أدق مكان متوفر — واتساب مش بيبعت IP أو GPS</Text>
+                      <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('مواقع شاركها العملاء')}</Text>
+                      <Text style={[styles.sectionSub, dark && dl.sectionSub]}>{t('أدق مكان متوفر — واتساب مش بيبعت IP أو GPS')}</Text>
                     </View>
                     {data.pins.slice(0, MAX_SECTION_ROWS).map((p) => (
                       <PinRow key={p.id} p={p} />
                     ))}
                     {data.pins.length > MAX_SECTION_ROWS ? (
-                      <Text style={[styles.moreNote, dark && dl.moreNote]}>+{data.pins.length - MAX_SECTION_ROWS} دبوس آخر — القائمة الكاملة على لوحة الويب</Text>
+                      <Text style={[styles.moreNote, dark && dl.moreNote]}>+{data.pins.length - MAX_SECTION_ROWS} {t('دبوس آخر — القائمة الكاملة على لوحة الويب')}</Text>
                     ) : null}
                   </View>
                 ) : null}
@@ -222,7 +231,7 @@ export const OriginsScreen: React.FC<OriginsScreenProps> = ({ onBack }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F0F2F5' },
   pillsRow: { flexDirection: 'row-reverse', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
   statsRow: { flexDirection: 'row-reverse', gap: 6, paddingHorizontal: 14, paddingBottom: 10 },
@@ -300,7 +309,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   safeArea: { backgroundColor: ChatDark.bg },
   row: { backgroundColor: ChatDark.surface },
   rank: { color: ChatDark.meta },

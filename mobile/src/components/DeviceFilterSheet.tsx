@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { SessionDevice } from '../types/crm';
+import { t, tf, useDirStyles } from '../services/i18n';
 
 interface DeviceFilterSheetProps {
   visible: boolean;
@@ -32,6 +33,8 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
   onSelect,
   onClose,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const pick = (id: number | null) => {
     onSelect(id);
@@ -57,7 +60,7 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
         </View>
         <View style={styles.rowBody}>
           <Text style={[styles.rowTitle, dark && dl.rowTitle, active && styles.rowTitleActive]} numberOfLines={1}>
-            {isAll ? 'كل الأجهزة' : item!.device_name || `جهاز ${item!.id}`}
+            {isAll ? t('كل الأجهزة') : item!.device_name || tf('جهاز {}', item!.id)}
           </Text>
           {!isAll && item!.phone_number ? (
             <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>
@@ -83,7 +86,7 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
       <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose}>
         <View style={[styles.sheet, dark && dl.sheet]}>
           <View style={[styles.grabber, dark && dl.grabber]} />
-          <Text style={[styles.title, dark && dl.title]}>فلترة حسب الجهاز</Text>
+          <Text style={[styles.title, dark && dl.title]}>{t('فلترة حسب الجهاز')}</Text>
           <FlatList
             data={[null, ...devices]}
             keyExtractor={(d) => String(d?.id ?? 'all')}
@@ -97,7 +100,7 @@ export const DeviceFilterSheet: React.FC<DeviceFilterSheetProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
@@ -175,7 +178,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   grabber: { backgroundColor: ChatDark.hairline },
   title: { color: ChatDark.text },

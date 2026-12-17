@@ -21,6 +21,7 @@ import Animated, { useSharedValue } from 'react-native-reanimated';
 import { ZoomableImage } from './ZoomableImage';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
 import { ChatDark } from '../constants/theme';
+import { dirIcon, dirStyles, isRTL, locale, t, tf, useDirStyles } from '../services/i18n';
 
 export interface GalleryMediaItem {
   id: string | number;
@@ -51,6 +52,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   onClose,
   onOpenItemContext,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const filmstripRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -121,7 +123,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
   const renderPage = useCallback(
     ({ item, index }: { item: GalleryMediaItem; index: number }) => (
-      <View style={styles.page}>
+      <View style={dirStyles(baseStyles).page}>
         {item.kind === 'image' ? (
           <ZoomableImage uri={item.uri} showControls onScaleChange={handleScaleChange} />
         ) : (
@@ -190,7 +192,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     if (!ts) return '';
     try {
       const d = new Date(ts);
-      return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
     } catch {
       return '';
     }
@@ -211,23 +213,23 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
         <Animated.View style={[styles.backdrop, containerStyle]}>
           <View style={[styles.headerBar, { paddingTop: Math.max(insets.top + 8, 18) }]}>
             <TouchableOpacity onPress={onClose} style={styles.headerBtn} hitSlop={12}>
-              <Ionicons name="arrow-forward" size={23} color="#FFFFFF" />
+              <Ionicons name={dirIcon('arrow-forward', 'arrow-back')} size={23} color="#FFFFFF" />
             </TouchableOpacity>
 
             <View style={styles.headerInfo}>
               <Text style={styles.headerTitle} numberOfLines={1}>
-                {currentItem.senderName || 'الوسائط'}
+                {currentItem.senderName || t('الوسائط')}
               </Text>
               <Text style={styles.headerSub}>
                 {formatTime(currentItem.timestamp)}{' '}
-                {items.length > 1 ? `• (${clampedIndex + 1} من ${items.length})` : ''}
+                {items.length > 1 ? tf('• ({} من {})', clampedIndex + 1, items.length) : ''}
               </Text>
             </View>
 
             {onOpenItemContext ? (
               <TouchableOpacity
                 onPress={() => onOpenItemContext(currentItem)}
-                style={[styles.headerBtn, { marginLeft: 8 }]}
+                style={[styles.headerBtn, isRTL() ? { marginLeft: 8 } : { marginRight: 8 }]}
                 hitSlop={12}
               >
                 <Ionicons name="chatbox-ellipses-outline" size={21} color="#FFFFFF" />
@@ -251,15 +253,15 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 color={saveNote === 'ok' ? '#4ADE80' : '#F87171'}
               />
               <Text style={styles.saveToastText}>
-                {saveNote === 'ok' ? 'اتحفظ في المعرض' : 'تعذر الحفظ'}
+                {saveNote === 'ok' ? t('اتحفظ في المعرض') : t('تعذر الحفظ')}
               </Text>
             </View>
           ) : null}
 
           <View style={styles.stage}>
-            {/* Page order is the gallery order: items run old → new, and the
-                pager flips itself under RTL so "next" always follows the
-                reading direction — no buttons needed. */}
+            {/* Page order is the gallery order: items run old → new. The
+                pager is physical (L→R) in both languages — direction comes
+                from useDirStyles on the chrome around it, not the pages. */}
             <FlatList
               ref={pagerRef}
               key={`pager-${initialIndex}-${items.length}`}
@@ -336,6 +338,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 };
 
 const FullscreenVideo: React.FC<{ uri: string; active: boolean }> = ({ uri, active }) => {
+  const styles = useDirStyles(baseStyles);
   const player = useVideoPlayer(uri, (p) => {
     p.play();
   });
@@ -348,7 +351,7 @@ const FullscreenVideo: React.FC<{ uri: string; active: boolean }> = ({ uri, acti
   return <VideoView player={player} style={styles.mediaVideo} contentFit="contain" nativeControls />;
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   gestureRoot: {
     flex: 1,
   },

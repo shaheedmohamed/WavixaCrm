@@ -28,6 +28,7 @@ import {
   MediaEditSpec,
   TextOverlayItem,
 } from '../types/crm';
+import { isRTL, t, useDirStyles } from '../services/i18n';
 
 export interface PendingMedia {
   uri: string;
@@ -63,9 +64,9 @@ const PALETTE = [
 ];
 
 const BRUSH_WIDTHS: { label: string; ratio: number; dot: number }[] = [
-  { label: 'رفيع', ratio: 0.008, dot: 6 },
-  { label: 'متوسط', ratio: 0.015, dot: 10 },
-  { label: 'عريض', ratio: 0.026, dot: 15 },
+  { label: t('رفيع'), ratio: 0.008, dot: 6 },
+  { label: t('متوسط'), ratio: 0.015, dot: 10 },
+  { label: t('عريض'), ratio: 0.026, dot: 15 },
 ];
 
 type EditorTool = 'none' | 'crop' | 'draw' | 'text' | 'emoji';
@@ -174,6 +175,7 @@ const MediaComposerBody: React.FC<{
   onClose: () => void;
   onSend: (caption: string, editSpec: MediaEditSpec | null) => void;
 }> = ({ media, recipientName, queueIndex = 0, queueLength = 0, onClose, onSend }) => {
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [caption, setCaption] = useState('');
   const [activeTool, setActiveTool] = useState<EditorTool>('none');
@@ -480,7 +482,7 @@ const MediaComposerBody: React.FC<{
         {queueLength > 1 && (
           <View style={styles.queueBadge}>
             <Text style={styles.queueBadgeText}>
-              {queueIndex + 1} من {queueLength}
+              {queueIndex + 1} {t('من')} {queueLength}
             </Text>
           </View>
         )}
@@ -500,7 +502,7 @@ const MediaComposerBody: React.FC<{
                   }}
                 >
                   <Ionicons name="checkmark" size={18} color="#FFFFFF" />
-                  <Text style={styles.toolPillText}>تطبيق القص</Text>
+                  <Text style={styles.toolPillText}>{t('تطبيق القص')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity style={styles.topCircleBtn} onPress={handleRotate90}>
@@ -600,7 +602,7 @@ const MediaComposerBody: React.FC<{
                 color="#FFFFFF"
               />
               <Text style={styles.toolPillText}>
-                {muteVideoAudio ? 'الصوت مكتوم' : 'صوت الفيديو مفعل'}
+                {muteVideoAudio ? t('الصوت مكتوم') : t('صوت الفيديو مفعل')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -615,8 +617,8 @@ const MediaComposerBody: React.FC<{
             contentContainerStyle={styles.subToolbarScroll}
           >
             {[
-              { label: 'حر', ratio: null },
-              { label: '1:1 مربع', ratio: 1 },
+              { label: t('حر'), ratio: null },
+              { label: t('1:1 مربع'), ratio: 1 },
               { label: '4:3', ratio: 4 / 3 },
               { label: '16:9', ratio: 16 / 9 },
               { label: '9:16', ratio: 9 / 16 },
@@ -660,7 +662,7 @@ const MediaComposerBody: React.FC<{
                 style={styles.clearStrokesBtn}
                 onPress={() => setStrokes([])}
               >
-                <Text style={styles.clearStrokesText}>مسح الكل</Text>
+                <Text style={styles.clearStrokesText}>{t('مسح الكل')}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -829,7 +831,7 @@ const MediaComposerBody: React.FC<{
         <View style={styles.textEditorOverlay}>
           <View style={[styles.textEditorHeader, { paddingTop: Math.max(insets.top + 8, 20) }]}>
             <TouchableOpacity style={styles.textDoneBtn} onPress={confirmTextModal}>
-              <Text style={styles.textDoneLabel}>تم</Text>
+              <Text style={styles.textDoneLabel}>{t('تم')}</Text>
             </TouchableOpacity>
 
             <View style={styles.textStyleControls}>
@@ -844,10 +846,10 @@ const MediaComposerBody: React.FC<{
                 <MaterialCommunityIcons name="format-color-highlight" size={20} color="#FFFFFF" />
                 <Text style={styles.bgStyleToggleText}>
                   {draftTextBg === 'dark'
-                    ? 'خلفية داكنة'
+                    ? t('خلفية داكنة')
                     : draftTextBg === 'solid'
-                      ? 'خلفية ملونة'
-                      : 'بدون خلفية'}
+                      ? t('خلفية ملونة')
+                      : t('بدون خلفية')}
                 </Text>
               </TouchableOpacity>
 
@@ -900,7 +902,7 @@ const MediaComposerBody: React.FC<{
                     fontSize: Math.round(draftTextSize * 460),
                   },
                 ]}
-                placeholder="اكتب نصاً على الصورة..."
+                placeholder={t('اكتب نصاً على الصورة...')}
                 placeholderTextColor="rgba(255,255,255,0.5)"
                 value={draftText}
                 onChangeText={setDraftText}
@@ -949,19 +951,19 @@ const MediaComposerBody: React.FC<{
           <View style={styles.captionBar}>
             <TextInput
               style={styles.captionInput}
-              placeholder="أضف تعليقاً..."
+              placeholder={t('أضف تعليقاً...')}
               placeholderTextColor="#94A3B8"
               value={caption}
               onChangeText={setCaption}
               multiline
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
             />
             <TouchableOpacity style={styles.sendFab} onPress={handleSend} activeOpacity={0.85}>
               <Ionicons
                 name="send"
                 size={19}
                 color="#FFFFFF"
-                style={{ transform: [{ scaleX: -1 }] }}
+                style={isRTL() ? { transform: [{ scaleX: -1 }] } : undefined}
               />
             </TouchableOpacity>
           </View>
@@ -1123,6 +1125,7 @@ const DraggableTextSticker: React.FC<{
   onDragStart?: () => void;
   onDragEnd?: (nx: number, ny: number, moved: boolean) => void;
 }> = ({ item, boxWidth, boxHeight, minDim, disabled, onMove, onTap, onDragStart, onDragEnd }) => {
+  const styles = useDirStyles(baseStyles);
   const ctxRef = useRef({
     item,
     boxWidth,
@@ -1393,6 +1396,7 @@ const InteractiveCropOverlay: React.FC<{
   boxHeight: number;
   onChange: (next: CropRect) => void;
 }> = ({ crop, boxWidth, boxHeight, onChange }) => {
+  const styles = useDirStyles(baseStyles);
   const cropCtxRef = useRef({
     crop,
     boxWidth,
@@ -1592,6 +1596,7 @@ const VideoTrimPreview: React.FC<{
   onDurationLoaded,
   onChangeTrim,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const [playing, setPlaying] = useState(true);
   const [currentSec, setCurrentSec] = useState(0);
   const [barWidth, setBarWidth] = useState(280);
@@ -1759,7 +1764,7 @@ const VideoTrimPreview: React.FC<{
               {formatAudioSeconds(trimStart)} - {formatAudioSeconds(effectiveEnd)}
             </Text>
             <Text style={styles.trimMetaHighlight}>
-              المدة المحددة: {formatAudioSeconds(clipLen)}
+              {t('المدة المحددة:')} {formatAudioSeconds(clipLen)}
               {estimatedBytes ? ` • ${formatBytes(estimatedBytes)}` : ''}
             </Text>
           </View>
@@ -1804,6 +1809,7 @@ const VideoTrimPreview: React.FC<{
 };
 
 const DocumentPreviewCard: React.FC<{ media: PendingMedia }> = ({ media }) => {
+  const styles = useDirStyles(baseStyles);
   const info = docInfo({
     media_meta: { fileName: media.name },
     media_mime_type: media.mimeType,
@@ -1819,7 +1825,7 @@ const DocumentPreviewCard: React.FC<{ media: PendingMedia }> = ({ media }) => {
         <Text style={styles.docHeroExt}>{info.ext}</Text>
       </View>
       <Text style={styles.docHeroName} numberOfLines={2}>
-        {media.name || 'مستند'}
+        {media.name || t('مستند')}
       </Text>
       <Text style={styles.docHeroSub}>
         {info.ext}
@@ -1829,7 +1835,7 @@ const DocumentPreviewCard: React.FC<{ media: PendingMedia }> = ({ media }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: ChatDark.bg,

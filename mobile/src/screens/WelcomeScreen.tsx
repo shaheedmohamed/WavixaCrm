@@ -27,6 +27,7 @@ import ReAnimated, {
 } from 'react-native-reanimated';
 import { useAuth } from '../context/AuthContext';
 import { Colors, ChatDark} from '../constants/theme';
+import { dirIcon, t, useDirStyles } from '../services/i18n';
 
 interface WelcomeScreenProps {
   onContinue: () => void;
@@ -52,6 +53,8 @@ const Reveal: React.FC<{
 };
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { user, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
@@ -95,7 +98,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
     width: interpolate(countdown.value, [0, 1], [0, PROGRESS_WIDTH], Extrapolation.CLAMP),
   }));
 
-  const roleLabel = isAgent ? 'موظف خدمة العملاء' : 'مدير النظام';
+  const roleLabel = isAgent ? t('موظف خدمة العملاء') : t('مدير النظام');
   const firstName = user?.name?.trim().split(/\s+/)[0];
 
   return (
@@ -137,10 +140,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
 
           {/* Greeting */}
           <Reveal progress={intro} at={0.22}>
-            <Text style={styles.greeting}>أهلاً بك</Text>
+            <Text style={styles.greeting}>{t('أهلاً بك')}</Text>
           </Reveal>
           <Reveal progress={intro} at={0.3}>
-            <Text style={styles.userName}>{user?.name || 'فريق CareBot'}</Text>
+            <Text style={styles.userName}>{user?.name || t('فريق CareBot')}</Text>
           </Reveal>
 
           {/* Role chip */}
@@ -158,7 +161,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
           {isAgent && user?.max_active_chats ? (
             <Reveal progress={intro} at={0.54}>
               <Text style={styles.caption}>
-                تقدر تتابع حتى {user.max_active_chats} محادثة في نفس الوقت
+                {t('تقدر تتابع حتى')} {user.max_active_chats} {t('محادثة في نفس الوقت')}
               </Text>
             </Reveal>
           ) : null}
@@ -171,8 +174,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
             onPress={() => finish()}
             activeOpacity={0.85}
           >
-            <Ionicons name="arrow-back" size={18} color={Colors.headerBg} />
-            <Text style={styles.continueText}>الدخول إلى المحادثات</Text>
+            <Ionicons name={dirIcon('arrow-back', 'arrow-forward')} size={18} color={Colors.headerBg} />
+            <Text style={styles.continueText}>{t('الدخول إلى المحادثات')}</Text>
           </TouchableOpacity>
 
           {/* Auto-advance progress */}
@@ -185,7 +188,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onContinue }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
   },
@@ -335,7 +338,7 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   continueButton: { backgroundColor: ChatDark.surface },
   progressFill: { backgroundColor: ChatDark.surface },
 });

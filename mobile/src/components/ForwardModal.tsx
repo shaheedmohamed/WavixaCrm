@@ -19,6 +19,7 @@ import { requestOpenConversation } from '../services/pushNav';
 import { Conversation, Message } from '../types/crm';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 interface ForwardModalProps {
   visible: boolean;
@@ -41,6 +42,8 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   currentConversationId,
   onClose,
 }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -104,7 +107,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   const title = (c: Conversation) =>
     c.contact_name ||
     (c.contact_username ? `@${c.contact_username}` : null) ||
-    (c.contact_phone ? `+${c.contact_phone}` : 'عميل واتساب');
+    (c.contact_phone ? `+${c.contact_phone}` : t('عميل واتساب'));
 
   const isSelected = (id: number) => selected.some((c) => c.id === id);
 
@@ -140,10 +143,10 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             : [...prev, conv]
         );
       } else {
-        Alert.alert('فشل', res?.message || 'تعذر بدء المحادثة مع هذا الرقم');
+        Alert.alert(t('فشل'), res?.message || t('تعذر بدء المحادثة مع هذا الرقم'));
       }
     } catch (e: any) {
-      Alert.alert('فشل', e.response?.data?.message || 'تعذر بدء المحادثة مع هذا الرقم');
+      Alert.alert(t('فشل'), e.response?.data?.message || t('تعذر بدء المحادثة مع هذا الرقم'));
     } finally {
       setStarting(false);
     }
@@ -173,14 +176,14 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
           for (const r of res.results || []) {
             if (r.success) okConvs.add(r.conversation_id);
             else if (!errors.has(r.conversation_id)) {
-              errors.set(r.conversation_id, r.error || 'خطأ غير معروف');
+              errors.set(r.conversation_id, r.error || t('خطأ غير معروف'));
             }
           }
           if (!res.success && !(res.results || []).length) {
-            for (const id of ids) errors.set(id, res.message || 'فشل التحويل');
+            for (const id of ids) errors.set(id, res.message || t('فشل التحويل'));
           }
         } catch (e: any) {
-          const msg = e.response?.data?.message || 'فشل التحويل';
+          const msg = e.response?.data?.message || t('فشل التحويل');
           for (const id of ids) errors.set(id, msg);
         }
       }
@@ -214,13 +217,13 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
           return;
         }
         Alert.alert(
-          'تم',
-          `تمت إعادة التوجيه إلى ${okConvs.size} محادثة` +
-            (errLines.length ? `\n\nفشل إلى:\n${errLines.join('\n')}` : '')
+          t('تم'),
+          tf('تمت إعادة التوجيه إلى {} محادثة', okConvs.size) +
+            (errLines.length ? tf('\n\nفشل إلى:\n{}', errLines.join('\n')) : '')
         );
         onClose();
       } else {
-        Alert.alert('فشل', errors.values().next().value || 'تعذر إعادة التوجيه');
+        Alert.alert(t('فشل'), errors.values().next().value || t('تعذر إعادة التوجيه'));
       }
     } finally {
       setSending(false);
@@ -240,7 +243,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
           <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <Ionicons name="close" size={22} color={dark ? ChatDark.text : '#111B21'} />
           </TouchableOpacity>
-          <Text style={[styles.title, dark && dl.title]}>إعادة توجيه إلى...</Text>
+          <Text style={[styles.title, dark && dl.title]}>{t('إعادة توجيه إلى...')}</Text>
           {selected.length > 0 ? (
             <Text style={[styles.count, dark && dl.count]}>{selected.length}</Text>
           ) : null}
@@ -250,11 +253,11 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
           <Ionicons name="search" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
           <TextInput
             style={[styles.search, dark && dl.search]}
-            placeholder="ابحث في المحادثات أو اكتب رقم..."
+            placeholder={t('ابحث في المحادثات أو اكتب رقم...')}
             placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
             value={search}
             onChangeText={setSearch}
-            textAlign="right"
+            textAlign={isRTL() ? 'right' : 'left'}
           />
         </View>
 
@@ -278,7 +281,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
                     <Ionicons name="person-add" size={20} color={Colors.primary} />
                   </View>
                   <View style={styles.rowInfo}>
-                    <Text style={[styles.rowTitle, dark && dl.rowTitle]} numberOfLines={1}>إرسال إلى رقم جديد</Text>
+                    <Text style={[styles.rowTitle, dark && dl.rowTitle]} numberOfLines={1}>{t('إرسال إلى رقم جديد')}</Text>
                     <Text style={[styles.rowSub, dark && dl.rowSub]} numberOfLines={1}>+{phoneQuery}</Text>
                   </View>
                   {starting ? (
@@ -293,7 +296,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
               <View style={styles.empty}>
                 <MaterialCommunityIcons name="chat-outline" size={44} color={dark ? ChatDark.meta : '#8696A0'} />
                 <Text style={[styles.emptyText, dark && dl.emptyText]}>
-                  {search.trim() ? 'لا توجد نتائج' : 'لا توجد محادثات'}
+                  {search.trim() ? t('لا توجد نتائج') : t('لا توجد محادثات')}
                 </Text>
               </View>
             }
@@ -325,11 +328,11 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             <Ionicons name="create-outline" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
             <TextInput
               style={[styles.noteInput, dark && dl.noteInput]}
-              placeholder="رسالة إضافية مع التحويل (اختياري) — مثل كود الأوردر"
+              placeholder={t('رسالة إضافية مع التحويل (اختياري) — مثل كود الأوردر')}
               placeholderTextColor={dark ? ChatDark.meta : '#8696A0'}
               value={note}
               onChangeText={setNote}
-              textAlign="right"
+              textAlign={isRTL() ? 'right' : 'left'}
               maxLength={500}
               editable={!sending}
             />
@@ -350,7 +353,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <Text style={styles.sendBtnText}>
-              تحويل{selected.length ? ` (${selected.length})` : ''}
+              {t('تحويل')}{selected.length ? ` (${selected.length})` : ''}
             </Text>
           )}
         </TouchableOpacity>
@@ -359,7 +362,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
@@ -500,7 +503,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن»
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   container: { backgroundColor: ChatDark.bg },
   header: { borderBottomColor: ChatDark.hairline },
   title: { color: ChatDark.text },

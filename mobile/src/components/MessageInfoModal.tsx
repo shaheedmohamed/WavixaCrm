@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Message } from '../types/crm';
 import { ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, useDirStyles } from '../services/i18n';
 
 const toDate = (v: string | number | null | undefined): Date | null => {
   if (v == null) return null;
@@ -27,15 +28,15 @@ const fmtDay = (d: Date) =>
 const fmtStamp = (d: Date | null) => (d ? `${fmtTime(d)} — ${fmtDay(d)}` : '—');
 
 const STATUS_LABEL: Record<string, string> = {
-  pending: 'قيد الإرسال (لم يخرج من التطبيق بعد)',
-  queued: 'في طابور الإرسال (لم يخرج من الخادم بعد)',
-  processing: 'جاري الإرسال إلى واتساب',
-  retrying: 'جاري إعادة المحاولة',
-  ambiguous: 'معلّق — جاري التحقق من الوصول لواتساب',
-  sent: 'تم الإرسال لخادم واتساب (في انتظار وصوله لهاتف العميل)',
-  delivered: 'تم التوصيل لهاتف العميل',
-  read: 'تمت القراءة',
-  failed: 'فشل الإرسال',
+  pending: t('قيد الإرسال (لم يخرج من التطبيق بعد)'),
+  queued: t('في طابور الإرسال (لم يخرج من الخادم بعد)'),
+  processing: t('جاري الإرسال إلى واتساب'),
+  retrying: t('جاري إعادة المحاولة'),
+  ambiguous: t('معلّق — جاري التحقق من الوصول لواتساب'),
+  sent: t('تم الإرسال لخادم واتساب (في انتظار وصوله لهاتف العميل)'),
+  delivered: t('تم التوصيل لهاتف العميل'),
+  read: t('تمت القراءة'),
+  failed: t('فشل الإرسال'),
 };
 
 /**
@@ -47,6 +48,8 @@ export const MessageInfoModal: React.FC<{
   message: Message | null;
   onClose: () => void;
 }> = ({ message, onClose }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
   if (!message) return null;
@@ -61,19 +64,19 @@ export const MessageInfoModal: React.FC<{
   const rows = [
     {
       icon: <Ionicons name="checkmark" size={22} color={reachedServer ? (dark ? ChatDark.meta : '#8696A0') : (dark ? ChatDark.hairline : '#C6CDD2')} />,
-      label: 'وصل لخادم واتساب',
+      label: t('وصل لخادم واتساب'),
       time: reachedServer ? fmtStamp(sentAt) : '—',
       active: reachedServer,
     },
     {
       icon: <Ionicons name="checkmark-done" size={22} color={readAt || deliveredAt ? (dark ? ChatDark.meta : '#8696A0') : (dark ? ChatDark.hairline : '#C6CDD2')} />,
-      label: 'تم التوصيل',
+      label: t('تم التوصيل'),
       time: fmtStamp(deliveredAt),
       active: !!deliveredAt,
     },
     {
       icon: <Ionicons name="checkmark-done" size={22} color={readAt ? '#53BDEB' : (dark ? ChatDark.hairline : '#C6CDD2')} />,
-      label: 'تمت القراءة',
+      label: t('تمت القراءة'),
       time: fmtStamp(readAt),
       active: !!readAt,
     },
@@ -81,10 +84,10 @@ export const MessageInfoModal: React.FC<{
 
   const previewText =
     message.message ||
-    ({ image: '📷 صورة', video: '🎥 فيديو', audio: '🎵 صوت', voice: '🎵 تسجيل صوتي', document: '📄 ملف', sticker: 'ملصق' } as Record<string, string>)[
+    ({ image: t('📷 صورة'), video: t('🎥 فيديو'), audio: t('🎵 صوت'), voice: t('🎵 تسجيل صوتي'), document: t('📄 ملف'), sticker: t('ملصق') } as Record<string, string>)[
       String(message.message_type)
     ] ||
-    'رسالة';
+    t('رسالة');
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -94,7 +97,7 @@ export const MessageInfoModal: React.FC<{
           onPress={() => {}}
         >
           <View style={[styles.grabber, dark && dl.grabber]} />
-          <Text style={[styles.title, dark && dl.title]}>معلومات الرسالة</Text>
+          <Text style={[styles.title, dark && dl.title]}>{t('معلومات الرسالة')}</Text>
 
           {/* Mini bubble preview */}
           <View style={styles.bubbleWrap}>
@@ -127,8 +130,8 @@ export const MessageInfoModal: React.FC<{
               <Text style={[styles.failedText, status === 'ambiguous' && { color: '#D97706' }]}>
                 {message.error_message ||
                   (status === 'ambiguous'
-                    ? 'الرسالة في انتظار التأكد من خادم واتساب'
-                    : 'فشل الإرسال — الرسالة لم تصل لخادم واتساب')}
+                    ? t('الرسالة في انتظار التأكد من خادم واتساب')
+                    : t('فشل الإرسال — الرسالة لم تصل لخادم واتساب'))}
               </Text>
             </View>
           )}
@@ -137,14 +140,14 @@ export const MessageInfoModal: React.FC<{
             <View style={styles.failedRow}>
               <MaterialCommunityIcons name="delete-outline" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
               <Text style={[styles.failedText, { color: dark ? ChatDark.meta : '#8696A0' }]}>
-                حُذفت للجميع {fmtStamp(toDate(message.revoked_at as any))}
+                {t('حُذفت للجميع')} {fmtStamp(toDate(message.revoked_at as any))}
               </Text>
             </View>
           ) : null}
 
           <View style={[styles.statusLine, dark && dl.statusLine]}>
             <Text style={[styles.statusText, dark && dl.statusText]}>
-              الحالة الحالية: {STATUS_LABEL[status] || status}
+              {t('الحالة الحالية:')} {STATUS_LABEL[status] || status}
             </Text>
           </View>
         </Pressable>
@@ -153,7 +156,7 @@ export const MessageInfoModal: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -254,7 +257,7 @@ const styles = StyleSheet.create({
 
 
 // «الوضع الداكن» — الميني بابل بياخد لون الفقاعة الصادرة الداكنة زي الشات.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   sheet: { backgroundColor: ChatDark.surface },
   grabber: { backgroundColor: ChatDark.hairline },
   title: { color: ChatDark.text },

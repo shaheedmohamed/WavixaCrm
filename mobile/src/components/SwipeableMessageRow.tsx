@@ -13,6 +13,7 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import { Message } from '../types/crm';
 import { ChatDark, Colors } from '../constants/theme';
+import { useDirStyles } from '../services/i18n';
 
 interface SwipeableMessageRowProps {
   message: Message;
@@ -42,6 +43,7 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
   dark = false,
   children,
 }) => {
+  const styles = useDirStyles(baseStyles);
   const translateX = useSharedValue(0);
   const triggered = useSharedValue(false);
   const messageRef = useRef(message);
@@ -172,7 +174,7 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrapper: {
     position: 'relative',
     justifyContent: 'center',
