@@ -38,6 +38,7 @@ import { statusMediaSrc, resolveUrl } from '../services/media';
 import { chatService } from '../services/chatService';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
 import { StatusViewersSheet } from './StatusViewersSheet';
+import { dirIcon, isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 const IMAGE_DURATION = 5000;
@@ -71,19 +72,19 @@ const fmtTime = (iso?: string | null): string => {
       d.getFullYear() === now.getFullYear();
     let h = d.getHours();
     const m = String(d.getMinutes()).padStart(2, '0');
-    const ap = h >= 12 ? 'م' : 'ص';
+    const ap = h >= 12 ? t('م') : t('ص');
     h = h % 12 || 12;
-    const t = `${h}:${m} ${ap}`;
-    if (sameDay) return `اليوم ${t}`;
+    const stamp = `${h}:${m} ${ap}`;
+    if (sameDay) return tf('اليوم {}', stamp);
     const yesterday = new Date(now.getTime() - 86400000);
     if (
       d.getDate() === yesterday.getDate() &&
       d.getMonth() === yesterday.getMonth() &&
       d.getFullYear() === yesterday.getFullYear()
     ) {
-      return `أمس ${t}`;
+      return tf('أمس {}', stamp);
     }
-    return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} ${t}`;
+    return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()} ${stamp}`;
   } catch {
     return '';
   }
@@ -104,6 +105,8 @@ const ProgressBar: React.FC<{
   sv: SharedValue<number>;
   dark: boolean;
 }> = ({ filled, active, sv, dark }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const fill = useAnimatedStyle(() => ({
     width: active ? `${Math.min(sv.value, 1) * 100}%` : `${filled * 100}%`,
   }));
@@ -120,6 +123,7 @@ const StatusVideo: React.FC<{
   onEnd: () => void;
   onProgress: (p: number) => void;
 }> = ({ uri, paused, onEnd, onProgress }) => {
+  const styles = useDirStyles(baseStyles);
   const ended = useRef(false);
   const player = useVideoPlayer(uri, (p) => {
     p.loop = false;
@@ -144,13 +148,13 @@ const StatusVideo: React.FC<{
 
   // Progress bar follows real playback (was hard 100% before).
   useEffect(() => {
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       try {
         const d = player.duration;
         if (d > 0) onProgress(Math.min(player.currentTime / d, 1));
       } catch {}
     }, 250);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [player, onProgress]);
 
   return (
@@ -174,6 +178,7 @@ const StatusVoice: React.FC<{
   onEnd: () => void;
   onProgress: (p: number) => void;
 }> = ({ uri, paused, onEnd, onProgress }) => {
+  const styles = useDirStyles(baseStyles);
   const playerRef = useRef<AudioPlayer | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -186,7 +191,7 @@ const StatusVoice: React.FC<{
       void setAudioModeAsync({ playsInSilentMode: true });
       player.play();
     } catch {}
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       const p = playerRef.current;
       if (!p) return;
       if (!cancelled) setReady(true);
@@ -200,7 +205,7 @@ const StatusVoice: React.FC<{
     }, 250);
     return () => {
       cancelled = true;
-      clearInterval(t);
+      clearInterval(timer);
       try {
         player?.pause();
         player?.remove();
@@ -250,6 +255,10 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 }) => {
   // The active ring — swaps when a finished ring hands over to the next
   // contact (WhatsApp's continuous playback).
+  // tapPrev/tapNext are physical zones (right = next in every language —
+  // the comment above them says WhatsApp never mirrors that), so the
+  // left/right anchors must not be swapped by the LTR mirror.
+  const styles = useDirStyles(baseStyles, { skip: ['tapPrev', 'tapNext'] });
   const [activeGroup, setActiveGroup] = useState<StatusGroup | null>(group);
   const items = useMemo(
     () => (activeGroup ? [...activeGroup.items].reverse() : []),
@@ -426,13 +435,13 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
       .then((res) => {
         if (res?.success) {
           setReplyText('');
-          setReactToast('تم إرسال الرد');
+          setReactToast(t('تم إرسال الرد'));
           setTimeout(() => setReactToast(''), 1800);
         } else {
-          Alert.alert('خطأ', res?.message || 'فشل إرسال الرد');
+          Alert.alert(t('خطأ'), res?.message || t('فشل إرسال الرد'));
         }
       })
-      .catch(() => Alert.alert('خطأ', 'فشل إرسال الرد'))
+      .catch(() => Alert.alert(t('خطأ'), t('فشل إرسال الرد')))
       .finally(() => setSendingReply(false));
   }, [replyText, current, sendingReply]);
 
@@ -453,7 +462,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
       const next = currentReaction === emoji ? '' : emoji;
       setReactions((r) => ({ ...r, [current.id]: next }));
       chatService.reactStatus(current.id, next).catch(() => {});
-      setReactToast(next ? `أرسلت ${next}` : 'تمت إزالة التفاعل');
+      setReactToast(next ? tf('أرسلت {}', next) : t('تمت إزالة التفاعل'));
       setTimeout(() => setReactToast(''), 1200);
     },
     [current, currentReaction]
@@ -518,10 +527,10 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   const confirmDeleteOwn = useCallback(() => {
     if (!current?.is_mine) return;
-    Alert.alert('حذف الحالة', 'سيتم حذف هذه الحالة لدى الجميع', [
-      { text: 'إلغاء', style: 'cancel' },
+    Alert.alert(t('حذف الحالة'), t('سيتم حذف هذه الحالة لدى الجميع'), [
+      { text: t('إلغاء'), style: 'cancel' },
       {
-        text: 'حذف',
+        text: t('حذف'),
         style: 'destructive',
         onPress: () => {
           chatService.deleteStatus(current.id).catch(() => {});
@@ -529,7 +538,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
           goNext();
         },
       },
-      { text: 'إعادة توجيه', onPress: () => onForward?.(current) },
+      { text: t('إعادة توجيه'), onPress: () => onForward?.(current) },
     ]);
   }, [current, goNext, onForward]);
 
@@ -634,7 +643,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
           <View style={styles.headerRow}>
             <Pressable onPress={onClose} hitSlop={12} style={styles.backBtn}>
-              <Ionicons name="chevron-forward" size={26} color="#FFFFFF" />
+              <Ionicons name={dirIcon('chevron-forward', 'chevron-back')} size={26} color="#FFFFFF" />
             </Pressable>
             <View style={styles.avatar}>
               {avatarUri ? (
@@ -651,7 +660,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
                 {isDeleted && (
                   <View style={styles.deletedBadge}>
                     <Ionicons name="trash" size={9} color="#FFFFFF" />
-                    <Text style={styles.deletedBadgeText}>محذوفة</Text>
+                    <Text style={styles.deletedBadgeText}>{t('محذوفة')}</Text>
                   </View>
                 )}
               </View>
@@ -678,7 +687,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
                 {viewerCount === null ? '…' : `${viewerCount}`}
               </Text>
             </TouchableOpacity>
-            <Text style={styles.mineHint}>حالتي</Text>
+            <Text style={styles.mineHint}>{t('حالتي')}</Text>
           </View>
         ) : (
           <KeyboardAvoidingView
@@ -700,7 +709,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
             <View style={styles.replyRow}>
               <TextInput
                 style={styles.replyInput}
-                placeholder="رد…"
+                placeholder={t('رد…')}
                 placeholderTextColor="rgba(255,255,255,0.6)"
                 value={replyText}
                 onChangeText={setReplyText}
@@ -708,7 +717,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
                 onBlur={() => setPaused(false)}
                 onSubmitEditing={sendReply}
                 returnKeyType="send"
-                textAlign="right"
+                textAlign={isRTL() ? 'right' : 'left'}
               />
               <TouchableOpacity
                 style={[styles.heartBtn, currentReaction === '❤️' && styles.heartActive]}
@@ -756,7 +765,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   gestureRoot: {
     flex: 1,
   },
@@ -1014,6 +1023,6 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   barFill: { backgroundColor: ChatDark.surface },
 });

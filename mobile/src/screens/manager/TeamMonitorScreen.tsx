@@ -27,8 +27,8 @@ import { Colors, ChatDark} from '../../constants/theme';
 import { dirStyles, t, tf, useDirStyles } from '../../services/i18n';
 
 type Period = 'today' | '7d' | '30d' | 'all';
-const PERIODS: { key: Period; label: string }[] = [
-  { key: 'today', label: t('اليوم') },
+const periodOptions = (): { key: Period; label: string }[] => 
+  [{ key: 'today', label: t('اليوم') },
   { key: '7d', label: t('7 أيام') },
   { key: '30d', label: t('30 يوم') },
   { key: 'all', label: t('الكل') },
@@ -197,7 +197,7 @@ export const TeamMonitorScreen: React.FC<TeamMonitorScreenProps> = ({ onBack, on
       />
 
       <View style={styles.pillsRow}>
-        {PERIODS.map((p) => (
+        {periodOptions().map((p) => (
           <Pill key={p.key} label={p.label} active={period === p.key} onPress={() => setPeriod(p.key)} />
         ))}
       </View>

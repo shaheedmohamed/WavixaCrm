@@ -62,28 +62,28 @@ export const buildFilterItems = ({
     ? []
     : [{ id: 'groups' as FilterScope, label: t('المجموعات'), icon: 'account-group-outline' }];
 
-  // Work queues lead the row — agents triage «محادثاتي / جديد / بانتظار رد»
-  // all day, owners watch «بانتظار رد / جديد» first. Sinks (resolved,
-  // snoozed, archive) and custom lists trail behind.
+  // Fixed lead order (owner request): «الشاتات / محادثاتي / غير مقروءة /
+  // المكتملة» — resolved moved up from the tail so the done queue is one
+  // swipe away. Remaining queues, sinks, and custom lists trail behind.
   const base: FilterItem[] = isAgent
     ? [
         { id: 'chats', label: t('الشاتات'), icon: 'chat-outline' },
         { id: 'mine', label: t('محادثاتي'), icon: 'account-outline' },
         unreadChip,
+        { id: 'resolved' as FilterScope, label: t('المكتملة'), icon: 'check-circle-outline' },
         { id: 'unassigned', label: t('جديد / متاح'), icon: 'account-plus-outline' },
         { id: 'waiting', label: t('بانتظار رد'), icon: 'timer-sand' },
         { id: 'snoozed', label: t('مؤجلة'), icon: 'sleep' },
-        { id: 'resolved' as FilterScope, label: t('المكتملة'), icon: 'check-circle-outline' },
         favoritesChip,
         ...groupsChips,
       ]
     : [
         { id: 'chats', label: t('الشاتات'), icon: 'chat-outline' },
+        { id: 'mine', label: t('محادثاتي'), icon: 'account-outline' },
         unreadChip,
+        { id: 'resolved' as FilterScope, label: t('المكتملة'), icon: 'check-circle-outline' },
         { id: 'waiting', label: t('بانتظار رد'), icon: 'timer-sand' },
         { id: 'unassigned', label: t('جديد / متاح'), icon: 'account-plus-outline' },
-        { id: 'mine', label: t('محادثاتي'), icon: 'account-outline' },
-        { id: 'resolved' as FilterScope, label: t('المكتملة'), icon: 'check-circle-outline' },
         favoritesChip,
         ...groupsChips,
         { id: 'snoozed', label: t('مؤجلة'), icon: 'sleep' },

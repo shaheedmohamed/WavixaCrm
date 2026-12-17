@@ -27,30 +27,30 @@ interface AutoReplyScreenProps {
   onBack: () => void;
 }
 
-const TRIGGERS = [
-  { key: 'all', label: t('كل الرسائل') },
+const triggerOptions = () => 
+  [{ key: 'all', label: t('كل الرسائل') },
   { key: 'new_customer', label: t('عملاء جدد بس') },
   { key: 'outside_hours', label: t('بره مواعيد العمل') },
   { key: 'delayed', label: t('لو مفيش رد بشري') },
 ];
 
-const AI_MODELS = [
-  { key: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+const aiModels = () => 
+  [{ key: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
   { key: 'google/gemma-4-31b-it:free', label: t('Gemma 4 31B (مجاني)') },
   { key: 'google/gemma-4-26b-a4b-it:free', label: t('Gemma 4 26B (مجاني)') },
   { key: 'nvidia/nemotron-3-super-120b-a12b:free', label: t('Nemotron 3 Super (مجاني)') },
   { key: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', label: t('Nemotron 3 Nano (مجاني)') },
 ];
 
-const AI_TONES = [
-  { key: 'friendly', label: t('ودود') },
+const aiTones = () => 
+  [{ key: 'friendly', label: t('ودود') },
   { key: 'professional', label: t('احترافي') },
   { key: 'brief', label: t('مختصر') },
   { key: 'formal', label: t('رسمي') },
 ];
 
-const AI_LANGS = [
-  { key: 'auto', label: t('تلقائي') },
+const aiLangs = () => 
+  [{ key: 'auto', label: t('تلقائي') },
   { key: 'arabic', label: t('عربي فصحى') },
   { key: 'egyptian', label: t('عامية مصرية') },
   { key: 'english', label: 'English' },
@@ -296,21 +296,21 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
               ))}
               {renderField(t('نموذج الـ AI'), (
                 <View style={styles.chipsWrap}>
-                  {AI_MODELS.map((m) => (
+                  {aiModels().map((m) => (
                     <Pill key={m.key} label={m.label} active={form.ai_model === m.key} onPress={() => patchForm({ ai_model: m.key })} />
                   ))}
                 </View>
               ))}
               {renderField(t('نبرة الرد'), (
                 <View style={styles.chipsWrap}>
-                  {AI_TONES.map((t) => (
+                  {aiTones().map((t) => (
                     <Pill key={t.key} label={t.label} active={form.ai_tone === t.key} onPress={() => patchForm({ ai_tone: t.key })} />
                   ))}
                 </View>
               ))}
               {renderField(t('لغة الرد'), (
                 <View style={styles.chipsWrap}>
-                  {AI_LANGS.map((l) => (
+                  {aiLangs().map((l) => (
                     <Pill key={l.key} label={l.label} active={form.ai_language === l.key} onPress={() => patchForm({ ai_language: l.key })} />
                   ))}
                 </View>
@@ -352,7 +352,7 @@ export const AutoReplyScreen: React.FC<AutoReplyScreenProps> = ({ onBack }) => {
             <Text style={[styles.cardTitle, dark && dl.cardTitle]}>{t('إمتى يرد')}</Text>
             <Text style={[styles.cardSub, dark && dl.cardSub]}>{t('اختار حالة أو أكتر — «كل الرسائل» بتشيل الباقي')}</Text>
             <View style={styles.chipsWrap}>
-              {TRIGGERS.map((t) => (
+              {triggerOptions().map((t) => (
                 <Pill key={t.key} label={t.label} active={triggers.includes(t.key)} onPress={() => toggleTrigger(t.key)} />
               ))}
             </View>

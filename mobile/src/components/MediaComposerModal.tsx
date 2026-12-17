@@ -63,8 +63,8 @@ const PALETTE = [
   '#111B21',
 ];
 
-const BRUSH_WIDTHS: { label: string; ratio: number; dot: number }[] = [
-  { label: t('رفيع'), ratio: 0.008, dot: 6 },
+const brushWidths = (): { label: string; ratio: number; dot: number }[] => 
+  [{ label: t('رفيع'), ratio: 0.008, dot: 6 },
   { label: t('متوسط'), ratio: 0.015, dot: 10 },
   { label: t('عريض'), ratio: 0.026, dot: 15 },
 ];
@@ -268,7 +268,7 @@ const MediaComposerBody: React.FC<{
   const drawStateRef = useRef({
     activeTool,
     brushColor,
-    brushRatio: BRUSH_WIDTHS[brushWidthIdx].ratio,
+    brushRatio: brushWidths()[brushWidthIdx].ratio,
     imgW: imgBox.width,
     imgH: imgBox.height,
     livePts: [] as [number, number][],
@@ -277,7 +277,7 @@ const MediaComposerBody: React.FC<{
   useEffect(() => {
     drawStateRef.current.activeTool = activeTool;
     drawStateRef.current.brushColor = brushColor;
-    drawStateRef.current.brushRatio = BRUSH_WIDTHS[brushWidthIdx].ratio;
+    drawStateRef.current.brushRatio = brushWidths()[brushWidthIdx].ratio;
     drawStateRef.current.imgW = imgBox.width;
     drawStateRef.current.imgH = imgBox.height;
   }, [activeTool, brushColor, brushWidthIdx, imgBox.width, imgBox.height]);
@@ -638,7 +638,7 @@ const MediaComposerBody: React.FC<{
       {media.type === 'image' && activeTool === 'draw' && (
         <View style={styles.drawToolbar}>
           <View style={styles.brushSizeRow}>
-            {BRUSH_WIDTHS.map((bw, idx) => (
+            {brushWidths().map((bw, idx) => (
               <TouchableOpacity
                 key={bw.label}
                 style={[

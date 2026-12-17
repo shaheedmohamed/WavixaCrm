@@ -55,8 +55,8 @@ const GRID_GAP = 2;
 const CELL_SIZE = (SCREEN_W - GRID_GAP * (GRID_COLS + 1)) / GRID_COLS;
 const PAGE_LIMIT = 90;
 
-const TABS: { key: MediaLibraryKind; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'media', label: t('الوسائط'), icon: 'images-outline' },
+const buildTabs = (): { key: MediaLibraryKind; label: string; icon: keyof typeof Ionicons.glyphMap }[] => 
+  [{ key: 'media', label: t('الوسائط'), icon: 'images-outline' },
   { key: 'docs', label: t('المستندات'), icon: 'document-text-outline' },
   { key: 'links', label: t('الروابط'), icon: 'link-outline' },
 ];
@@ -1172,7 +1172,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
   // Same manual-activation pan the chat list uses for scope tabs — vertical
   // scrolling always wins, a deliberate horizontal pull flips the tab.
   const stepTab = useCallback((dir: number) => {
-    setTabIndex((i) => Math.max(0, Math.min(TABS.length - 1, i + dir)));
+    setTabIndex((i) => Math.max(0, Math.min(buildTabs().length - 1, i + dir)));
   }, []);
 
   const swipeGesture = Gesture.Pan()
@@ -1205,7 +1205,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
       else if (e.translationX > 24) runOnJS(stepTab)(-1);
     });
 
-  const activeTab = TABS[tabIndex].key;
+  const activeTab = buildTabs()[tabIndex].key;
 
   return (
     <View style={[styles.safeArea, dark && dl.safeArea]}>
@@ -1214,7 +1214,7 @@ export const MediaLibraryScreen: React.FC<MediaLibraryScreenProps> = ({
       {/* Header lives in the fixed shell — config published via useAppChrome. */}
 
       <View style={styles.tabBar}>
-        {TABS.map((t, i) => {
+        {buildTabs().map((t, i) => {
           const isActive = i === tabIndex;
           return (
             <TouchableOpacity

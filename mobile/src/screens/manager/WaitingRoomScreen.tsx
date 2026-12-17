@@ -40,8 +40,8 @@ const waitMeta = (mins: number): { label: string; color: string; bg: string } =>
 };
 
 /** Time-window tabs — 24h is the hard cap; nothing older ever shows. */
-const WIN_TABS = [
-  { label: t('٢٤ ساعة'), minutes: 1440 },
+const winTabs = () => 
+  [{ label: t('٢٤ ساعة'), minutes: 1440 },
   { label: t('١٢ ساعة'), minutes: 720 },
   { label: t('٤ ساعات'), minutes: 240 },
   { label: t('ساعة'), minutes: 60 },
@@ -57,7 +57,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
   const [refreshing, setRefreshing] = useState(false);
   const [pickFor, setPickFor] = useState<Conversation | null>(null);
   const [distributing, setDistributing] = useState(false);
-  const [windowMin, setWindowMin] = useState(WIN_TABS[0].minutes);
+  const [windowMin, setWindowMin] = useState(winTabs()[0].minutes);
 
   const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
     if (mode === 'refresh') setRefreshing(true);
@@ -210,7 +210,7 @@ export const WaitingRoomScreen: React.FC<WaitingRoomScreenProps> = ({ onBack, on
       />
 
       <View style={styles.tabsRow}>
-        {WIN_TABS.map((t) => {
+        {winTabs().map((t) => {
           const active = t.minutes === windowMin;
           return (
             <TouchableOpacity

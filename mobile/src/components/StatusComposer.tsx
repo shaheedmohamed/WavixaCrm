@@ -28,6 +28,7 @@ import { chatService } from '../services/chatService';
 import { resolveUrl } from '../services/media';
 import { StatusPrivacy, Conversation } from '../types/crm';
 import { useDarkMode } from '../hooks/useDarkMode';
+import { t, tf, useDirStyles } from '../services/i18n';
 
 // WhatsApp's text-status palette (the swatch row in its composer).
 const BG_COLORS = [
@@ -83,6 +84,7 @@ const VideoPreview: React.FC<{ uri: string }> = ({ uri }) => {
 };
 
 export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClose, onPosted }) => {
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [text, setText] = useState('');
   const [bgIdx, setBgIdx] = useState(0);
@@ -151,7 +153,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
     try {
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('الصلاحية مطلوبة', 'اسمح باستخدام الميكروفون لتسجيل حالة صوتية');
+        Alert.alert(t('الصلاحية مطلوبة'), t('اسمح باستخدام الميكروفون لتسجيل حالة صوتية'));
         onClose();
         return;
       }
@@ -171,7 +173,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
         });
       }, 1000);
     } catch (e: any) {
-      Alert.alert('خطأ', e?.message || 'تعذر بدء التسجيل');
+      Alert.alert(t('خطأ'), e?.message || t('تعذر بدء التسجيل'));
       onClose();
     }
   }
@@ -192,7 +194,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
       }
       const uri = recorder.uri;
       if (!uri) {
-        Alert.alert('خطأ', 'لم يتم حفظ التسجيل');
+        Alert.alert(t('خطأ'), t('لم يتم حفظ التسجيل'));
         onClose();
         return;
       }
@@ -239,10 +241,10 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
         onPosted();
         onClose();
       } else {
-        Alert.alert('خطأ', res?.message || 'فشل نشر الحالة');
+        Alert.alert(t('خطأ'), res?.message || t('فشل نشر الحالة'));
       }
     } catch (e: any) {
-      Alert.alert('خطأ', e?.response?.data?.message || e?.message || 'فشل نشر الحالة');
+      Alert.alert(t('خطأ'), e?.response?.data?.message || e?.message || t('فشل نشر الحالة'));
     } finally {
       setSending(false);
     }
@@ -250,19 +252,19 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
 
   const audienceLabel =
     audience.mode === 'contacts'
-      ? 'جهات اتصالي'
+      ? t('جهات اتصالي')
       : audience.mode === 'except'
-        ? `جهات اتصالي ما عدا ${audience.list.length}`
-        : `المشاركة مع ${audience.list.length} فقط`;
+        ? tf('جهات اتصالي ما عدا {}', audience.list.length)
+        : tf('المشاركة مع {} فقط', audience.list.length);
 
   const openAudiencePicker = () => {
-    Alert.alert('خصوصية الحالة', 'من يمكنه رؤية تحديثات حالتي؟', [
+    Alert.alert(t('خصوصية الحالة'), t('من يمكنه رؤية تحديثات حالتي؟'), [
       {
-        text: 'جهات اتصالي',
+        text: t('جهات اتصالي'),
         onPress: () => setAudience({ mode: 'contacts', list: [] }),
       },
       {
-        text: 'جهات اتصالي ما عدا…',
+        text: t('جهات اتصالي ما عدا…'),
         onPress: () => {
           setAudience((a) => ({ ...a, mode: 'except' }));
           void loadContacts();
@@ -270,14 +272,14 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
         },
       },
       {
-        text: 'المشاركة مع… فقط',
+        text: t('المشاركة مع… فقط'),
         onPress: () => {
           setAudience((a) => ({ ...a, mode: 'only' }));
           void loadContacts();
           setAudienceOpen(true);
         },
       },
-      { text: 'إلغاء', style: 'cancel' },
+      { text: t('إلغاء'), style: 'cancel' },
     ]);
   };
 
@@ -325,7 +327,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             <Ionicons name="close" size={26} color="#FFFFFF" />
           </Pressable>
           <Text style={styles.headerTitle}>
-            {isText ? 'حالة نصية' : isVoice ? 'حالة صوتية' : 'إرسال إلى حالتي'}
+            {isText ? t('حالة نصية') : isVoice ? t('حالة صوتية') : t('إرسال إلى حالتي')}
           </Text>
           <View style={{ width: 26 }} />
         </View>
@@ -337,7 +339,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
               <TextInput
                 style={[styles.textInput, FONTS[fontIdx].style]}
                 multiline
-                placeholder="اكتب حالة"
+                placeholder={t('اكتب حالة')}
                 placeholderTextColor="rgba(255,255,255,0.55)"
                 value={text}
                 onChangeText={setText}
@@ -352,9 +354,9 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             <View style={styles.voiceWrap}>
               <MaterialCommunityIcons name="microphone" size={72} color="rgba(255,255,255,0.9)" />
               <Text style={styles.voiceTimer}>
-                {recSecs} / {VOICE_MAX_SEC} ث
+                {recSecs} / {VOICE_MAX_SEC} {t('ث')}
               </Text>
-              <Text style={styles.voiceHint}>جاري التسجيل… اضغط إرسال للنشر</Text>
+              <Text style={styles.voiceHint}>{t('جاري التسجيل… اضغط إرسال للنشر')}</Text>
             </View>
           )}
 
@@ -374,7 +376,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
           {mode === 'media' && (
             <TextInput
               style={styles.captionInput}
-              placeholder="أضف تسمية توضيحية…"
+              placeholder={t('أضف تسمية توضيحية…')}
               placeholderTextColor="rgba(255,255,255,0.6)"
               value={caption}
               onChangeText={setCaption}
@@ -411,7 +413,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             {mode === 'media' && !media ? (
               <TouchableOpacity style={styles.pickBtn} onPress={pickMedia}>
                 <Ionicons name="images" size={20} color="#FFFFFF" />
-                <Text style={styles.pickText}>اختيار</Text>
+                <Text style={styles.pickText}>{t('اختيار')}</Text>
               </TouchableOpacity>
             ) : (
               <TouchableOpacity
@@ -428,7 +430,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             )}
           </View>
           {sending && uploadPct > 0 && (
-            <Text style={styles.uploadPct}>جاري الرفع {uploadPct}%</Text>
+            <Text style={styles.uploadPct}>{t('جاري الرفع')} {uploadPct}%</Text>
           )}
         </View>
 
@@ -437,7 +439,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
           <View style={styles.audSheet}>
             <View style={styles.audHeader}>
               <Text style={styles.audTitle}>
-                {audience.mode === 'except' ? 'استبعاد جهات الاتصال' : 'المشاركة مع'}
+                {audience.mode === 'except' ? t('استبعاد جهات الاتصال') : t('المشاركة مع')}
               </Text>
               <Pressable onPress={() => setAudienceOpen(false)} hitSlop={12}>
                 <Ionicons name="checkmark" size={24} color="#FFFFFF" />
@@ -445,7 +447,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             </View>
             <TextInput
               style={styles.audSearch}
-              placeholder="بحث…"
+              placeholder={t('بحث…')}
               placeholderTextColor="rgba(255,255,255,0.5)"
               value={contactSearch}
               onChangeText={setContactSearch}
@@ -485,7 +487,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: { flex: 1 },
   rootMedia: { backgroundColor: '#000000' },
   header: {

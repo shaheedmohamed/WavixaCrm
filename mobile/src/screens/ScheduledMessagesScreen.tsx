@@ -65,7 +65,7 @@ const formatDayTime = (iso?: string | null): string => {
   }
 };
 
-const RESCHEDULE_PRESETS: { label: string; at: () => Date }[] = [
+const reschedulePresets = (): { label: string; at: () => Date }[] => [
   { label: t('بعد ساعة'), at: () => new Date(Date.now() + 3600_000) },
   {
     label: t('غداً 9 صباحاً'),
@@ -306,7 +306,7 @@ export const ScheduledMessagesScreen: React.FC<ScheduledMessagesScreenProps> = (
         <Pressable style={styles.sheetBackdrop} onPress={() => setRescheduling(null)}>
           <Pressable style={[styles.sheet, dark && dl.sheet]}>
             <Text style={[styles.sheetTitle, dark && dl.sheetTitle]}>{t('إعادة جدولة الإرسال')}</Text>
-            {RESCHEDULE_PRESETS.map((p) => (
+            {reschedulePresets().map((p) => (
               <TouchableOpacity
                 key={p.label}
                 style={styles.sheetPreset}

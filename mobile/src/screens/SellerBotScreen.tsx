@@ -35,28 +35,28 @@ interface SellerBotScreenProps {
 
 type TabKey = 'coach' | 'knowledge' | 'orders' | 'settings';
 
-const TABS: { key: TabKey; label: string; icon: string }[] = [
-  { key: 'coach', label: t('تدريب البياع'), icon: 'chat-question-outline' },
+const buildTabs = (): { key: TabKey; label: string; icon: string }[] => 
+  [{ key: 'coach', label: t('تدريب البياع'), icon: 'chat-question-outline' },
   { key: 'knowledge', label: t('المعرفة'), icon: 'brain' },
   { key: 'orders', label: t('الطلبات'), icon: 'receipt' },
   { key: 'settings', label: t('الإعدادات'), icon: 'cog-outline' },
 ];
 
-const KIND_LABELS: Record<string, string> = {
+const kindLabels = (): Record<string, string> => ({
   fact: t('معلومة'),
   faq: t('سؤال شائع'),
   policy: t('سياسة'),
   tactic: t('أسلوب بيع'),
   product: t('منتج'),
-};
+});
 
-const ORDER_STATUS: Record<string, { label: string; color: string; bg: string }> = {
+const orderStatus = (): Record<string, { label: string; color: string; bg: string }> => ({
   pending_confirmation: { label: t('بانتظار التأكيد'), color: '#B45309', bg: '#FEF3C7' },
   confirmed: { label: t('مؤكد'), color: '#047857', bg: '#D1FAE5' },
   submitted: { label: t('اتبعت للمتجر'), color: '#1D4ED8', bg: '#DBEAFE' },
   submit_failed: { label: t('فشل إرسال المتجر'), color: '#B91C1C', bg: '#FEE2E2' },
   cancelled: { label: t('ملغي'), color: '#6B7280', bg: '#F3F4F6' },
-};
+});
 
 export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack }) => {
   const dl = useDirStyles(baseDl);
@@ -92,7 +92,7 @@ export const SellerBotScreen: React.FC<SellerBotScreenProps> = ({ onBack }) => {
     <View style={[styles.safeArea, dark && dl.safeArea]}>
 
       <View style={[styles.tabsBar, dark && dl.tabsBar]}>
-        {TABS.map((t) => (
+        {buildTabs().map((t) => (
           <TouchableOpacity
             key={t.key}
             style={[styles.tabBtn, tab === t.key && styles.tabBtnActive]}
@@ -357,7 +357,7 @@ const KnowledgeTab: React.FC = () => {
             <View style={styles.knowCard}>
               <View style={{ flexDirection: isRTL() ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
                 <View style={[styles.kindChip, dark && dl.kindChip]}>
-                  <Text style={styles.kindChipText}>{KIND_LABELS[item.kind] ?? item.kind}</Text>
+                  <Text style={styles.kindChipText}>{kindLabels()[item.kind] ?? item.kind}</Text>
                 </View>
                 <Text style={[styles.knowTitle, dark && dl.knowTitle]} numberOfLines={1}>{item.title}</Text>
                 <Switch
@@ -413,14 +413,14 @@ const KnowledgeTab: React.FC = () => {
               textAlign={isRTL() ? 'right' : 'left'}
             />
             <View style={styles.kindRow}>
-              {(Object.keys(KIND_LABELS) as SellerBotKnowledgeKind[]).map((k) => (
+              {(Object.keys(kindLabels()) as SellerBotKnowledgeKind[]).map((k) => (
                 <TouchableOpacity
                   key={k}
                   style={[styles.kindPick, dark && dl.kindPick, editItem?.kind === k && styles.kindPickActive]}
                   onPress={() => setEditItem((p) => ({ ...p, kind: k }))}
                 >
                   <Text style={[styles.kindPickText, dark && dl.kindPickText, editItem?.kind === k && { color: '#FFF' }]}>
-                    {KIND_LABELS[k]}
+                    {kindLabels()[k]}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -486,7 +486,7 @@ const OrdersTab: React.FC = () => {
         )
       }
       renderItem={({ item }) => {
-        const st = ORDER_STATUS[item.status] ?? ORDER_STATUS.pending_confirmation;
+        const st = orderStatus()[item.status] ?? orderStatus().pending_confirmation;
         const itemsList = (item.items ?? []).map((i) => `${i.name} ×${i.qty}`).join(t('، '));
         return (
           <View style={styles.orderCard}>

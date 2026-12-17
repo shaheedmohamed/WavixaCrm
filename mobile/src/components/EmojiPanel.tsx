@@ -17,7 +17,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { EMOJI_CATEGORIES } from '../data/emojiData';
+import { getEmojiCategories } from '../data/emojiData';
 import { emojiPrefs } from '../services/emojiPrefs';
 import { Colors, ChatDark } from '../constants/theme';
 import { dirStyles, t, useDirStyles } from '../services/i18n';
@@ -122,7 +122,7 @@ export function EmojiPanel({ onPick, height, dark = false }: EmojiPanelProps) {
       ...(recent.length
         ? [{ id: '__recent', title: t('الأخيرة'), icon: 'time-outline', items: recent }]
         : []),
-      ...EMOJI_CATEGORIES.map((c) => ({
+      ...getEmojiCategories().map((c) => ({
         id: c.id,
         title: c.title,
         icon: c.icon,

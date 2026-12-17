@@ -20,8 +20,9 @@ import { chatPrefs } from '../services/chatPrefs';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { SupportModal } from '../components/SupportModal';
+import { LanguagePickerModal } from '../components/LanguagePickerModal';
 import type { ManagerRoute } from './manager/ManagerHubScreen';
-import { dirIcon, getLang, setLang, t, tf, type Lang, useDirStyles } from '../services/i18n';
+import { dirIcon, getLang, t, tf, useDirStyles } from '../services/i18n';
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -53,6 +54,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   const waDarkWallpaper = useDarkMode();
   const dark = waDarkWallpaper;
   const [supportVisible, setSupportVisible] = useState(false);
+  const [langPickerVisible, setLangPickerVisible] = useState(false);
 
   const handleLogout = () => {
     Alert.alert(t('تسجيل الخروج'), t('هل تريد بالتأكيد تسجيل الخروج من التطبيق؟'), [
@@ -63,27 +65,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
 
   const goBack = () => { if (page !== 'hub') setPage('hub'); else onBack(); };
 
-  // Language switch: setLang persists the choice — but t()/useDirStyles are
-  // evaluated at render time, and most mounted screens aren't subscribed, so
-  // the app restarts once to re-render the whole tree in the new language.
-  const pickLanguage = () => {
-    const apply = async (next: Lang) => {
-      if (next === getLang()) return;
-      await setLang(next);
-      Alert.alert(
-        next === 'en' ? 'Restart required' : t('إعادة التشغيل مطلوبة'),
-        next === 'en'
-          ? 'The app will close now — reopen it and everything will be in English (LTR).'
-          : t('التطبيق هيقفل دلوقتي — افتحه تاني وكل حاجة هترجع بالعربي (RTL).'),
-        [{ text: 'OK', onPress: () => BackHandler.exitApp() }]
-      );
-    };
-    Alert.alert(t('اللغة / Language'), undefined, [
-      { text: t('العربية'), onPress: () => void apply('ar') },
-      { text: 'English', onPress: () => void apply('en') },
-      { text: t('إلغاء'), style: 'cancel' },
-    ]);
-  };
+  // Language switch — opens LanguagePickerModal; picking a row calls setLang()
+  // which notifies subscribers, and RootShell's key={lang} remount flips the
+  // whole app live (no restart needed).
+  const pickLanguage = () => setLangPickerVisible(true);
 
   useEffect(() => {
     if (page === 'hub') return;
@@ -289,6 +274,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
       </ScrollView>
 
       <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
+      <LanguagePickerModal visible={langPickerVisible} onClose={() => setLangPickerVisible(false)} />
     </View>
   );
 };

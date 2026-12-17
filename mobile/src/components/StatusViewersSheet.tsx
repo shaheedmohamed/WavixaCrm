@@ -16,6 +16,7 @@ import { resolveUrl } from '../services/media';
 import { StatusViewerRow } from '../types/crm';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { ChatDark } from '../constants/theme';
+import { t, useDirStyles } from '../services/i18n';
 
 const fmtTime = (iso?: string | null): string => {
   if (!iso) return '';
@@ -23,7 +24,7 @@ const fmtTime = (iso?: string | null): string => {
     const d = new Date(iso);
     let h = d.getHours();
     const m = String(d.getMinutes()).padStart(2, '0');
-    const ap = h >= 12 ? 'م' : 'ص';
+    const ap = h >= 12 ? t('م') : t('ص');
     h = h % 12 || 12;
     return `${h}:${m} ${ap}`;
   } catch {
@@ -38,6 +39,7 @@ export const StatusViewersSheet: React.FC<{
   statusId: number | null;
   onClose: () => void;
 }> = ({ visible, statusId, onClose }) => {
+  const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   // Fetched rows are keyed by statusId — loading is derived (key mismatch
   // = this status hasn't resolved yet) so the effect never setStates
@@ -106,7 +108,7 @@ export const StatusViewersSheet: React.FC<{
       <View style={[styles.sheet, dark && { backgroundColor: ChatDark.surface }]}>
         <View style={styles.handle} />
         <Text style={[styles.title, dark && { color: ChatDark.text }]}>
-          شوهدت من {viewers.length}
+          {t('شوهدت من')} {viewers.length}
         </Text>
         {loading ? (
           <ActivityIndicator style={{ marginVertical: 24 }} color="#25D366" />
@@ -114,7 +116,7 @@ export const StatusViewersSheet: React.FC<{
           <View style={styles.empty}>
             <Ionicons name="eye-off-outline" size={40} color={dark ? ChatDark.meta : '#8696A0'} />
             <Text style={[styles.emptyText, dark && { color: ChatDark.meta }]}>
-              لم يشاهدها أحد بعد
+              {t('لم يشاهدها أحد بعد')}
             </Text>
           </View>
         ) : (
@@ -150,7 +152,7 @@ export const StatusViewersSheet: React.FC<{
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
     backgroundColor: '#FFFFFF',

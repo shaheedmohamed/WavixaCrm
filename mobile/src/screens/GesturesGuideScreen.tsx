@@ -812,8 +812,8 @@ interface GuideSection {
   items: GuideItem[];
 }
 
-const SECTIONS: GuideSection[] = [
-  {
+const buildSections = (): GuideSection[] => 
+  [{
     id: 'inbox',
     title: t('قائمة المحادثات'),
     accent: '#00A884',
@@ -1077,7 +1077,7 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
   const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const dark = useDarkMode();
-  const total = SECTIONS.reduce((n, s) => n + s.items.length, 0);
+  const total = buildSections().reduce((n, s) => n + s.items.length, 0);
   const { setHeader } = useAppChrome();
 
   useEffect(() => {
@@ -1097,7 +1097,7 @@ export const GesturesGuideScreen: React.FC<GesturesGuideScreenProps> = ({ onBack
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false}
       >
-        {SECTIONS.map((section) => (
+        {buildSections().map((section) => (
           <View key={section.id} style={styles.section}>
             <View style={styles.sectionHeader}>
               <View style={[styles.sectionAccent, { backgroundColor: section.accent }]} />

@@ -23,8 +23,8 @@ interface SnoozeModalProps {
   onSnooze: (conv: Conversation, minutes: number | null) => void;
 }
 
-const PRESETS: { label: string; sub: string; minutes: number }[] = [
-  { label: t('بعد ساعة'), sub: t('ترجع المحادثة للقائمة تلقائياً'), minutes: 60 },
+const snoozePresets = (): { label: string; sub: string; minutes: number }[] => 
+  [{ label: t('بعد ساعة'), sub: t('ترجع المحادثة للقائمة تلقائياً'), minutes: 60 },
   { label: t('بعد ساعتين'), sub: t('تذكير سريع خلال الشيفت'), minutes: 120 },
   { label: t('بعد ٤ ساعات'), sub: t('نهاية الشيفت تقريباً'), minutes: 240 },
   { label: t('بكرة الصبح'), sub: t('ترجع الساعة ٨ صباحاً'), minutes: -1 }, // special
@@ -109,7 +109,7 @@ export const SnoozeModal: React.FC<SnoozeModalProps> = ({
 
           <Text style={[styles.sectionTitle, dark && dl.sectionTitle]}>{t('ذكّرني بالمحادثة دي بعد...')}</Text>
 
-          {PRESETS.map((opt) => (
+          {snoozePresets().map((opt) => (
             <TouchableOpacity
               key={opt.label}
               style={[styles.option, dark && dl.option]}

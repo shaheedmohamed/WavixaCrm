@@ -31,13 +31,13 @@ interface ManagerAlertsScreenProps {
   onOpenConversation?: (conversation: Conversation) => void;
 }
 
-const TYPE_META: Record<string, { icon: IconName; color: string; label: string }> = {
+const typeMeta = (): Record<string, { icon: IconName; color: string; label: string }> => ({
   wait_timeout: { icon: 'time', color: '#D97706', label: t('محادثة مستنية') },
   device_down: { icon: 'phone-portrait', color: '#DC2626', label: t('جهاز قطع') },
   agent_cap: { icon: 'people', color: '#7C3AED', label: t('موظف ممتلئ') },
   keyword: { icon: 'flag', color: '#BE123C', label: t('كلمة مفتاحية') },
   daily_report: { icon: 'bar-chart', color: '#0369A1', label: t('تقرير اليوم') },
-};
+});
 
 const WAIT_OPTIONS = [5, 10, 15, 30, 60];
 
@@ -106,7 +106,7 @@ export const ManagerAlertsScreen: React.FC<ManagerAlertsScreenProps> = ({ onBack
   }, [reportTime, savePref]);
 
   const renderAlert = useCallback(({ item }: { item: ManagerAlert }) => {
-    const meta = TYPE_META[item.type] ?? { icon: 'notifications' as IconName, color: '#54656F', label: item.type };
+    const meta = typeMeta()[item.type] ?? { icon: 'notifications' as IconName, color: '#54656F', label: item.type };
     const read = !!item.read_at;
     return (
       <TouchableOpacity

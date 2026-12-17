@@ -8,8 +8,8 @@ import { AgentPerformance, AgentPerfMember, getAgentPerformance } from '../../se
 import { t, useDirStyles } from '../../services/i18n';
 
 type Period = 'today' | '7d' | '30d' | 'all';
-const PERIODS: { key: Period; label: string }[] = [
-  { key: 'today', label: t('اليوم') },
+const periodOptions = (): { key: Period; label: string }[] => 
+  [{ key: 'today', label: t('اليوم') },
   { key: '7d', label: t('٧ أيام') },
   { key: '30d', label: t('٣٠ يوم') },
   { key: 'all', label: t('الكل') },
@@ -78,7 +78,7 @@ export const RatingsScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     <View style={[st.safeArea, dark && dl.safeArea]}>
       <ManagerHeader title={t('تقييمات الموظفين')} sub={t('ترتيب حسب متوسط التقييم')} icon="star" onBack={onBack} />
       <View style={st.periodRow}>
-        {PERIODS.map((p) => (
+        {periodOptions().map((p) => (
           <Pill key={p.key} label={p.label} active={period === p.key} onPress={() => setPeriod(p.key)} />
         ))}
       </View>

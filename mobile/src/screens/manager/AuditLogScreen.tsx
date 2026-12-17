@@ -21,7 +21,7 @@ interface AuditLogScreenProps {
   admin?: boolean;
 }
 
-const ACTION_LABELS: Record<string, string> = {
+const actionLabels = (): Record<string, string> => ({
   'message.send': t('إرسال رسالة'),
   'message.forward': t('تمرير رسالة'),
   'message.delete': t('حذف رسالة'),
@@ -31,7 +31,7 @@ const ACTION_LABELS: Record<string, string> = {
   'conversation.claim': t('استلام محادثة'),
   'conversation.transfer': t('تحويل محادثة'),
   'conversation.assign': t('إسناد محادثة'),
-};
+});
 
 export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin }) => {
   const dl = useDirStyles(baseDl);
@@ -75,7 +75,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
         <Text style={[dirStyles(baseStyles).time, dark && dirStyles(baseDl).time]}>{formatDayTime(item.created_at)}</Text>
       </View>
       <Text style={dirStyles(baseStyles).action}>
-        {ACTION_LABELS[item.action] ?? item.action}
+        {actionLabels()[item.action] ?? item.action}
         {item.conversation_id ? tf(' • محادثة #{}', item.conversation_id) : ''}
       </Text>
       {item.meta ? (
@@ -120,7 +120,7 @@ export const AuditLogScreen: React.FC<AuditLogScreenProps> = ({ onBack, admin })
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 6 }}
           renderItem={({ item }) => (
-            <Pill label={ACTION_LABELS[item] ?? item} active={action === item} onPress={() => setAction(item)} />
+            <Pill label={actionLabels()[item] ?? item} active={action === item} onPress={() => setAction(item)} />
           )}
         />
       </View>

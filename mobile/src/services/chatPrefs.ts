@@ -1,8 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { t } from './i18n';
 
 const PREFS_STORAGE_KEY = 'wavixa_chat_prefs_v1';
-export const FAVORITES_LIST_NAME = t('المفضلة');
+export const FAVORITES_LIST_NAME = 'المفضلة';
 
 interface StoredPrefs {
   mutedUntil: Record<string, number>;

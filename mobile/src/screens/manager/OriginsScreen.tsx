@@ -24,19 +24,19 @@ interface OriginsScreenProps {
   onBack: () => void;
 }
 
-const COUNTRY_NAMES: Record<string, string> = {
+const countryNames = (): Record<string, string> => ({
   EG: t('مصر'), SA: t('السعودية'), AE: t('الإمارات'), KW: t('الكويت'), QA: t('قطر'),
   BH: t('البحرين'), OM: t('عمان'), JO: t('الأردن'), LB: t('لبنان'), IQ: t('العراق'),
   MA: t('المغرب'), DZ: t('الجزائر'), TN: t('تونس'), LY: t('ليبيا'), SD: t('السودان'),
   YE: t('اليمن'), PS: t('فلسطين'), SY: t('سوريا'), TR: t('تركيا'), US: t('أمريكا'),
   GB: t('بريطانيا'), DE: t('ألمانيا'), FR: t('فرنسا'), IN: t('الهند'), PK: t('باكستان'),
-};
+});
 
 const DAY_OPTIONS = [7, 30, 90];
 const MAX_SECTION_ROWS = 12;
 
 const countryName = (code?: string | null) =>
-  code ? (COUNTRY_NAMES[code] ?? code) : t('غير معروف');
+  code ? (countryNames()[code] ?? code) : t('غير معروف');
 
 const openMap = (lat?: number | null, lng?: number | null) => {
   if (lat == null || lng == null) return;

@@ -71,8 +71,8 @@ interface Tile {
   adminOnly?: boolean;
 }
 
-const TEAM_TILES: Tile[] = [
-  { route: 'team', label: t('مراقبة الفريق'), sub: t('أداء مباشر + توزيع'), icon: 'pulse', color: '#0F766E', bg: '#CCFBF1' },
+const teamTiles = (): Tile[] => 
+  [{ route: 'team', label: t('مراقبة الفريق'), sub: t('أداء مباشر + توزيع'), icon: 'pulse', color: '#0F766E', bg: '#CCFBF1' },
   { route: 'waiting', label: t('صالة الانتظار'), sub: t('كل المستني + توزيع تلقائي'), icon: 'hourglass', color: '#B91C1C', bg: '#FEE2E2' },
   { route: 'agents', label: t('الموظفون'), sub: t('إضافة وتعديل وحذف'), icon: 'people', color: '#1D4ED8', bg: '#DBEAFE' },
   { route: 'alerts', label: t('إشعارات المدير'), sub: t('تنبيهات استباقية'), icon: 'notifications', color: '#B45309', bg: '#FEF3C7' },
@@ -80,8 +80,8 @@ const TEAM_TILES: Tile[] = [
   { route: 'ratings', label: t('تقييمات الموظفين'), sub: t('ترتيب حسب النجوم'), icon: 'star', color: '#B45309', bg: '#FEF3C7' },
 ];
 
-const SYSTEM_TILES: Tile[] = [
-  { route: 'devices', label: t('أجهزة الواتساب'), sub: t('حالة وإعادة اتصال'), icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5' },
+const systemTiles = (): Tile[] => 
+  [{ route: 'devices', label: t('أجهزة الواتساب'), sub: t('حالة وإعادة اتصال'), icon: 'phone-portrait', color: '#047857', bg: '#D1FAE5' },
   { route: 'autoreply', label: t('الرد التلقائي'), sub: t('البوت والقواعد'), icon: 'chatbubble-ellipses', color: '#0369A1', bg: '#E0F2FE' },
   { route: 'contacts', label: t('جهات الاتصال'), sub: t('دليل العملاء'), icon: 'book', color: '#9F1239', bg: '#FFE4E6' },
   { route: 'origins', label: t('خريطة العملاء'), sub: t('توزيع جغرافي'), icon: 'earth', color: '#374151', bg: '#E5E7EB' },
@@ -90,8 +90,8 @@ const SYSTEM_TILES: Tile[] = [
   { route: 'plans', label: t('الباقات والاشتراك'), sub: t('الخطة والإضافات'), icon: 'diamond', color: '#9333EA', bg: '#F3E8FF' },
 ];
 
-const ADMIN_TILES: Tile[] = [
-  { route: 'admin', label: t('كونسول المنصة'), sub: t('العملاء والأجهزة'), icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', adminOnly: true },
+const adminTiles = (): Tile[] => 
+  [{ route: 'admin', label: t('كونسول المنصة'), sub: t('العملاء والأجهزة'), icon: 'grid', color: '#7C2D12', bg: '#FFEDD5', adminOnly: true },
   { route: 'audit', label: t('سجل التدقيق'), sub: t('مين عمل إيه'), icon: 'document-text', color: '#4C1D95', bg: '#EDE9FE', adminOnly: true },
   { route: 'logins', label: t('سجل الدخول'), sub: t('أمان الحسابات'), icon: 'shield-checkmark', color: '#831843', bg: '#FCE7F3', adminOnly: true },
 ];
@@ -199,9 +199,9 @@ export const ManagerHubScreen: React.FC<ManagerHubScreenProps> = ({ onBack, onOp
       </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-        {renderSection(t('فريق العمل'), TEAM_TILES, { waiting: badges.waiting, alerts: badges.alerts }, setRoute, dark)}
-        {renderSection(t('النظام'), SYSTEM_TILES, { devices: badges.devices }, setRoute, dark)}
-        {isAdmin ? renderSection(t('المنصة'), ADMIN_TILES, undefined, setRoute, dark) : null}
+        {renderSection(t('فريق العمل'), teamTiles(), { waiting: badges.waiting, alerts: badges.alerts }, setRoute, dark)}
+        {renderSection(t('النظام'), systemTiles(), { devices: badges.devices }, setRoute, dark)}
+        {isAdmin ? renderSection(t('المنصة'), adminTiles(), undefined, setRoute, dark) : null}
 
         <TouchableOpacity style={[styles.supportCard, dark && dl.supportCard]} activeOpacity={0.75} onPress={() => setSupportVisible(true)}>
           <View style={[styles.supportIcon, dark && dl.supportIcon]}>

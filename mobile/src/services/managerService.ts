@@ -545,8 +545,8 @@ export interface CrmApiKey {
   whatsapp_session?: { id: number; device_name?: string; phone_number?: string } | null;
 }
 
-export const API_KEY_PERMS = [
-  { key: 'send_messages', label: t('إرسال رسائل') },
+export const apiKeyPerms = () => 
+  [{ key: 'send_messages', label: t('إرسال رسائل') },
   { key: 'read_message_status', label: t('حالة الرسائل') },
   { key: 'read_sessions', label: t('قراءة الأجهزة') },
   { key: 'read_balance', label: t('قراءة الرصيد') },

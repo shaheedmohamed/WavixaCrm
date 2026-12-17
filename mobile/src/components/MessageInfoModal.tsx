@@ -27,7 +27,7 @@ const fmtDay = (d: Date) =>
 
 const fmtStamp = (d: Date | null) => (d ? `${fmtTime(d)} — ${fmtDay(d)}` : '—');
 
-const STATUS_LABEL: Record<string, string> = {
+const statusLabel = (): Record<string, string> => ({
   pending: t('قيد الإرسال (لم يخرج من التطبيق بعد)'),
   queued: t('في طابور الإرسال (لم يخرج من الخادم بعد)'),
   processing: t('جاري الإرسال إلى واتساب'),
@@ -37,7 +37,7 @@ const STATUS_LABEL: Record<string, string> = {
   delivered: t('تم التوصيل لهاتف العميل'),
   read: t('تمت القراءة'),
   failed: t('فشل الإرسال'),
-};
+});
 
 /**
  * WhatsApp "Message info" — per-message delivery timeline so the agent can
@@ -147,7 +147,7 @@ export const MessageInfoModal: React.FC<{
 
           <View style={[styles.statusLine, dark && dl.statusLine]}>
             <Text style={[styles.statusText, dark && dl.statusText]}>
-              {t('الحالة الحالية:')} {STATUS_LABEL[status] || status}
+              {t('الحالة الحالية:')} {statusLabel()[status] || status}
             </Text>
           </View>
         </Pressable>

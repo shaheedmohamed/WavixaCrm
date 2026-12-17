@@ -19,7 +19,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Colors, ChatDark} from '../../constants/theme';
 import { EmptyState, formatDayTime, LoadingCenter, ManagerHeader, Pill } from './managerUi';
 import {
-  API_KEY_PERMS,
+  apiKeyPerms,
   CrmApiKey,
   createApiKey,
   deleteApiKey,
@@ -183,7 +183,7 @@ export const ApiKeysScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
               </View>
               <Text style={[st.label, dark && dl.label]}>{t('الصلاحيات')}</Text>
               <View style={st.pillRow}>
-                {API_KEY_PERMS.map((p) => (
+                {apiKeyPerms().map((p) => (
                   <Pill key={p.key} label={p.label} active={fPerms.includes(p.key)} onPress={() => togglePerm(p.key)} />
                 ))}
               </View>

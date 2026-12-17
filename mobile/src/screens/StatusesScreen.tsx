@@ -23,6 +23,7 @@ import { StatusViewer } from '../components/StatusViewer';
 import { StatusRing, EmptyStatusRing } from '../components/StatusRing';
 import { StatusComposer, ComposerMode } from '../components/StatusComposer';
 import { Colors, ChatDark } from '../constants/theme';
+import { dirIcon, t, tf, useDirStyles } from '../services/i18n';
 
 interface StatusesScreenProps {
   onBack: () => void;
@@ -39,17 +40,17 @@ const fmtTime = (iso?: string | null): string => {
       d.getFullYear() === now.getFullYear();
     let h = d.getHours();
     const m = String(d.getMinutes()).padStart(2, '0');
-    const ap = h >= 12 ? 'م' : 'ص';
+    const ap = h >= 12 ? t('م') : t('ص');
     h = h % 12 || 12;
-    const t = `${h}:${m} ${ap}`;
-    if (sameDay) return `اليوم ${t}`;
+    const stamp = `${h}:${m} ${ap}`;
+    if (sameDay) return tf('اليوم {}', stamp);
     const yesterday = new Date(now.getTime() - 86400000);
     if (
       d.getDate() === yesterday.getDate() &&
       d.getMonth() === yesterday.getMonth() &&
       d.getFullYear() === yesterday.getFullYear()
     ) {
-      return `أمس ${t}`;
+      return tf('أمس {}', stamp);
     }
     return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
   } catch {
@@ -62,6 +63,8 @@ type Row =
   | { kind: 'group'; group: StatusGroup; seen: boolean; muted: boolean };
 
 export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
+  const dl = useDirStyles(baseDl);
+  const styles = useDirStyles(baseStyles);
   const { token } = useAuth();
   const dark = useDarkMode();
   const [loading, setLoading] = useState(true);
@@ -96,7 +99,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         statusCache.save(res);
       }
     } catch {
-      setError('تعذر تحميل الحالات');
+      setError(t('تعذر تحميل الحالات'));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -105,7 +108,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
 
   useEffect(() => {
     setHeader({
-      title: 'الحالة',
+      title: t('الحالة'),
       onBack,
       right: (
         <TouchableOpacity onPress={() => fetchStatuses(true)} hitSlop={12}>
@@ -204,7 +207,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     setViewerQueue([]);
     setViewerGroup({
       poster_phone: '',
-      poster_name: 'حالتي',
+      poster_name: t('حالتي'),
       poster_avatar: items[0]?.poster_avatar || null,
       count: items.length,
       latest_at: items[0]?.posted_at || null,
@@ -218,12 +221,12 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     (g: StatusGroup, isMuted: boolean) => {
       const name = g.poster_name || `+${g.poster_phone}`;
       Alert.alert(
-        isMuted ? `إلغاء كتم حالات ${name}؟` : `كتم حالات ${name}؟`,
-        isMuted ? 'ستظهر تحديثات حالته مرة أخرى في الأعلى' : 'لن تظهر تحديثات حالته في الأعلى',
+        isMuted ? tf('إلغاء كتم حالات {}؟', name) : tf('كتم حالات {}؟', name),
+        isMuted ? t('ستظهر تحديثات حالته مرة أخرى في الأعلى') : t('لن تظهر تحديثات حالته في الأعلى'),
         [
-          { text: 'إلغاء', style: 'cancel' },
+          { text: t('إلغاء'), style: 'cancel' },
           {
-            text: isMuted ? 'إلغاء الكتم' : 'كتم',
+            text: isMuted ? t('إلغاء الكتم') : t('كتم'),
             onPress: () => {
               const call = isMuted ? chatService.unmuteStatus : chatService.muteStatus;
               call(g.poster_phone)
@@ -257,44 +260,45 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         (c) => !c.contact_jid?.endsWith('@newsletter')
       );
       if (!convs.length) return;
-      Alert.alert('إعادة توجيه الحالة', 'اختر المحادثة', [
+      Alert.alert(t('إعادة توجيه الحالة'), t('اختر المحادثة'), [
         ...convs.slice(0, 6).map((c) => ({
-          text: c.contact_name || c.contact_phone || 'محادثة',
+          text: c.contact_name || c.contact_phone || t('محادثة'),
           onPress: () => {
             chatService
               .forwardStatus(status.id, c.id)
               .then((r) => {
-                if (r?.success) Alert.alert('تم', 'تمت إعادة توجيه الحالة');
-                else Alert.alert('خطأ', r?.message || 'فشلت إعادة التوجيه');
+                if (r?.success) Alert.alert(t('تم'), t('تمت إعادة توجيه الحالة'));
+                else Alert.alert(t('خطأ'), r?.message || t('فشلت إعادة التوجيه'));
               })
-              .catch(() => Alert.alert('خطأ', 'فشلت إعادة التوجيه'));
+              .catch(() => Alert.alert(t('خطأ'), t('فشلت إعادة التوجيه')));
           },
         })),
-        { text: 'إلغاء', style: 'cancel' as const },
+        { text: t('إلغاء'), style: 'cancel' as const },
       ]);
     } catch {}
   }, []);
 
   const sections = useMemo(() => {
-    const out: { title: string; data: Row[] }[] = [];
+    const out: { title: string; data: Row[]; muted?: boolean }[] = [];
     // «حالتي» is ALWAYS visible — empty it invites posting (WhatsApp shows
     // the + avatar even with no stories).
-    out.push({ title: 'حالتي', data: [{ kind: 'mine', items: mine }] });
+    out.push({ title: t('حالتي'), data: [{ kind: 'mine', items: mine }] });
     if (recent.length > 0) {
       out.push({
-        title: 'الحالات الحديثة',
+        title: t('الحالات الحديثة'),
         data: recent.map((g) => ({ kind: 'group' as const, group: g, seen: false, muted: false })),
       });
     }
     if (viewed.length > 0) {
       out.push({
-        title: 'تمت مشاهدتها',
+        title: t('تمت مشاهدتها'),
         data: viewed.map((g) => ({ kind: 'group' as const, group: g, seen: true, muted: false })),
       });
     }
     if (muted.length > 0) {
       out.push({
-        title: 'الحالات التي تم كتمها',
+        title: t('الحالات التي تم كتمها'),
+        muted: true,
         data: mutedOpen
           ? muted.map((g) => ({ kind: 'group' as const, group: g, seen: true, muted: true }))
           : [],
@@ -309,7 +313,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         const latest = item.items[0];
         const empty = item.items.length === 0;
         return (
-          <View style={styles.row}>
+          <View style={[styles.row, dark && dl.row]}>
             <TouchableOpacity
               style={styles.rowMain}
               onPress={openMine}
@@ -317,20 +321,20 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
               activeOpacity={0.7}
             >
               {empty ? (
-                <EmptyStatusRing uri={resolveUrl(null)} name="حالتي" />
+                <EmptyStatusRing uri={resolveUrl(null)} name={t('حالتي')} />
               ) : (
                 <StatusRing
                   uri={resolveUrl(latest?.poster_avatar)}
-                  name="حالتي"
+                  name={t('حالتي')}
                   count={item.items.length}
                   seen={item.items.every((i) => i.viewed_at || i.deleted_at)}
                   showAdd
                 />
               )}
               <View style={styles.rowText}>
-                <Text style={[styles.rowName, dark && dl.rowName]}>حالتي</Text>
+                <Text style={[styles.rowName, dark && dl.rowName]}>{t('حالتي')}</Text>
                 <Text style={[styles.rowSub, dark && dl.rowSub]}>
-                  {empty ? 'اضغط لإضافة تحديث للحالة' : fmtTime(latest?.posted_at)}
+                  {empty ? t('اضغط لإضافة تحديث للحالة') : fmtTime(latest?.posted_at)}
                 </Text>
               </View>
             </TouchableOpacity>
@@ -375,7 +379,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
           : [...recent.filter((x) => x.poster_phone !== g.poster_phone), ...viewed];
       return (
         <TouchableOpacity
-          style={styles.row}
+          style={[styles.row, dark && dl.row]}
           onPress={() => openGroup(g, queue)}
           onLongPress={() => toggleMute(g, item.muted)}
           activeOpacity={0.7}
@@ -389,26 +393,30 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
           />
           <View style={styles.rowText}>
             <View style={styles.nameRow}>
-              <Text style={[styles.rowName, dark && dl.rowName]} numberOfLines={1}>
+              <Text style={[styles.rowName, dark && dl.rowName, { flex: 1 }]} numberOfLines={1}>
                 {name}
               </Text>
               {g.has_deleted ? (
-                <View style={styles.deletedBadge}>
-                  <Text style={styles.deletedBadgeText}>فيها محذوفة</Text>
+                <View style={[styles.deletedBadge, dark && dl.deletedBadge]}>
+                  <Text style={styles.deletedBadgeText}>{t('فيها محذوفة')}</Text>
                 </View>
               ) : null}
               {item.muted ? (
-                <MaterialCommunityIcons name="volume-off" size={14} color="#8696A0" />
+                <MaterialCommunityIcons
+                  name="volume-off"
+                  size={14}
+                  color={dark ? ChatDark.meta : '#8696A0'}
+                />
               ) : null}
             </View>
             <Text style={[styles.rowSub, dark && dl.rowSub]}>
-              {opening ? 'جاري التحميل…' : fmtTime(g.latest_at)}
+              {opening ? t('جاري التحميل…') : fmtTime(g.latest_at)}
             </Text>
           </View>
         </TouchableOpacity>
       );
     },
-    [openGroup, openMine, openingPhone, dark, recent, viewed, muted, toggleMute]
+    [openGroup, openMine, openingPhone, dark, recent, viewed, muted, toggleMute, styles, dl]
   );
 
   const empty = !loading && sections.length <= 1 && mine.length === 0;
@@ -427,7 +435,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
           }
           renderItem={renderRow}
           renderSectionHeader={({ section }) => {
-            if (section.title === 'الحالات التي تم كتمها') {
+            if (section.muted) {
               return (
                 <Pressable
                   style={styles.mutedHeader}
@@ -437,7 +445,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                     {section.title} ({muted.length})
                   </Text>
                   <Ionicons
-                    name={mutedOpen ? 'chevron-down' : 'chevron-back'}
+                    name={mutedOpen ? 'chevron-down' : dirIcon('chevron-back', 'chevron-forward')}
                     size={16}
                     color={dark ? ChatDark.meta : '#8696A0'}
                   />
@@ -457,15 +465,20 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                 fetchStatuses(true);
               }}
               colors={[Colors.primary]}
+              tintColor={dark ? ChatDark.meta : Colors.primary}
             />
           }
           ListEmptyComponent={
             empty ? (
               <View style={styles.center}>
-                <MaterialCommunityIcons name="circle-outline" size={64} color="#C4CCD1" />
-                <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>لا توجد حالات حالياً</Text>
+                <MaterialCommunityIcons
+                  name="circle-outline"
+                  size={64}
+                  color={dark ? ChatDark.meta : '#C4CCD1'}
+                />
+                <Text style={[styles.emptyTitle, dark && dl.emptyTitle]}>{t('لا توجد حالات حالياً')}</Text>
                 <Text style={[styles.emptySub, dark && dl.emptySub]}>
-                  {error || 'حالات جهات الاتصال خلال آخر ٢٤ ساعة ستظهر هنا'}
+                  {error || t('حالات جهات الاتصال خلال آخر ٢٤ ساعة ستظهر هنا')}
                 </Text>
               </View>
             ) : undefined
@@ -499,7 +512,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',
@@ -547,6 +560,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
     gap: 12,
+    // Same hairline the chat list uses under each conversation row.
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E9EDEF',
   },
   rowMain: {
     flexDirection: 'row-reverse',
@@ -571,6 +587,7 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
+    alignSelf: 'stretch',
     gap: 6,
   },
   deletedBadge: {
@@ -599,11 +616,13 @@ const styles = StyleSheet.create({
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const dl = StyleSheet.create({
+const baseDl = StyleSheet.create({
   root: { backgroundColor: ChatDark.bg },
   emptyTitle: { color: ChatDark.text },
   emptySub: { color: ChatDark.meta },
   sectionHeader: { color: ChatDark.meta },
+  row: { borderBottomColor: ChatDark.hairline },
   rowName: { color: ChatDark.text },
   rowSub: { color: ChatDark.meta },
+  deletedBadge: { backgroundColor: 'rgba(229,57,53,0.22)' },
 });

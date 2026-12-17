@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { ChatDark } from '../constants/theme';
+import { isRTL } from '../services/i18n';
 
 // One border arc of `span` degrees starting at `start` (0 = 12 o'clock,
 // clockwise). Pure-RN pie masks: each layer is a half-height clip whose
@@ -136,7 +137,13 @@ export const StatusRing: React.FC<{
       </View>
 
       {showAdd && (
-        <View style={styles.addBadge}>
+        <View
+          style={[
+            styles.addBadge,
+            isRTL() ? { left: 0 } : { right: 0 },
+            dark && { borderColor: ChatDark.bg },
+          ]}
+        >
           <Ionicons name="add" size={13} color="#FFFFFF" />
         </View>
       )}
@@ -174,7 +181,13 @@ export const EmptyStatusRing: React.FC<{
           </Text>
         )}
       </View>
-      <View style={styles.addBadge}>
+      <View
+        style={[
+          styles.addBadge,
+          isRTL() ? { left: 0 } : { right: 0 },
+          dark && { borderColor: ChatDark.bg },
+        ]}
+      >
         <Ionicons name="add" size={13} color="#FFFFFF" />
       </View>
     </View>
@@ -198,7 +211,6 @@ const styles = StyleSheet.create({
   addBadge: {
     position: 'absolute',
     bottom: 0,
-    left: 0,
     width: 20,
     height: 20,
     borderRadius: 10,
