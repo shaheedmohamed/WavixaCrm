@@ -22,7 +22,9 @@ let state: StoredPrefs = {
   mutedJids: {},
   markedUnread: [],
   favoriteIds: [],
-  groupsInChats: false,
+  // Groups land inside the «الشاتات» filter by default (owner request
+  //  2026-12-19) — only an explicit toggle-off ('false' stored) hides them.
+  groupsInChats: true,
   appBadge: true,
   waitingBanner: true,
 };
@@ -62,7 +64,7 @@ export const chatPrefs = {
           mutedJids: parsed.mutedJids || {},
           markedUnread: Array.isArray(parsed.markedUnread) ? parsed.markedUnread : [],
           favoriteIds: Array.isArray(parsed.favoriteIds) ? parsed.favoriteIds : [],
-          groupsInChats: parsed.groupsInChats === true,
+          groupsInChats: parsed.groupsInChats !== false,
           appBadge: parsed.appBadge !== false,
           waitingBanner: parsed.waitingBanner !== false,
         };

@@ -13,7 +13,6 @@ import { wallpaperPrefs } from '../services/wallpaperPrefs';
 export const useDarkMode = (): boolean => {
   const { user } = useAuth();
   const uid = user?.id ?? null;
-  const email = user?.email ?? null;
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => wallpaperPrefs.subscribe(uid, onStoreChange),
@@ -21,7 +20,7 @@ export const useDarkMode = (): boolean => {
   );
   const mode = useSyncExternalStore(
     subscribe,
-    () => wallpaperPrefs.getCachedMode(uid, email),
+    () => wallpaperPrefs.getCachedMode(uid),
   );
 
   return mode === 'waDark';

@@ -38,6 +38,57 @@ class ExpoPushService
             // recent lines accumulate here so the updated notification shows
             // the whole unread burst, expanded.
             $convId = (int) ($data['conversation_id'] ?? 0);
+
+            // Silent high-priority sync push. The visible hybrid push below
+            // cannot wake JS when the process is dead (FCM delivers its
+            // `notification` copy straight to the tray), so Android also gets
+            // this data-only sibling. It runs BEFORE the mute gate on purpose:
+            // muting silences alerts, never message reception — WhatsApp still
+            // has the rows downloaded when a muted chat is opened. New builds
+            // use it to pull the room tail into SQLite before the user taps;
+            // older builds simply ignore the unknown msg.sync type.
+            $pushType = (string) ($data['type'] ?? 'msg.incoming');
+            if ($pushType === 'msg.incoming' && $convId > 0) {
+                foreach ($tokenRows as $row) {
+                    $platform = strtolower((string) ($row['platform'] ?? 'android'));
+                    if ($platform !== 'android') continue;
+                    $token = $row['token'];
+                    $syncMessage = [
+                        'token' => $token,
+                        'android' => [
+                            'collapse_key' => 'sync_conv_' . $convId,
+                            'priority' => 'HIGH',
+                            'direct_boot_ok' => true,
+                        ],
+                        'data' => array_map('strval', array_filter([
+                            'type' => 'msg.sync',
+                            'conversation_id' => (string) $convId,
+                            'chat_jid' => (string) ($data['chat_jid'] ?? ''),
+                            'message_row_id' => (string) ($data['message_row_id'] ?? ''),
+                            'user_id' => (string) $userId,
+                        ], fn ($v) => $v !== '')),
+                    ];
+                    try {
+                        $syncRes = Http::timeout(10)
+                            ->withToken($accessToken)
+                            ->post("https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send", [
+                                'message' => $syncMessage,
+                            ]);
+                        if ($syncRes->status() === 404) {
+                            self::dropToken($user, $token);
+                        } elseif (!$syncRes->successful()) {
+                            Log::warning('FCM msg.sync push rejected', [
+                                'user' => $userId,
+                                'status' => $syncRes->status(),
+                                'error' => $syncRes->json('error.message'),
+                            ]);
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning('FCM msg.sync push send error: ' . $e->getMessage(), ['user' => $userId]);
+                    }
+                }
+            }
+
             // Muted chat = total silence for THIS user — every push type
             // (incoming msg, missed call, …). Caller-side filters exist too;
             // this is the last line so no caller can forget. The match is by

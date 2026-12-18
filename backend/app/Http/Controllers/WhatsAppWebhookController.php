@@ -3030,31 +3030,17 @@ public function messageRevoked(Request $request)
                             }
                         }
                         $targets = $targets->filter()->unique()->values();
-                        // Server-side mutes — a chat the user silenced must
-                        // not ring. Matched by contact_jid: the same chat can
-                        // exist as twin rows (session/LID copies) and muting
-                        // one has to silence pushes from every row.
-                        try {
-                            $mutedIds = \DB::table('crm_conversation_mutes as m')
-                                ->join('whatsapp_conversations as mc', 'mc.id', '=', 'm.conversation_id')
-                                ->where('mc.contact_jid', $conversation->contact_jid)
-                                ->whereIn('m.user_id', $targets)
-                                ->where(fn ($q) => $q->whereNull('m.muted_until')->orWhere('m.muted_until', '>', now()))
-                                ->pluck('m.user_id')
-                                ->all();
-                            if ($mutedIds) {
-                                $targets = $targets->reject(fn ($uid) => in_array($uid, $mutedIds, true))->values();
-                            }
-                        } catch (\Throwable $e) {
-                            // Missing table on a sibling backend must not
-                            // silence every push — skip the filter.
-                        }
+                        // Do NOT drop muted users here: notifyIncoming first
+                        // sends the invisible msg.sync payload (muted chats
+                        // still download like WhatsApp), then applies the mute
+                        // gate only to the visible/audible notification.
                         foreach ($targets as $uid) {
                             \App\Services\ExpoPushService::notifyIncoming(
                                 $uid, $title, $body,
                                 [
                                     'conversation_id' => $conversation->id,
                                     'chat_jid' => $conversation->contact_jid,
+                                    'message_row_id' => $incomingMessage->id,
                                 ]
                             );
                         }

@@ -1050,3 +1050,37 @@ Corollaries:
   build is the deployment — nothing else.
 - Do not run `expo prebuild` / `expo run:android` casually — they regenerate
   `android/` and wipe hand-placed files (see the 2026-12-18 keystore note).
+
+## System-following prefs — language + dark mode + groups default (2026-12-19)
+
+Owner request: language and dark mode default to «حسب نظام الجهاز» (follow the
+device), with explicit overrides still possible; «إظهار المجموعات ضمن الشاتات»
+now defaults ON.
+
+- **Language** (`services/i18n.ts`): stored value is a `LangPref` —
+  'ar'/'en' explicit, `'system'` when nothing is stored (the default).
+  `getLang()` still returns the RESOLVED 'ar'|'en' so every call site is
+  unchanged; `getLangPref()` exposes the raw pref for pickers.
+  `resolveSystemLang()` chain: lazy-`require('expo-localization')` (added
+  dep + config plugin — needs a NEW binary; older binaries/dev clients lack
+  the native module and fall through) → `I18nManager.getConstants()
+  .localeIdentifier` → 'ar'. Non-Arabic device locales resolve to English.
+  Resolution is per-cold-start — RN exposes no locale-change event, so a
+  mid-session system-language flip applies on relaunch. Never static-import
+  expo-localization (same lazy-native rule as expo-sqlite).
+- **Dark mode** (`services/wallpaperPrefs.ts`): same pref pattern —
+  'default'(light)/'waDark'(dark) explicit, `'system'` default resolving
+  live via `Appearance.getColorScheme()`. The cache stores the PREF not the
+  resolution, and a module-level `Appearance.addChangeListener` re-notifies
+  subscribers so an OS theme flip restyles open screens in place.
+  **`DARK_BY_DEFAULT` (sara@carebot.com) is gone** — she follows system like
+  everyone; one manual toggle restores her dark if the OS is light.
+- **UI**: `LanguagePickerModal` gained the system row (its sub shows
+  `resolveSystemLang()`, NOT the current language — they differ under an
+  explicit override). The dark-mode switch in تفضيلات العرض became a nav row
+  opening the new `ThemePickerModal` (system/dark/light). ProfileScreen sub
+  labels refresh via a local tick on sheet close because a pick that doesn't
+  change the resolution doesn't remount the tree.
+- **Groups in chats** (`chatPrefs`): default true — initial state +
+  hydration `parsed.groupsInChats !== false` (only an explicit off hides
+  them; users who never touched the toggle flip ON with this release).

@@ -264,6 +264,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 from useDirStyles on the chrome around it, not the pages. */}
             <FlatList
               ref={pagerRef}
+              style={styles.pager}
               key={`pager-${initialIndex}-${items.length}`}
               data={items}
               horizontal
@@ -416,6 +417,10 @@ const baseStyles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
+  },
+  pager: {
+    flex: 1,
+    width: '100%',
   },
   page: {
     width: SCREEN_W,

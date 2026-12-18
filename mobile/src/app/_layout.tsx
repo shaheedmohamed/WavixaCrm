@@ -15,6 +15,7 @@ import { UpdateGate } from '../components/UpdateGate';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { IncomingShareController } from '../components/IncomingShareController';
 import { realtime, ownerIdFor } from '../services/realtime';
+import { chatCache } from '../services/chatCache';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { ChatDark } from '../constants/theme';
 import { callService } from '../services/callService';
@@ -196,6 +197,14 @@ const RealtimeGate: React.FC = () => {
       return;
     }
     const off = realtime.on((ev) => {
+      if (ev.type === 'message.new') {
+        chatCache.ingestMessages(
+          Number(ev.data?.conversation_id),
+          ev.data?.message,
+          ev.data?.conversation,
+          { immediate: false }
+        );
+      }
       if (ev.type === 'call.event') callService.handleRealtimeEvent(ev.data);
     });
     realtime.start(ownerId);

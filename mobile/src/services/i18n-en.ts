@@ -1366,6 +1366,7 @@ export const EN: Record<string, string> = {
   'محذوفة': 'Deleted',
   'رد…': 'Reply…',
   'تعذر تحميل الحالات': 'Could not load statuses',
+  'تعذر تحميل الصورة': 'Could not load the image',
   'إلغاء كتم حالات {}؟': 'Unmute {}’s statuses?',
   'كتم حالات {}؟': 'Mute {}’s statuses?',
   'ستظهر تحديثات حالته مرة أخرى في الأعلى': 'Their status updates will show at the top again',
@@ -1411,4 +1412,14 @@ export const EN: Record<string, string> = {
   'حدث خطأ غير متوقع في الواجهة': 'An unexpected interface error occurred',
   'اضغط لإعادة تحميل الشاشة بدون فقدان الجلسة': 'Tap to reload the screen without losing your session',
   'إعادة المحاولة': 'Try again',
+  /* ---------- system-following prefs (2026-12-19) ---------- */
+  'حسب نظام الجهاز': 'System default',
+  'لغة الجهاز — حاليًا: {}': 'Device language — currently: {}',
+  'داكن': 'Dark',
+  'فاتح': 'Light',
+  'داكن أو فاتح على حسب إعدادات الموبايل نفسها': 'Dark or light, following the phone\'s own settings',
+  'ألوان واتساب الداكنة في كل الشاشات': 'WhatsApp dark colors across every screen',
+  'الألوان العادية الفاتحة دائمًا': 'The regular light colors at all times',
+  'اختار شكل التطبيق — التبديل بيحصل فورًا في كل الشاشات': 'Pick the app look — switching applies instantly across every screen',
+
 };

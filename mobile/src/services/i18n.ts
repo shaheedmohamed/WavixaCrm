@@ -31,7 +31,7 @@ const DB_KEY = 'app_lang';
  *  Arabic (the original default). Anything non-Arabic resolves to English. */
 export const resolveSystemLang = (): Lang => {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const loc = require('expo-localization');
     const code = loc?.getLocales?.()?.[0]?.languageCode;
     if (typeof code === 'string' && code.length) {
@@ -102,33 +102,39 @@ export const dirNum = (rtl: number, ltr: number): number =>
 
 /** AsyncStorage fallback hydration (only needed when SQLite is unavailable). */
 export const init = async (): Promise<void> => {
+  const applyPref = (pref: LangPref) => {
+    currentPref = pref;
+    const resolved = resolvePref(pref);
+    if (resolved !== currentLang) {
+      currentLang = resolved;
+      notify();
+    }
+  };
   try {
     const dbVal = localDb.available ? localDb.kvGet(DB_KEY) : null;
-    if (dbVal === 'ar' || dbVal === 'en') {
-      if (dbVal !== currentLang) {
-        currentLang = dbVal;
-        notify();
-      }
+    if (dbVal === 'ar' || dbVal === 'en' || dbVal === 'system') {
+      applyPref(dbVal);
       return;
     }
     const saved = await AsyncStorage.getItem(STORE_KEY);
-    if (saved === 'en' || saved === 'ar') {
+    if (saved === 'en' || saved === 'ar' || saved === 'system') {
       if (localDb.available) localDb.kvSet(DB_KEY, saved);
-      if (saved !== currentLang) {
-        currentLang = saved;
-        notify();
-      }
+      applyPref(saved);
     }
   } catch {
-    // ignore — Arabic default stands
+    // ignore — system default stands
   }
 };
 
-/** Persist + notify subscribers so the whole tree switches live in place. */
-export const setLang = async (next: Lang): Promise<void> => {
+/** Persist a preference ('ar'/'en' explicit, 'system' follows the device) +
+ *  notify subscribers so the whole tree switches live in place when the
+ *  resolved language actually changes. */
+export const setLang = async (next: LangPref): Promise<void> => {
   if (localDb.init()) localDb.kvSet(DB_KEY, next);
-  if (next !== currentLang) {
-    currentLang = next;
+  currentPref = next;
+  const resolved = resolvePref(next);
+  if (resolved !== currentLang) {
+    currentLang = resolved;
     notify();
   }
   try {

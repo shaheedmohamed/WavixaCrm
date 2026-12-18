@@ -4,6 +4,7 @@
  * The backend sends DATA-ONLY high-priority FCM messages:
  *   type=call.incoming {peer, caller, conversation_id, video, user_id}
  *   type=call.end      {peer, conversation_id}
+ *   type=msg.sync      {conversation_id, message_row_id, user_id}
  *
  * A data-only message wakes the app process even when it is killed; the
  * expo-notifications background task below receives it and renders a real
@@ -20,6 +21,7 @@ import { callService } from './callService';
 import { setPushUserId as _sp, CHANNEL_ID as MSG_CHANNEL_ID } from './notifications';
 import { requestOpenConversation } from './pushNav';
 import { chatPrefs } from './chatPrefs';
+import { chatCache } from './chatCache';
 import { t } from './i18n';
 
 // @notifee/react-native and expo-task-manager are native — a binary built
@@ -283,12 +285,30 @@ const handleMessagePushData = async (d: any) => {
   // tray banner for this push — there is no OS copy to strip, and a
   // Notifee card on top of it would double-notify.
   if (AppState.currentState === 'active') return;
+  const convId = Number(d?.conversation_id);
+  // Opportunistic fallback for the dedicated msg.sync push: when the process
+  // is merely backgrounded, FCM also delivers hybrid message data here. Keep
+  // it parallel with the notification render and, crucially, independent of
+  // the mute check — a silenced chat still has to be fresh when opened.
+  const syncPromise = convId
+    ? chatCache.syncThreadNow(convId, { expectedMessageRowId: d?.message_row_id }).catch(() => false)
+    : Promise.resolve(false);
   await dropOsCopy(d);
   // Muted conversation = absolute silence — the local check is the last
   // line even if a push slips past the server-side filter.
   try { await chatPrefs.init(); } catch {}
-  if (chatPrefs.isMuted(Number(d?.conversation_id), d?.chat_jid)) return;
-  await showMessageNotification(d);
+  if (!chatPrefs.isMuted(convId, d?.chat_jid)) {
+    await showMessageNotification(d);
+  }
+  await syncPromise;
+};
+
+const handleMessageSyncPushData = async (d: any) => {
+  const convId = Number(d?.conversation_id);
+  if (!convId) return;
+  // Await is deliberate: the headless runtime stays alive only until the
+  // task promise settles, and the SQLite commit happens inside this fetch.
+  await chatCache.syncThreadNow(convId, { expectedMessageRowId: d?.message_row_id });
 };
 
 const handleCallPushData = async (d: any) => {
@@ -300,6 +320,7 @@ const handleCallPushData = async (d: any) => {
   }
   if (d?.type === 'call.incoming') await showIncomingCall(d);
   else if (d?.type === 'call.end') await dismissCallNotification();
+  else if (d?.type === 'msg.sync') await handleMessageSyncPushData(d);
   else if (d?.type === 'msg.incoming') await handleMessagePushData(d);
   else if (d?.type === 'manager.alert') {
     await dropOsCopy(d);

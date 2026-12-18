@@ -34,6 +34,40 @@ let hydratePromise: Promise<void> | null = null;
 let saveConvsTimer: ReturnType<typeof setTimeout> | null = null;
 let saveMsgsTimer: ReturnType<typeof setTimeout> | null = null;
 
+const inFlightPushSyncs = new Map<number, Promise<boolean>>();
+const LIVE_THREAD_MEMORY_CAP = 120;
+const DEFAULT_SCOPE_KEY = 'chats||all';
+
+const durableMessageKey = (m: Message): string | null => {
+  if (m.client_temp_id) return null;
+  if ((m.id as number) > 0) return `id:${m.id}`;
+  if (m.message_id) return `wire:${m.message_id}`;
+  return null;
+};
+
+const messageSortTuple = (m: Message): [number, number] => {
+  const ts = m.timestamp ? Date.parse(m.timestamp) : NaN;
+  return [Number.isFinite(ts) ? ts : 0, Number(m.id) || 0];
+};
+
+/** Merge server rows by their durable identity, newest copy winning. Realtime
+ * rows are raw models while HTTP rows are server-decorated, so `fresh` must be
+ * applied after `base` — it carries the fuller shape when both exist. */
+const mergeServerMessages = (base: Message[], fresh: Message[], cap = LIVE_THREAD_MEMORY_CAP): Message[] => {
+  const byKey = new Map<string, Message>();
+  for (const m of [...base, ...fresh]) {
+    const key = durableMessageKey(m);
+    if (key) byKey.set(key, m);
+  }
+  return Array.from(byKey.values())
+    .sort((a, b) => {
+      const ta = messageSortTuple(a);
+      const tb = messageSortTuple(b);
+      return ta[0] - tb[0] || ta[1] - tb[1];
+    })
+    .slice(-cap);
+};
+
 export const chatCache = {
   async hydrate(ownerId?: number | null): Promise<void> {
     // Validate the snapshot's owner before touching memory — a different
@@ -205,8 +239,149 @@ export const chatCache = {
     }
   },
 
+  findConversation(conversationId: number): Conversation | null {
+    const convId = Number(conversationId);
+    if (!convId) return null;
+    for (const list of convsMemory.values()) {
+      const hit = list.find((c) => c.id === convId);
+      if (hit) return hit;
+    }
+    return localDb.init() ? localDb.getConv(convId) : null;
+  },
+
   getThread(conversationId: number): CachedThread | null {
     return msgsMemory.get(conversationId) || null;
+  },
+
+  /** Persist a conversation snapshot synchronously into SQLite. Existing
+   *  scoped copies are patched; a genuinely new active chat is inserted into
+   *  the default cold-start bucket so the list is not empty after a push. */
+  _persistConversationNow(conv?: Conversation | null) {
+    if (!conv?.id) return;
+    // Keep the warm in-memory snapshots fresh too — otherwise findConversation
+    // prefers them over sqlite and a notification tap can open a stale header
+    // even though the push sync just wrote the newer row.
+    let inMemory = false;
+    for (const [scope, list] of convsMemory.entries()) {
+      const idx = list.findIndex((c) => c.id === conv.id);
+      if (idx !== -1) {
+        const next = list.slice();
+        next[idx] = { ...next[idx], ...conv };
+        convsMemory.set(scope, next);
+        inMemory = true;
+      }
+    }
+    if (!inMemory && !conv.archived_at && !conv.resolved_at) {
+      const list = convsMemory.get(DEFAULT_SCOPE_KEY);
+      if (list) convsMemory.set(DEFAULT_SCOPE_KEY, [conv, ...list].slice(0, 80));
+    }
+    if (!localDb.init()) return;
+    const patched = localDb.patchConv(conv.id, conv);
+    if (patched === 0 && !conv.archived_at && !conv.resolved_at) {
+      localDb.putConv(DEFAULT_SCOPE_KEY, conv);
+    }
+  },
+
+  /** Merge live/pushed rows into the cached room tail and write them to
+   *  SQLite IMMEDIATELY. This path is used by headless pushes, where the
+   *  normal debounced persistence timer can die with the background runtime. */
+  ingestMessages(
+    conversationId: number,
+    incoming: Message | Message[] | null | undefined,
+    conversation?: Conversation | null,
+    options?: { immediate?: boolean }
+  ) {
+    const convId = Number(conversationId);
+    if (!convId) return;
+    const fresh = (Array.isArray(incoming) ? incoming : incoming ? [incoming] : [])
+      .filter((m): m is Message => !!m && !m.client_temp_id && ((m.id as number) > 0 || !!m.message_id));
+    const dbReady = localDb.init();
+    const existing = msgsMemory.get(convId) || (dbReady ? localDb.getThread(convId) : null);
+
+    if (fresh.length) {
+      const merged = mergeServerMessages(existing?.messages || [], fresh);
+      const thread: CachedThread = {
+        messages: merged,
+        pinned: existing?.pinned ?? null,
+        hasMore: existing?.hasMore ?? true,
+        updatedAt: Date.now(),
+      };
+      if (options?.immediate === false) {
+        // Foreground realtime bursts (history sync, rapid groups) must not
+        // rewrite the whole sqlite tail per row — the normal debounced
+        // persistence path coalesces them. Push/headless callers keep the
+        // immediate path because their JS runtime can die before a timer.
+        this.setThread(convId, thread);
+      } else {
+        msgsMemory.set(convId, thread);
+        if (dbReady) {
+          localDb.putThread(convId, thread);
+          localDb.pruneThreads();
+        }
+      }
+    }
+    if (conversation) this._persistConversationNow(conversation);
+  },
+
+  /** Push-triggered synchronization: fetch the newest room tail with the
+   *  stored API token and commit it to SQLite before the user even opens the
+   *  app. `peek` is deliberate — background sync must never mark chat read.
+   *  `expectedMessageRowId` lets simultaneous realtime/push deliveries skip the
+   *  duplicate fetch, and closes a real race: a second push can arrive while
+   *  the first push's fetch is already in flight; after that fetch settles we
+   *  verify the second row landed and refetch once if it did not. */
+  async syncThreadNow(
+    conversationId: number,
+    options?: { limit?: number; expectedMessageRowId?: number | string | null; retriedAfterInFlight?: boolean }
+  ): Promise<boolean> {
+    const convId = Number(conversationId);
+    if (!convId) return false;
+    const limit = options?.limit ?? 40;
+    const expectedId = Number(options?.expectedMessageRowId) || 0;
+    const hasExpectedRow = () => {
+      if (!expectedId) return false;
+      const dbReady = localDb.init();
+      const thread = msgsMemory.get(convId) || (dbReady ? localDb.getThread(convId) : null);
+      return Boolean(thread?.messages?.some((m) => Number(m.id) === expectedId));
+    };
+    if (expectedId && hasExpectedRow()) return true;
+
+    const inFlight = inFlightPushSyncs.get(convId);
+    if (inFlight) {
+      const settled = await inFlight;
+      if (!expectedId || hasExpectedRow() || options?.retriedAfterInFlight) return settled;
+      return this.syncThreadNow(convId, { ...options, retriedAfterInFlight: true });
+    }
+
+    const promise = (async () => {
+      try {
+        const res = await chatService.getMessages(convId, { limit, peek: true });
+        if (!res?.success || !Array.isArray(res.messages)) return false;
+        const dbReady = localDb.init();
+        const existing = msgsMemory.get(convId) || (dbReady ? localDb.getThread(convId) : null);
+        const merged = mergeServerMessages(existing?.messages || [], res.messages);
+        const thread: CachedThread = {
+          messages: merged,
+          pinned: res.pinned ?? existing?.pinned ?? null,
+          hasMore: Boolean(res.has_more) || Boolean(existing?.hasMore),
+          updatedAt: Date.now(),
+        };
+        msgsMemory.set(convId, thread);
+        if (dbReady) {
+          localDb.putThread(convId, thread);
+          localDb.pruneThreads();
+        }
+        if (res.conversation) this._persistConversationNow(res.conversation);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        inFlightPushSyncs.delete(convId);
+      }
+    })();
+
+    inFlightPushSyncs.set(convId, promise);
+    return promise;
   },
 
   setThread(conversationId: number, data: { messages: Message[]; pinned?: PinnedPreview | null; hasMore?: boolean }) {

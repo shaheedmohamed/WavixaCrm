@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Dimensions,
   GestureResponderEvent,
@@ -9,7 +10,8 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useDirStyles } from '../services/i18n';
+import { Image as ExpoImage } from 'expo-image';
+import { t, useDirStyles } from '../services/i18n';
 
 interface ZoomableImageProps {
   uri: string;
@@ -49,6 +51,8 @@ export const ZoomableImage: React.FC<ZoomableImageProps> = ({
   const [panXAnim] = useState(() => new Animated.Value(0));
   const [panYAnim] = useState(() => new Animated.Value(0));
   const [displayScale, setDisplayScale] = useState(1);
+  const [imageLoading, setImageLoading] = useState(true);
+  const [imageFailed, setImageFailed] = useState(false);
 
   const stRef = useRef({
     scale: 1,
@@ -116,7 +120,11 @@ export const ZoomableImage: React.FC<ZoomableImageProps> = ({
     scaleAnim.setValue(1);
     panXAnim.setValue(0);
     panYAnim.setValue(0);
-    Promise.resolve().then(() => setDisplayScale(1));
+    Promise.resolve().then(() => {
+      setDisplayScale(1);
+      setImageLoading(true);
+      setImageFailed(false);
+    });
     onScaleChange?.(1);
   }, [uri, scaleAnim, panXAnim, panYAnim, onScaleChange]);
 
@@ -199,8 +207,7 @@ export const ZoomableImage: React.FC<ZoomableImageProps> = ({
         onResponderMove={handleMove}
         onResponderRelease={handleRelease}
       >
-        <Animated.Image
-          source={{ uri }}
+        <Animated.View
           style={[
             styles.image,
             {
@@ -211,8 +218,37 @@ export const ZoomableImage: React.FC<ZoomableImageProps> = ({
               ],
             },
           ]}
-          resizeMode="contain"
-        />
+        >
+          <ExpoImage
+            source={{ uri }}
+            style={styles.imageFill}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            priority="high"
+            transition={0}
+            onLoad={() => {
+              setImageLoading(false);
+              setImageFailed(false);
+            }}
+            onError={() => {
+              setImageLoading(false);
+              setImageFailed(true);
+            }}
+          />
+        </Animated.View>
+
+        {imageLoading && !imageFailed ? (
+          <View style={styles.loadState} pointerEvents="none">
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          </View>
+        ) : null}
+
+        {imageFailed ? (
+          <View style={styles.loadState} pointerEvents="none">
+            <Ionicons name="image-outline" size={30} color="rgba(255,255,255,0.55)" />
+            <Text style={styles.loadErrorText}>{t('تعذر تحميل الصورة')}</Text>
+          </View>
+        ) : null}
       </View>
 
       {showControls && (
@@ -272,6 +308,25 @@ const baseStyles = StyleSheet.create({
   image: {
     width: '100%',
     height: '100%',
+  },
+  imageFill: {
+    width: '100%',
+    height: '100%',
+  },
+  loadState: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  loadErrorText: {
+    color: 'rgba(255,255,255,0.68)',
+    fontSize: 13,
+    fontWeight: '600',
   },
   zoomBar: {
     position: 'absolute',

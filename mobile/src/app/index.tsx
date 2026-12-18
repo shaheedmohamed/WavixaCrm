@@ -234,8 +234,18 @@ export default function IndexPage() {
   // same path serves warm taps, cold-start taps and the in-app banner.
   const openConversationById = useCallback(
     (conversationId: number | string) => {
+      const id = Number(conversationId);
+      // WhatsApp behavior: the tap opens NOW from the push-synced sqlite
+      // snapshot. The room's normal messages request refreshes every header/
+      // preview field a beat later; blocking navigation on that network call
+      // is exactly the empty-waiting-room lag users feel.
+      const cached = chatCache.findConversation(id);
+      if (cached) {
+        handleOpenConversation(cached);
+        return;
+      }
       const seq = ++openByIdSeqRef.current;
-      void fetchConversationById(Number(conversationId))
+      void fetchConversationById(id)
         .then((conv) => {
           if (openByIdSeqRef.current !== seq || !conv) return;
           handleOpenConversation(conv);

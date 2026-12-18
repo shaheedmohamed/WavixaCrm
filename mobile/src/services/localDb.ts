@@ -193,7 +193,90 @@ export const localDb = {
     } catch {}
   },
 
+  getConv(convId: number): Conversation | null {
+    if (!db || !convId) return null;
+    try {
+      const row = db.getFirstSync<{ data: string }>(
+        'SELECT data FROM convs WHERE id = ? ORDER BY pin DESC, ord DESC LIMIT 1',
+        [convId]
+      );
+      return row ? (JSON.parse(row.data) as Conversation) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Insert/update one conversation in a scope without rewriting the whole
+   *  bucket — push-time sync uses this when a brand-new chat arrives. */
+  putConv(scope: string, conv: Conversation) {
+    if (!db || !conv?.id) return;
+    try {
+      db.runSync(
+        'INSERT OR REPLACE INTO convs (scope, id, ord, pin, data) VALUES (?, ?, ?, ?, ?)',
+        [scope, conv.id, convSortMs(conv), conv.is_pinned ? 1 : 0, JSON.stringify(conv)]
+      );
+    } catch {}
+  },
+
+  /** Patch every scoped copy of one conversation. Returns how many cached
+   *  rows were updated; callers use 0 to decide whether to insert a new row. */
+  patchConv(convId: number, patch: Partial<Conversation>): number {
+    if (!db || !convId) return 0;
+    let changed = 0;
+    try {
+      const rows = db.getAllSync<{ scope: string; data: string }>(
+        'SELECT scope, data FROM convs WHERE id = ?',
+        [convId]
+      );
+      db.withTransactionSync(() => {
+        const stmt = db!.prepareSync(
+          'UPDATE convs SET ord = ?, pin = ?, data = ? WHERE scope = ? AND id = ?'
+        );
+        try {
+          for (const r of rows) {
+            try {
+              const cur = JSON.parse(r.data) as Conversation;
+              const next = { ...cur, ...patch } as Conversation;
+              stmt.executeSync([
+                convSortMs(next),
+                next.is_pinned ? 1 : 0,
+                JSON.stringify(next),
+                r.scope,
+                convId,
+              ]);
+              changed++;
+            } catch {}
+          }
+        } finally {
+          stmt.finalizeSync();
+        }
+      });
+    } catch {}
+    return changed;
+  },
+
   // ---------- threads (room tail snapshot) ----------
+
+  getThread(convId: number): { messages: Message[]; pinned: PinnedPreview | null; hasMore: boolean; updatedAt: number } | null {
+    if (!db || !convId) return null;
+    try {
+      const row = db.getFirstSync<{ data: string }>(
+        'SELECT data FROM threads WHERE conv_id = ?',
+        [convId]
+      );
+      if (!row) return null;
+      const t = JSON.parse(row.data);
+      if (!t || !Array.isArray(t.messages)) return null;
+      return {
+        messages: t.messages,
+        pinned: t.pinned ?? null,
+        hasMore: Boolean(t.hasMore),
+        updatedAt: Number(t.updatedAt) || 0,
+      };
+    } catch {
+      return null;
+    }
+  },
 
   getAllThreads(): Map<number, { messages: Message[]; pinned: PinnedPreview | null; hasMore: boolean; updatedAt: number }> {
     const out = new Map<

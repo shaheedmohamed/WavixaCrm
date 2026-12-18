@@ -21,8 +21,9 @@ import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { SupportModal } from '../components/SupportModal';
 import { LanguagePickerModal } from '../components/LanguagePickerModal';
+import { ThemePickerModal } from '../components/ThemePickerModal';
 import type { ManagerRoute } from './manager/ManagerHubScreen';
-import { dirIcon, getLang, t, tf, useDirStyles } from '../services/i18n';
+import { dirIcon, getLang, getLangPref, t, tf, useDirStyles } from '../services/i18n';
 
 interface ProfileScreenProps {
   onBack: () => void;
@@ -55,6 +56,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
   const dark = waDarkWallpaper;
   const [supportVisible, setSupportVisible] = useState(false);
   const [langPickerVisible, setLangPickerVisible] = useState(false);
+  const [themePickerVisible, setThemePickerVisible] = useState(false);
+  // The pickers write prefs without remounting when the resolution doesn't
+  // change (e.g. system == the explicit pick) — this tick forces the sub
+  // labels to re-read after either sheet closes.
+  const [, setPrefsTick] = useState(0);
 
   const handleLogout = () => {
     Alert.alert(t('تسجيل الخروج'), t('هل تريد بالتأكيد تسجيل الخروج من التطبيق؟'), [
@@ -160,7 +166,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
             <View style={[styles.navCard, dark && dl.navCard]}>
               {renderNavRow({ icon: 'person-circle', color: '#1D4ED8', bg: '#DBEAFE', label: t('بيانات الحساب'), sub: t('المعرّف والصلاحيات والمجموعة'), onPress: () => setPage('account') })}
               {renderNavRow({ icon: 'color-palette', color: '#6D28D9', bg: '#EDE9FE', label: t('تفضيلات العرض'), sub: t('المجموعات، العداد، الأشرطة'), onPress: () => setPage('display') })}
-              {renderNavRow({ icon: 'language', color: '#0369A1', bg: '#E0F2FE', label: t('اللغة / Language'), sub: getLang() === 'ar' ? t('العربية') : 'English', onPress: pickLanguage })}
+              {renderNavRow({ icon: 'language', color: '#0369A1', bg: '#E0F2FE', label: t('اللغة / Language'), sub: getLangPref() === 'system' ? t('حسب نظام الجهاز') : getLang() === 'ar' ? t('العربية') : 'English', onPress: pickLanguage })}
               {onOpenGestures ? renderNavRow({ icon: 'flash', color: '#0E7C9E', bg: '#CFFAFE', label: t('الإيماءات والاختصارات'), sub: t('كل الحركات اللي بتسرّع شغلك'), onPress: onOpenGestures }) : null}
               {!isAgent && onOpenManager ? renderNavRow({ icon: 'briefcase', color: '#B45309', bg: '#FEF3C7', label: t('إدارة النظام'), sub: t('الأجهزة، الموظفين، الباقات والمزيد'), onPress: () => setPage('manage') }) : null}
               {renderNavRow({ icon: 'help-buoy', color: '#0E7C45', bg: '#DCFCE7', label: t('الدعم والمساعدة'), sub: t('تواصل معنا + عن التطبيق'), onPress: () => setPage('support'), last: true })}
@@ -211,14 +217,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
               value: waitingBanner,
               onChange: (v) => { setWaitingBanner(v); chatPrefs.setWaitingBanner(v); },
             })}
-            {renderPrefRow({
-              icon: 'moon-outline',
+            {renderNavRow({
+              icon: 'moon',
+              color: '#6D28D9',
+              bg: '#EDE9FE',
               label: t('الوضع الداكن'),
-              hint: t('الشاتات والقايمة الرئيسية وكل القوائم تبقى بألوان واتساب الداكنة — اقفليها لترجع الألوان العادية'),
-              value: waDarkWallpaper,
-              onChange: (v) => {
-                wallpaperPrefs.setMode(user?.id, v ? 'waDark' : 'default');
-              },
+              sub: (() => {
+                const pref = wallpaperPrefs.getCachedPref(user?.id ?? null);
+                return pref === 'system' ? t('حسب نظام الجهاز') : pref === 'waDark' ? t('داكن') : t('فاتح');
+              })(),
+              onPress: () => setThemePickerVisible(true),
               last: true,
             })}
           </View>
@@ -274,7 +282,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onOpenMana
       </ScrollView>
 
       <SupportModal visible={supportVisible} onClose={() => setSupportVisible(false)} />
-      <LanguagePickerModal visible={langPickerVisible} onClose={() => setLangPickerVisible(false)} />
+      <LanguagePickerModal visible={langPickerVisible} onClose={() => { setLangPickerVisible(false); setPrefsTick((n) => n + 1); }} />
+      <ThemePickerModal visible={themePickerVisible} onClose={() => { setThemePickerVisible(false); setPrefsTick((n) => n + 1); }} />
     </View>
   );
 };
