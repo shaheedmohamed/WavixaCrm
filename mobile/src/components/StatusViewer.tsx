@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useDarkMode } from '../hooks/useDarkMode';
 import { ChatDark } from '../constants/theme';
 import {
   View,
@@ -20,12 +19,17 @@ import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { createAudioPlayer, setAudioModeAsync, AudioPlayer } from 'expo-audio';
+import { File, Paths } from 'expo-file-system';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import type { PendingMedia } from './MediaComposerModal';
 import ReAnimated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   withSpring,
+  withDelay,
+  withSequence,
+  interpolate,
   cancelAnimation,
   runOnJS,
   type SharedValue,
@@ -43,6 +47,10 @@ import { dirIcon, isRTL, t, tf, useDirStyles } from '../services/i18n';
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 const IMAGE_DURATION = 5000;
 const QUICK_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👏', '🔥', '🥰'];
+// Deletes sit 5s before the REVOKE fires so «تراجع» can cancel — module
+// scope so a closing viewer can't orphan the timer.
+const pendingDeletes = new Map<number, ReturnType<typeof setTimeout>>();
+const DELETE_UNDO_MS = 5000;
 
 // Full-screen story playback for ONE contact — every item plays in order,
 // progress bars segment like WhatsApp, taps move forward/back. When the
@@ -59,6 +67,16 @@ interface StatusViewerProps {
   onRequestNext?: (finished: StatusGroup) => StatusGroup | null;
   // Conversation picker for forwarding our own status.
   onForward?: (status: StatusItem) => void;
+  // Reshare — repost someone's story as ours. `text` seeds the text
+  // composer; `media` is a downloaded local file the parent routes to the
+  // media editor (image/video) or the voice composer.
+  onReshare?: (seed: {
+    mode: 'text' | 'media' | 'voice';
+    text?: string;
+    bgColor?: string;
+    font?: number;
+    media?: PendingMedia;
+  }) => void;
 }
 
 const fmtTime = (iso?: string | null): string => {
@@ -103,16 +121,16 @@ const ProgressBar: React.FC<{
   filled: number; // 1 | 0 — drawn when not the active bar
   active: boolean;
   sv: SharedValue<number>;
-  dark: boolean;
-}> = ({ filled, active, sv, dark }) => {
-  const dl = useDirStyles(baseDl);
+}> = ({ filled, active, sv }) => {
   const styles = useDirStyles(baseStyles);
   const fill = useAnimatedStyle(() => ({
     width: active ? `${Math.min(sv.value, 1) * 100}%` : `${filled * 100}%`,
   }));
   return (
     <View style={styles.barTrack}>
-      <ReAnimated.View style={[styles.barFill, dark && dl.barFill, fill]} />
+      {/* Always white — the viewer is a black modal regardless of theme;
+          a dark-mode fill was invisible on it. */}
+      <ReAnimated.View style={[styles.barFill, fill]} />
     </View>
   );
 };
@@ -252,6 +270,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   onItemViewed,
   onRequestNext,
   onForward,
+  onReshare,
 }) => {
   // The active ring — swaps when a finished ring hands over to the next
   // contact (WhatsApp's continuous playback).
@@ -265,7 +284,6 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
     [activeGroup]
   );
   const [index, setIndex] = useState(0);
-  const dark = useDarkMode();
   const [paused, setPaused] = useState(false);
   // Progress runs on the UI thread — a React state per frame re-rendered the
   // whole modal (emoji row + input + bars) 20x/sec and made playback crawl.
@@ -342,18 +360,18 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   // Reset playback when the modal opens — render-phase adjust avoids a
   // reset effect firing a frame late. Start like WhatsApp: the first
-  // UNSEEN story; an all-watched ring replays from the NEWEST, not from a
-  // months-old item.
+  // UNSEEN story; an all-watched ring replays from the top.
   const [wasVisible, setWasVisible] = useState(false);
   if (visible !== wasVisible) {
     setWasVisible(visible);
     if (visible) {
       setActiveGroup(group);
-      // Index must come from the INCOMING group's items — `items` still
-      // points at the previously-active ring in this render.
-      const nextItems = group?.items ?? [];
+      // Index on the same REVERSED (oldest→newest) order `items` plays in —
+      // group.items arrives newest-first from the API, so a findIndex there
+      // would open the oldest story instead of the new one.
+      const nextItems = [...(group?.items ?? [])].reverse();
       const firstUnseen = nextItems.findIndex((i) => !i.viewed_at && !i.deleted_at);
-      setIndex(firstUnseen >= 0 ? firstUnseen : Math.max(0, nextItems.length - 1));
+      setIndex(firstUnseen >= 0 ? firstUnseen : 0);
       setPaused(false);
       progressSV.value = 0;
       setReplyText('');
@@ -400,8 +418,10 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   // resume finishes the remaining time, ring/item changes reset it to 0.
   const isMediaTimed = current?.type === 'video' || current?.type === 'voice' || current?.type === 'audio';
   const goNextRef = useRef(goNext);
+  const goPrevRef = useRef(goPrev);
   useEffect(() => {
     goNextRef.current = goNext;
+    goPrevRef.current = goPrev;
   });
   useEffect(() => {
     if (!visible || !current || isMediaTimed) return;
@@ -447,6 +467,9 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   // Locally-marked deletions (before the status.deleted event round-trips).
   const [deletedIds, setDeletedIds] = useState<Record<number, boolean>>({});
+  // Undo window — the status is marked deleted instantly but REVOKE only
+  // ships after DELETE_UNDO_MS; the toast's تراجع cancels the timer.
+  const [undoDeleteId, setUndoDeleteId] = useState<number | null>(null);
 
   // Our sent reactions, keyed by status id — seeds from the API's
   // my_reaction and toggles locally before the backend round-trip lands.
@@ -467,6 +490,118 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
     },
     [current, currentReaction]
   );
+
+  // Double-tap ❤️ — pops a big heart mid-screen (shared value, zero
+  // re-renders) and always LIKES: WhatsApp/Instagram never untoggle on
+  // double-tap, only the single ❤️ button toggles.
+  const heartSV = useSharedValue(0);
+  const heartStyle = useAnimatedStyle(() => ({
+    opacity: heartSV.value,
+    transform: [{ scale: interpolate(heartSV.value, [0, 0.55, 1], [0.3, 1.3, 1]) }],
+  }));
+
+  const likeCurrent = useCallback(() => {
+    if (!current || isMineRing) return;
+    heartSV.value = 0;
+    heartSV.value = withSequence(
+      withTiming(1, { duration: 170 }),
+      withDelay(500, withTiming(0, { duration: 240 }))
+    );
+    if ((reactions[current.id] ?? current.my_reaction ?? '') !== '❤️') {
+      setReactions((r) => ({ ...r, [current.id]: '❤️' }));
+      chatService.reactStatus(current.id, '❤️').catch(() => {});
+    }
+  }, [current, isMineRing, reactions, heartSV]);
+
+  // Stable worklet targets — resolved at gesture time, never during render.
+  const likeRef = useRef(likeCurrent);
+  useEffect(() => {
+    likeRef.current = likeCurrent;
+  });
+  const fireLike = useCallback(() => likeRef.current(), []);
+  const firePrev = useCallback(() => goPrevRef.current(), []);
+  const fireNext = useCallback(() => goNextRef.current(), []);
+  const pauseOn = useCallback(() => setPaused(true), []);
+  const pauseOff = useCallback(() => setPaused(false), []);
+
+  /* eslint-disable react-hooks/refs -- the gesture worklets capture shared
+     values + stable callbacks; they resolve at gesture time on the UI
+     thread, not during render (same rationale as navPan below). */
+  const tapDouble = useMemo(
+    () =>
+      Gesture.Tap()
+        .numberOfTaps(2)
+        .maxDuration(280)
+        .onEnd(() => {
+          'worklet';
+          runOnJS(fireLike)();
+        }),
+    [fireLike]
+  );
+  const tapPrevGesture = useMemo(
+    () =>
+      Gesture.Race(
+        Gesture.LongPress()
+          .minDuration(280)
+          .onStart(() => {
+            'worklet';
+            runOnJS(pauseOn)();
+          })
+          .onFinalize(() => {
+            'worklet';
+            runOnJS(pauseOff)();
+          }),
+        Gesture.Exclusive(
+          tapDouble,
+          Gesture.Tap()
+            .numberOfTaps(1)
+            .maxDuration(280)
+            .onEnd(() => {
+              'worklet';
+              runOnJS(firePrev)();
+            })
+        )
+      ),
+    [tapDouble, firePrev, pauseOn, pauseOff]
+  );
+  const tapDoubleNext = useMemo(
+    () =>
+      Gesture.Tap()
+        .numberOfTaps(2)
+        .maxDuration(280)
+        .onEnd(() => {
+          'worklet';
+          runOnJS(fireLike)();
+        }),
+    [fireLike]
+  );
+  const tapNextGesture = useMemo(
+    () =>
+      Gesture.Race(
+        Gesture.LongPress()
+          .minDuration(280)
+          .onStart(() => {
+            'worklet';
+            runOnJS(pauseOn)();
+          })
+          .onFinalize(() => {
+            'worklet';
+            runOnJS(pauseOff)();
+          }),
+        Gesture.Exclusive(
+          tapDoubleNext,
+          Gesture.Tap()
+            .numberOfTaps(1)
+            .maxDuration(280)
+            .onEnd(() => {
+              'worklet';
+              runOnJS(fireNext)();
+            })
+        )
+      ),
+    [tapDoubleNext, fireNext, pauseOn, pauseOff]
+  );
+  /* eslint-enable react-hooks/refs */
 
   // Horizontal ring navigation — swipe LEFT = next contact (content exits
   // left, same direction as the right tap zone), swipe RIGHT = previous
@@ -490,40 +625,80 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
     () =>
       Gesture.Pan()
         .maxPointers(1)
-        // Needs a committed horizontal move — sloppy taps (under ~28px of
-        // wobble) still reach the Pressables underneath.
-        .activeOffsetX([-28, 28])
-        .failOffsetY([-14, 14])
+        // Commits at 18px horizontal, tolerates ~60px of vertical wobble —
+        // a tighter failOffsetY kills real swipes before they activate
+        // (that's what made swiping dead while taps still worked).
+        .activeOffsetX([-18, 18])
+        .failOffsetY([-60, 60])
         .onUpdate((e) => {
           'worklet';
-          swipeX.value = e.translationX * 0.35;
+          swipeX.value = e.translationX * 0.5;
         })
         .onEnd((e) => {
           'worklet';
           const dx = e.translationX;
-          if (dx < -60) {
+          const vx = e.velocityX;
+          // Flick counts too — WhatsApp flips rings on a short fast swipe.
+          if (dx < -60 || vx < -700) {
             runOnJS(navNext)();
-            swipeX.value = SCREEN_W * 0.4;
-            swipeX.value = withSpring(0, { damping: 22, stiffness: 220 });
-          } else if (dx > 60) {
+            swipeX.value = SCREEN_W * 0.4; // new ring slides in from right
+          } else if (dx > 60 || vx > 700) {
             runOnJS(navPrev)();
-            swipeX.value = -SCREEN_W * 0.4;
-            swipeX.value = withSpring(0, { damping: 22, stiffness: 220 });
-          } else {
-            swipeX.value = withSpring(0, { damping: 22, stiffness: 260 });
+            swipeX.value = -SCREEN_W * 0.4; // previous ring in from left
           }
+        })
+        // Always settle at rest — covers the no-nav release AND a failed /
+        // cancelled gesture, which onEnd alone would leave mid-drag.
+        .onFinalize(() => {
+          'worklet';
+          swipeX.value = withSpring(0, { damping: 22, stiffness: 240 });
         }),
     [swipeX, navNext, navPrev]
   );
   /* eslint-enable react-hooks/refs */
 
+  // Swipe UP → focus the reply input (WhatsApp's quick-reply gesture). Only
+  // upward drags arm it; dismissPan owns downward, navPan owns horizontal.
+  // The TextInput only mounts on others' rings, so a null ref no-ops on
+  // «حالتي» — no extra gating needed.
+  const replyInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const focusReply = useCallback(() => {
+    replyInputRef.current?.focus();
+  }, []);
+  /* eslint-disable react-hooks/refs -- worklet captures a stable callback */
+  const replyPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .maxPointers(1)
+        .activeOffsetY(-28)
+        .failOffsetX([-50, 50])
+        .onEnd(() => {
+          'worklet';
+          runOnJS(focusReply)();
+        }),
+    [focusReply]
+  );
+  /* eslint-enable react-hooks/refs */
+
   const combinedGesture = useMemo(
-    () => Gesture.Simultaneous(dismissPan, navPan),
-    [dismissPan, navPan]
+    () => Gesture.Simultaneous(dismissPan, navPan, replyPan),
+    [dismissPan, navPan, replyPan]
   );
   const navStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: swipeX.value }],
   }));
+
+  const undoDelete = useCallback((id: number) => {
+    const timer = pendingDeletes.get(id);
+    if (timer) clearTimeout(timer);
+    pendingDeletes.delete(id);
+    setDeletedIds((d) => {
+      const next = { ...d };
+      delete next[id];
+      return next;
+    });
+    setUndoDeleteId(null);
+  }, []);
 
   const confirmDeleteOwn = useCallback(() => {
     if (!current?.is_mine) return;
@@ -533,14 +708,76 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
         text: t('حذف'),
         style: 'destructive',
         onPress: () => {
-          chatService.deleteStatus(current.id).catch(() => {});
-          setDeletedIds((d) => ({ ...d, [current.id]: true }));
+          const id = current.id;
+          // Mark deleted instantly + advance like WhatsApp — but the actual
+          // REVOKE only ships after the undo window closes.
+          setDeletedIds((d) => ({ ...d, [id]: true }));
+          setUndoDeleteId(id);
           goNext();
+          const existing = pendingDeletes.get(id);
+          if (existing) clearTimeout(existing);
+          pendingDeletes.set(
+            id,
+            setTimeout(() => {
+              pendingDeletes.delete(id);
+              setUndoDeleteId((cur) => (cur === id ? null : cur));
+              chatService.deleteStatus(id).catch(() => {});
+            }, DELETE_UNDO_MS)
+          );
         },
       },
       { text: t('إعادة توجيه'), onPress: () => onForward?.(current) },
     ]);
   }, [current, goNext, onForward]);
+
+  // Reshare — repost this story as ours. Text bodies seed the text
+  // composer directly; media gets downloaded to cache first so the editor
+  // and the upload both work on a real local file.
+  const [resharing, setResharing] = useState(false);
+  const handleReshare = useCallback(async () => {
+    if (!current || !onReshare || resharing) return;
+    const isAudio = current.type === 'voice' || current.type === 'audio';
+    const isVideo = current.type === 'video';
+    const isTextItem = current.type === 'text' || (!current.media_url && !current.has_lazy_media);
+    if (isTextItem) {
+      onReshare({
+        mode: 'text',
+        text: current.body || '',
+        bgColor: current.background_color || undefined,
+        font: current.font ?? undefined,
+      });
+      return;
+    }
+    const src = statusMediaSrc(current, token);
+    if (!src) {
+      Alert.alert(t('خطأ'), t('تعذر تجهيز الوسائط لإعادة النشر'));
+      return;
+    }
+    setResharing(true);
+    try {
+      const ext =
+        current.media_mime_type?.split('/')[1]?.replace('jpeg', 'jpg') ||
+        (isVideo ? 'mp4' : isAudio ? 'm4a' : 'jpg');
+      const dest = new File(Paths.cache, `reshare_${current.id}_${Date.now()}.${ext}`);
+      const f = await File.createDownloadTask(src, dest).downloadAsync();
+      if (!f?.uri) throw new Error('download failed');
+      onReshare({
+        mode: isAudio ? 'voice' : 'media',
+        media: {
+          uri: f.uri,
+          name: `status_${current.id}.${ext}`,
+          mimeType:
+            current.media_mime_type ||
+            (isVideo ? 'video/mp4' : isAudio ? 'audio/m4a' : 'image/jpeg'),
+          type: isVideo ? 'video' : isAudio ? 'voice' : 'image',
+        },
+      });
+    } catch {
+      Alert.alert(t('خطأ'), t('تعذر تجهيز الوسائط لإعادة النشر'));
+    } finally {
+      setResharing(false);
+    }
+  }, [current, onReshare, resharing, token]);
 
   if (!activeGroup || items.length === 0) return null;
 
@@ -613,19 +850,20 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
         {/* Tap zones — WhatsApp layout, never mirrored: RIGHT = next,
             LEFT = back. Capped below the header and above the reply bar
-            so neither eats the overlay touches (the dead-tap bug). */}
-        <Pressable
-          style={styles.tapPrev}
-          onPress={goPrev}
-          onLongPress={() => setPaused(true)}
-          onPressOut={() => setPaused(false)}
-        />
-        <Pressable
-          style={styles.tapNext}
-          onPress={goNext}
-          onLongPress={() => setPaused(true)}
-          onPressOut={() => setPaused(false)}
-        />
+            so neither eats the overlay touches (the dead-tap bug). Each
+            zone races long-press pause against tap nav; the single tap
+            yields to a possible double-tap (❤️ like) via Exclusive. */}
+        <GestureDetector gesture={tapPrevGesture}>
+          <View style={styles.tapPrev} />
+        </GestureDetector>
+        <GestureDetector gesture={tapNextGesture}>
+          <View style={styles.tapNext} />
+        </GestureDetector>
+
+        {/* Double-tap ❤️ burst — center-screen pop driven by heartSV. */}
+        <ReAnimated.View pointerEvents="none" style={[styles.heartBurst, heartStyle]}>
+          <Ionicons name="heart" size={110} color="#FFFFFF" />
+        </ReAnimated.View>
 
         {/* Top overlay: progress + header */}
         <View style={styles.topOverlay}>
@@ -636,7 +874,6 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
                 filled={i < index ? 1 : 0}
                 active={i === index}
                 sv={progressSV}
-                dark={dark}
               />
             ))}
           </View>
@@ -666,12 +903,35 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
               </View>
               <Text style={styles.time}>{fmtTime(current?.posted_at)}</Text>
             </View>
-            {isMineRing && (
+            {isMineRing ? (
               <Pressable onPress={confirmDeleteOwn} hitSlop={10} style={styles.moreBtn}>
                 <Ionicons name="ellipsis-vertical" size={18} color="#FFFFFF" />
               </Pressable>
-            )}
+            ) : onReshare ? (
+              <Pressable
+                onPress={() => void handleReshare()}
+                hitSlop={10}
+                style={styles.moreBtn}
+                disabled={resharing}
+                accessibilityLabel={t('إعادة نشر الحالة')}
+              >
+                {resharing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <MaterialCommunityIcons name="share-variant" size={19} color="#FFFFFF" />
+                )}
+              </Pressable>
+            ) : null}
           </View>
+
+          {/* «أُشرت فيها» — the poster @-mentioned us; the engine DM'd us a
+              statusMentionMessage and the backend flagged mentioned_me. */}
+          {current?.mentioned_me && !isMineRing ? (
+            <View style={styles.mentionedChip}>
+              <Ionicons name="at" size={13} color="#FFFFFF" />
+              <Text style={styles.mentionedText}>{t('أشار إليك في هذه الحالة')}</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Bottom: reply bar + emoji row (others' rings) or eye (own ring) */}
@@ -708,6 +968,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
             </View>
             <View style={styles.replyRow}>
               <TextInput
+                ref={replyInputRef}
                 style={styles.replyInput}
                 placeholder={t('رد…')}
                 placeholderTextColor="rgba(255,255,255,0.6)"
@@ -751,6 +1012,16 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
             <Text style={styles.toastText}>{reactToast}</Text>
           </View>
         )}
+
+        {/* Delete undo window — the REVOKE hasn't fired yet for 5s. */}
+        {undoDeleteId ? (
+          <View style={styles.undoToast}>
+            <Text style={styles.toastText}>{t('تم حذف الحالة')}</Text>
+            <TouchableOpacity onPress={() => undoDelete(undoDeleteId)} hitSlop={10}>
+              <Text style={styles.undoBtnText}>{t('تراجع')}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <StatusViewersSheet
           visible={viewersOpen}
@@ -830,6 +1101,15 @@ const baseStyles = StyleSheet.create({
   navContainer: {
     flex: 1,
   },
+  heartBurst: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   // Tap zones stop short of the header (~64px) and the reply bar (~120px)
   // so overlay controls always win the touch.
   tapPrev: {
@@ -863,15 +1143,28 @@ const baseStyles = StyleSheet.create({
   },
   barTrack: {
     flex: 1,
-    height: 2.5,
+    height: 3,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.35)',
+    backgroundColor: 'rgba(255,255,255,0.45)',
     overflow: 'hidden',
   },
   barFill: {
     height: '100%',
     backgroundColor: '#FFFFFF',
   },
+  mentionedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    marginTop: 8,
+    marginStart: 44,
+    backgroundColor: 'rgba(37,211,102,0.28)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  mentionedText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '600' },
   headerRow: {
     flexDirection: 'row-reverse',
     alignItems: 'center',
@@ -1020,9 +1313,21 @@ const baseStyles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
   },
-});
-
-// «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
-const baseDl = StyleSheet.create({
-  barFill: { backgroundColor: ChatDark.surface },
+  undoToast: {
+    position: 'absolute',
+    bottom: 150,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  undoBtnText: {
+    color: '#53BDEB',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
 });

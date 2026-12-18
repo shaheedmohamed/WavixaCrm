@@ -37,6 +37,7 @@ import { SupportModal } from '../components/SupportModal';
 import { ConversationNotesModal } from '../components/ConversationNotesModal';
 import { prewarmMediaPermissions } from './ChatRoomScreen';
 import { chatService } from '../services/chatService';
+import { statusCache } from '../services/statusCache';
 import { chatCache } from '../services/chatCache';
 import { chatPrefs, FAVORITES_LIST_NAME } from '../services/chatPrefs';
 import { drafts } from '../services/drafts';
@@ -598,6 +599,28 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
         prev.map((c) => (c.id === d.conversation_id ? { ...c, ...patch } : c))
       );
       chatCache.patchConversationEverywhere(d.conversation_id, patch);
+    });
+    return off;
+  }, []);
+
+  // Status rings on chat avatars + the الحالة tab dot — the sqlite
+  // snapshot paints instantly; the silent refresh keeps them honest.
+  // statusCache.save() publishes into the shared statusRings store.
+  useEffect(() => {
+    void statusCache.load();
+    const refresh = () => {
+      chatService
+        .getStatuses()
+        .then((res) => {
+          if (res?.success) statusCache.save(res);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const off = realtime.on((ev) => {
+      if (ev.type === 'status.new' || ev.type === 'status.deleted' || ev.type === 'status.media') {
+        refresh();
+      }
     });
     return off;
   }, []);

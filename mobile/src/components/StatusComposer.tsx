@@ -25,6 +25,8 @@ import {
 } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { chatService } from '../services/chatService';
+import { statusOutbox } from '../services/statusOutbox';
+import { StatusMentionPicker, MentionPick } from './StatusMentionPicker';
 import { resolveUrl } from '../services/media';
 import { StatusPrivacy, Conversation } from '../types/crm';
 import { useDarkMode } from '../hooks/useDarkMode';
@@ -58,10 +60,22 @@ const VOICE_MAX_SEC = 30;
 
 export type ComposerMode = 'text' | 'media' | 'voice';
 
+export type StatusMediaInput = {
+  uri: string;
+  kind: 'image' | 'video' | 'voice';
+  mimeType?: string;
+  name?: string;
+};
+
 interface Props {
   visible: boolean;
   mode: ComposerMode;
   privacy: StatusPrivacy | null;
+  initialMedia?: StatusMediaInput | null;
+  initialText?: string | null;
+  initialBgColor?: string | null;
+  initialFont?: number | null;
+  closeOnPosted?: boolean;
   onClose: () => void;
   onPosted: () => void;
 }
@@ -83,21 +97,37 @@ const VideoPreview: React.FC<{ uri: string }> = ({ uri }) => {
   );
 };
 
-export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClose, onPosted }) => {
+export const StatusComposer: React.FC<Props> = ({
+  visible,
+  mode,
+  privacy,
+  initialMedia = null,
+  initialText = null,
+  initialBgColor = null,
+  initialFont = null,
+  closeOnPosted = true,
+  onClose,
+  onPosted,
+}) => {
   const styles = useDirStyles(baseStyles);
   const dark = useDarkMode();
   const [text, setText] = useState('');
   const [bgIdx, setBgIdx] = useState(0);
   const [fontIdx, setFontIdx] = useState(0);
-  const [media, setMedia] = useState<{ uri: string; kind: 'image' | 'video'; mimeType?: string } | null>(null);
+  const [media, setMedia] = useState<StatusMediaInput | null>(null);
   const [caption, setCaption] = useState('');
   const [sending, setSending] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
 
-  const [audience, setAudience] = useState<StatusPrivacy>(privacy ?? { mode: 'contacts', list: [] });
+  const [audience, setAudience] = useState<StatusPrivacy | null>(privacy ?? null);
   const [audienceOpen, setAudienceOpen] = useState(false);
   const [contacts, setContacts] = useState<Conversation[]>([]);
   const [contactSearch, setContactSearch] = useState('');
+
+  // @-mentions — phones go to postStatus.mentions; the engine also DMs each
+  // picked contact a statusMentionMessage («أُشرت في حالة» notification).
+  const [mentions, setMentions] = useState<MentionPick[]>([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
 
   // Voice recording state.
   const recorder = useAudioRecorder(VOICE_OPTIONS);
@@ -110,17 +140,23 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
   if (visible !== wasVisible) {
     setWasVisible(visible);
     if (visible) {
-      setText('');
+      setText(initialText || '');
       setCaption('');
-      setMedia(null);
+      setMedia(initialMedia);
       setSending(false);
       setUploadPct(0);
-      setAudience(privacy ?? { mode: 'contacts', list: [] });
+      setAudience(privacy ?? null);
       setAudienceOpen(false);
       setRecSecs(0);
       recStarted.current = false;
-      if (mode === 'media') void pickMedia();
-      if (mode === 'voice') void startVoice();
+      const bg = initialBgColor ? BG_COLORS.indexOf(initialBgColor) : -1;
+      setBgIdx(bg >= 0 ? bg : 0);
+      const fi = initialFont != null ? FONT_ENUM.indexOf(initialFont) : -1;
+      setFontIdx(fi >= 0 ? fi : 0);
+      setMentions([]);
+      setMentionOpen(false);
+      if (mode === 'media' && !initialMedia) void pickMedia();
+      if (mode === 'voice' && !initialMedia) void startVoice();
     }
   }
 
@@ -209,37 +245,59 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
     setSending(true);
     try {
       let res;
+      let opts: Parameters<typeof chatService.postStatus>[0] | null = null;
       if (fileOverride?.kind === 'voice') {
-        res = await chatService.postStatus({
+        opts = {
           type: 'voice',
           file: { uri: fileOverride.uri, name: 'status_voice.m4a', mimeType: 'audio/m4a' },
-          privacy: audience,
+          privacy: audience ?? undefined,
           backgroundColor: BG_COLORS[bgIdx],
-        });
+        };
       } else if (mode === 'text') {
         if (!text.trim()) {
           setSending(false);
           return;
         }
-        res = await chatService.postStatus({
+        opts = {
           type: 'text',
           text: text.trim(),
           backgroundColor: BG_COLORS[bgIdx],
           font: FONT_ENUM[fontIdx],
-          privacy: audience,
-        });
+          privacy: audience ?? undefined,
+        };
       } else if (media) {
-        res = await chatService.postStatus({
+        opts = {
           type: media.kind,
           caption: caption.trim(),
-          file: { uri: media.uri, mimeType: media.mimeType },
-          privacy: audience,
+          file: { uri: media.uri, name: media.name, mimeType: media.mimeType },
+          privacy: audience ?? undefined,
           onUploadProgress: setUploadPct,
+        };
+      }
+      if (opts) {
+        opts.mentions = mentions.length ? mentions.map((m) => m.phone) : undefined;
+        res = await chatService.postStatus(opts).catch((e) => {
+          // Dead network → park the story in the status outbox; «حالتي»
+          // shows a retry strip instead of losing the post.
+          statusOutbox.add(
+            {
+              kind: opts.type,
+              text: opts.text,
+              caption: opts.caption,
+              file: opts.file,
+              backgroundColor: opts.backgroundColor,
+              font: opts.font,
+              privacy: opts.privacy as never,
+              mentions: opts.mentions,
+            },
+            !e?.response
+          );
+          throw e;
         });
       }
       if (res?.success) {
         onPosted();
-        onClose();
+        if (closeOnPosted) onClose();
       } else {
         Alert.alert(t('خطأ'), res?.message || t('فشل نشر الحالة'));
       }
@@ -250,8 +308,9 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
     }
   };
 
-  const audienceLabel =
-    audience.mode === 'contacts'
+  const audienceLabel = !audience
+    ? t('خصوصيتي الحالية')
+    : audience.mode === 'contacts'
       ? t('جهات اتصالي')
       : audience.mode === 'except'
         ? tf('جهات اتصالي ما عدا {}', audience.list.length)
@@ -266,7 +325,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
       {
         text: t('جهات اتصالي ما عدا…'),
         onPress: () => {
-          setAudience((a) => ({ ...a, mode: 'except' }));
+          setAudience((a) => ({ mode: 'except', list: a?.list ?? [] }));
           void loadContacts();
           setAudienceOpen(true);
         },
@@ -274,7 +333,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
       {
         text: t('المشاركة مع… فقط'),
         onPress: () => {
-          setAudience((a) => ({ ...a, mode: 'only' }));
+          setAudience((a) => ({ mode: 'only', list: a?.list ?? [] }));
           void loadContacts();
           setAudienceOpen(true);
         },
@@ -295,10 +354,13 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
   };
 
   const toggleAudienceContact = (phone: string) => {
-    setAudience((a) => ({
-      ...a,
-      list: a.list.includes(phone) ? a.list.filter((p) => p !== phone) : [...a.list, phone],
-    }));
+    setAudience((a) => {
+      const cur = a ?? { mode: 'contacts' as const, list: [] };
+      return {
+        ...cur,
+        list: cur.list.includes(phone) ? cur.list.filter((p) => p !== phone) : [...cur.list, phone],
+      };
+    });
   };
 
   const filteredContacts = contacts.filter((c) => {
@@ -364,6 +426,16 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             <View style={styles.mediaWrap}>
               {media.kind === 'video' ? (
                 <VideoPreview uri={media.uri} />
+              ) : media.kind === 'voice' ? (
+                <View style={styles.sharedAudioWrap}>
+                  <View style={styles.sharedAudioIcon}>
+                    <MaterialCommunityIcons name="music-note" size={54} color="#FFFFFF" />
+                  </View>
+                  <Text style={styles.sharedAudioName} numberOfLines={2}>
+                    {media.name || t('ملف صوتي')}
+                  </Text>
+                  <Text style={styles.sharedAudioHint}>{t('سيُنشر كحالة صوتية')}</Text>
+                </View>
               ) : (
                 <Image source={{ uri: media.uri }} style={StyleSheet.absoluteFill} contentFit="contain" />
               )}
@@ -404,11 +476,24 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
           )}
 
           <View style={styles.sendRow}>
-            <TouchableOpacity style={styles.audienceChip} onPress={openAudiencePicker}>
-              <Ionicons name="lock-closed" size={12} color="#FFFFFF" />
-              <Text style={styles.audienceText}>{audienceLabel}</Text>
-              <Ionicons name="chevron-up" size={12} color="#FFFFFF" />
-            </TouchableOpacity>
+            <View style={styles.sendRowLeft}>
+              <TouchableOpacity style={styles.audienceChip} onPress={openAudiencePicker}>
+                <Ionicons name="lock-closed" size={12} color="#FFFFFF" />
+                <Text style={styles.audienceText}>{audienceLabel}</Text>
+                <Ionicons name="chevron-up" size={12} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.mentionChip, mentions.length > 0 && styles.mentionChipOn]}
+                onPress={() => setMentionOpen(true)}
+              >
+                <Ionicons name="at" size={13} color="#FFFFFF" />
+                <Text style={styles.audienceText} numberOfLines={1}>
+                  {mentions.length
+                    ? mentions.map((m) => m.name.replace(/^\+/, '')).join('، ')
+                    : t('إشارة')}
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             {mode === 'media' && !media ? (
               <TouchableOpacity style={styles.pickBtn} onPress={pickMedia}>
@@ -435,7 +520,7 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
         </View>
 
         {/* Audience multi-select sheet (except/only) */}
-        {audienceOpen && (audience.mode === 'except' || audience.mode === 'only') && (
+        {audienceOpen && audience && (audience.mode === 'except' || audience.mode === 'only') && (
           <View style={styles.audSheet}>
             <View style={styles.audHeader}>
               <Text style={styles.audTitle}>
@@ -482,6 +567,13 @@ export const StatusComposer: React.FC<Props> = ({ visible, mode, privacy, onClos
             />
           </View>
         )}
+
+        <StatusMentionPicker
+          visible={mentionOpen}
+          selected={mentions}
+          onChange={setMentions}
+          onClose={() => setMentionOpen(false)}
+        />
       </View>
     </Modal>
   );
@@ -509,6 +601,32 @@ const baseStyles = StyleSheet.create({
     maxHeight: '80%',
   },
   mediaWrap: { flex: 1 },
+  sharedAudioWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 34,
+    gap: 12,
+  },
+  sharedAudioIcon: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(37,211,102,0.22)',
+  },
+  sharedAudioName: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  sharedAudioHint: {
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: 12.5,
+    textAlign: 'center',
+  },
   voiceWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 },
   voiceTimer: { color: '#FFFFFF', fontSize: 22, fontWeight: '700' },
   voiceHint: { color: 'rgba(255,255,255,0.7)', fontSize: 13.5 },
@@ -533,6 +651,18 @@ const baseStyles = StyleSheet.create({
   },
   toolText: { color: '#FFFFFF', fontSize: 18, fontWeight: '700' },
   sendRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sendRowLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, marginEnd: 10 },
+  mentionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    flexShrink: 1,
+  },
+  mentionChipOn: { backgroundColor: 'rgba(37,211,102,0.35)' },
   audienceChip: {
     flexDirection: 'row',
     alignItems: 'center',

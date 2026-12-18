@@ -261,6 +261,9 @@ export interface MediaEditSpec {
   trimEnd?: number;
   duration?: number;
   muteAudio?: boolean;
+  /** WhatsApp HD toggle — default send keeps original bytes; hd:false
+   *  downscales to standard quality (img ≤1600px / video 720p). */
+  hd?: boolean;
 }
 
 export interface ChatList {
@@ -396,6 +399,10 @@ export interface StatusItem {
   // منشن/خلفية النص لحالاتنا النصية — stored in audience/meta on post.
   background_color?: string | null;
   font?: number | null;
+  // @-mention jids this story carries (max 5 by WhatsApp). mentioned_me
+  // is computed server-side against our own session phone → «أُشرت فيها».
+  mentions?: string[] | null;
+  mentioned_me?: boolean;
 }
 
 // Status reference embedded on a chat message that replied to a story —
@@ -411,7 +418,8 @@ export interface StatusQuoteRef {
 }
 
 // One contact's ring — ordered newest-first like the backend returns.
-// Archived groups ship with items: [] and lazy-load on open.
+// Archived groups ship with items: [] and lazy-load on open; `thumb` always
+// carries the newest story's preview so the ring face isn't avatar-only.
 export interface StatusGroup {
   poster_phone: string;
   poster_name?: string | null;
@@ -420,6 +428,14 @@ export interface StatusGroup {
   unseen_count?: number;
   has_deleted?: boolean;
   latest_at?: string | null;
+  thumb?: {
+    id?: number;
+    type?: string | null;
+    body?: string | null;
+    media_url?: string | null;
+    media_mime_type?: string | null;
+    has_lazy_media?: boolean;
+  } | null;
   items: StatusItem[];
   has_more?: boolean;
 }

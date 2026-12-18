@@ -1,0 +1,174 @@
+diff --git a/node_modules/expo-camera/android/src/main/java/expo/modules/camera/ExpoCameraView.kt b/node_modules/expo-camera/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
+index 7a6f7a9..8eefcd0 100644
+--- a/node_modules/expo-camera/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
++++ b/node_modules/expo-camera/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
+@@ -13,7 +13,10 @@
+ import android.os.SystemClock
+ import android.util.Log
+ import android.util.Size
++import android.view.GestureDetector
++import android.view.MotionEvent
+ import android.view.OrientationEventListener
++import android.view.ScaleGestureDetector
+ import android.view.Surface
+ import android.view.View
+ import android.view.ViewGroup
+@@ -52,8 +55,10 @@
+ import expo.modules.camera.analyzers.toByteArray
+ import expo.modules.camera.common.BarcodeScannedEvent
+ import expo.modules.camera.common.CameraMountErrorEvent
++import expo.modules.camera.common.FocusPointEvent
+ import expo.modules.camera.common.PictureSavedEvent
+ import expo.modules.camera.common.RecordingProgressEvent
++import expo.modules.camera.common.ZoomChangeEvent
+ import expo.modules.camera.records.BarcodeSettings
+ import expo.modules.camera.records.BarcodeType
+ import expo.modules.camera.records.CameraMode
+@@ -137,6 +142,44 @@
+   private var previewView = PreviewView(context).apply {
+     elevation = 0f
+   }
++
++  // WhatsApp-style gestures on the preview: pinch zooms via CameraX directly
++  // (smooth, no JS round-trip) and a single tap runs AF+AE metering at that
++  // point. Both emit events so JS can draw the zoom pill / focus brackets.
++  private val scaleGestureDetector = ScaleGestureDetector(
++    context,
++    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
++      override fun onScale(detector: ScaleGestureDetector): Boolean {
++        val cam = camera ?: return false
++        val zoomState = cam.cameraInfo.zoomState.value ?: return false
++        val next = (zoomState.zoomRatio * detector.scaleFactor)
++          .coerceIn(1f, zoomState.maxZoomRatio)
++        if (next != zoomState.zoomRatio) {
++          cam.cameraControl.setZoomRatio(next)
++          emitZoomChange(next, zoomState.maxZoomRatio)
++        }
++        return true
++      }
++    }
++  )
++
++  private val tapGestureDetector = GestureDetector(
++    context,
++    object : GestureDetector.SimpleOnGestureListener() {
++      override fun onSingleTapUp(e: MotionEvent): Boolean {
++        focusAt(e.x / previewView.width.toFloat(), e.y / previewView.height.toFloat())
++        return true
++      }
++    }
++  )
++
++  init {
++    previewView.setOnTouchListener { _, event ->
++      scaleGestureDetector.onTouchEvent(event)
++      tapGestureDetector.onTouchEvent(event)
++      true
++    }
++  }
+   private val scope = CoroutineScope(
+     Dispatchers.Main + SupervisorJob() + CoroutineExceptionHandler { _, throwable ->
+       Log.e(CameraViewModule.TAG, "Unhandled exception in camera coroutine", throwable)
+@@ -249,6 +292,9 @@
+   private val onRecordingProgress by EventDispatcher<RecordingProgressEvent>()
+   private var lastRecordingProgressTimestamp = 0L
+ 
++  private val onZoomChange by EventDispatcher<ZoomChangeEvent>()
++  private val onFocusPoint by EventDispatcher<FocusPointEvent>()
++
+   // Scanning-related properties
+   private var shouldScanBarcodes = false
+ 
+@@ -662,6 +708,38 @@
+     return isStabilizationSupported && videoStabilizationMode.isEnabled()
+   }
+ 
++  private fun emitZoomChange(zoomRatio: Float, maxZoomRatio: Float) {
++    onZoomChange(
++      ZoomChangeEvent(
++        zoomRatio = zoomRatio.toDouble(),
++        maxZoomRatio = maxZoomRatio.toDouble()
++      )
++    )
++  }
++
++  /** Tap-to-focus: meter AF+AE at the tapped preview point (normalized 0..1)
++   *  and tell JS where to draw the focus brackets. */
++  private fun focusAt(nx: Float, ny: Float) {
++    val cam = camera ?: return
++    val w = previewView.width
++    val h = previewView.height
++    if (w <= 0 || h <= 0) return
++    val clampedX = nx.coerceIn(0f, 1f)
++    val clampedY = ny.coerceIn(0f, 1f)
++    onFocusPoint(FocusPointEvent(x = clampedX.toDouble(), y = clampedY.toDouble()))
++    val meteringPointFactory = DisplayOrientedMeteringPointFactory(
++      previewView.display,
++      cam.cameraInfo,
++      w.toFloat(),
++      h.toFloat()
++    )
++    val action = FocusMeteringAction.Builder(
++      meteringPointFactory.createPoint(clampedX, clampedY),
++      FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
++    ).build()
++    cam.cameraControl.startFocusAndMetering(action)
++  }
++
+   private fun startFocusMetering() {
+     camera?.let {
+       val meteringPointFactory = DisplayOrientedMeteringPointFactory(
+@@ -683,6 +761,7 @@
+     val maxZoomRatio = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 1f
+     val targetZoomRatio = max(1f, min(maxZoomRatio, value.coerceIn(0f, 1f) * maxZoomRatio))
+     camera?.cameraControl?.setZoomRatio(targetZoomRatio)
++    emitZoomChange(targetZoomRatio, maxZoomRatio)
+   }
+ 
+   private fun observeCameraState(cameraInfo: CameraInfo) {
+@@ -691,6 +770,10 @@
+         CameraState.Type.OPEN -> {
+           onCameraReady(Unit)
+           setTorchEnabled(enableTorch)
++          // Resync the JS zoom pill — facing flips / rebinds reset the ratio.
++          cameraInfo.zoomState.value?.let { zs ->
++            emitZoomChange(zs.zoomRatio, zs.maxZoomRatio)
++          }
+         }
+ 
+         else -> {}
+diff --git a/node_modules/expo-camera/android/src/main/java/expo/modules/camera/common/CommonEvents.kt b/node_modules/expo-camera/android/src/main/java/expo/modules/camera/common/CommonEvents.kt
+index b61e814..306065b 100644
+--- a/node_modules/expo-camera/android/src/main/java/expo/modules/camera/common/CommonEvents.kt
++++ b/node_modules/expo-camera/android/src/main/java/expo/modules/camera/common/CommonEvents.kt
+@@ -33,3 +33,15 @@
+   @Field val fileSize: Long,
+   @Field val maxDuration: Double?
+ ) : Record
++
++@OptimizedRecord
++class ZoomChangeEvent(
++  @Field val zoomRatio: Double,
++  @Field val maxZoomRatio: Double
++) : Record
++
++@OptimizedRecord
++class FocusPointEvent(
++  @Field val x: Double,
++  @Field val y: Double
++) : Record
+diff --git a/node_modules/expo-camera/android/src/main/java/expo/modules/camera/CameraViewModule.kt b/node_modules/expo-camera/android/src/main/java/expo/modules/camera/CameraViewModule.kt
+index 0d91365..a170ed9 100644
+--- a/node_modules/expo-camera/android/src/main/java/expo/modules/camera/CameraViewModule.kt
++++ b/node_modules/expo-camera/android/src/main/java/expo/modules/camera/CameraViewModule.kt
+@@ -60,7 +60,9 @@
+   "onFaceDetectionError",
+   "onPictureSaved",
+   "onAvailableLensesChanged",
+-  "onRecordingProgress"
++  "onRecordingProgress",
++  "onZoomChange",
++  "onFocusPoint"
+ )
+ 
+ val cameraPermissions = if (VRUtilities.isQuest()) {

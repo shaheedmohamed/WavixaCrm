@@ -73,11 +73,19 @@ class CrmMediaEditService
                 return true;
             }
         }
+        // Standard-quality toggle — WhatsApp's HD pill turned OFF downscales
+        // to the standard upload size even with no visual edits.
+        if (($spec['hd'] ?? true) === false) {
+            return true;
+        }
         return !empty($spec['strokes']) || !empty($spec['texts']) || !empty($spec['emojis']);
     }
 
     public function hasVideoChanges(array $spec): bool
     {
+        if (($spec['hd'] ?? true) === false) {
+            return true;
+        }
         if (!empty($spec['muteAudio'])) {
             return true;
         }
@@ -307,11 +315,19 @@ class CrmMediaEditService
                 }
             }
 
+            // WhatsApp "standard quality" — HD pill OFF caps the longest
+            // edge at 1600px (their default upload size) and drops quality
+            // a notch; ON keeps the original pixels + q90.
+            $isSd = ($spec['hd'] ?? true) === false;
+            if ($isSd && max($w, $h) > 1600) {
+                $img->resizeImage(1600, 1600, \Imagick::FILTER_LANCZOS, 1, true);
+            }
+
             $outName = 'crm_' . time() . '_' . Str::random(8) . '.jpg';
             $outPath = rtrim($outDir, '/') . '/' . $outName;
             $img->setImageFormat('jpeg');
             $img->setImageCompression(\Imagick::COMPRESSION_JPEG);
-            $img->setImageCompressionQuality(90);
+            $img->setImageCompressionQuality($isSd ? 82 : 90);
             $img->writeImage($outPath);
             $img->clear();
             $img->destroy();
@@ -350,6 +366,10 @@ class CrmMediaEditService
                 $cmd[] = '-to';
                 $cmd[] = number_format($end, 2, '.', '');
             }
+            // HD pill OFF → WhatsApp-standard quality: 1280px-wide ceiling
+            // (their standard upload size) + heavier compression.
+            $isSd = ($spec['hd'] ?? true) === false;
+
             $cmd[] = '-i';
             $cmd[] = $srcPath;
             $cmd[] = '-c:v';
@@ -357,9 +377,15 @@ class CrmMediaEditService
             $cmd[] = '-preset';
             $cmd[] = 'veryfast';
             $cmd[] = '-crf';
-            $cmd[] = '25';
+            $cmd[] = $isSd ? '28' : '25';
             $cmd[] = '-pix_fmt';
             $cmd[] = 'yuv420p';
+            if ($isSd) {
+                $cmd[] = '-vf';
+                // Process::run passes raw argv (no shell) — ffmpeg's own
+                // parser still needs the min() comma backslash-escaped.
+                $cmd[] = 'scale=min(1280\,iw):-2';
+            }
 
             if ($mute) {
                 $cmd[] = '-an';

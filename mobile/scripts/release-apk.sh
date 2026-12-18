@@ -42,6 +42,22 @@ VN=$(grep -E '^VERSION_NAME=' "$VPROPS" | cut -d= -f2 | tr -d '[:space:]')
 [[ -n "$NAME_OVERRIDE" ]] && VN="$NAME_OVERRIDE"
 [[ "$VC" =~ ^[0-9]+$ ]] || { echo "Bad VERSION_CODE in $VPROPS" >&2; exit 2; }
 
+# Signing key safety net — `expo prebuild` regenerates android/ and wipes
+# upload.keystore (burned 2026-12-18). The canonical copy lives OUTSIDE the
+# generated tree; restore it before every build and refuse to sign with a
+# freshly-generated key silently.
+KEYSTORE_BACKUP="$ROOT/secure-keys/upload.keystore"
+KEYSTORE_APP="$ANDROID/app/upload.keystore"
+if [[ ! -f "$KEYSTORE_APP" ]]; then
+  if [[ -f "$KEYSTORE_BACKUP" ]]; then
+    cp "$KEYSTORE_BACKUP" "$KEYSTORE_APP"
+    echo "==> upload.keystore restored from secure-keys backup"
+  else
+    echo "FATAL: upload.keystore missing in both android/app/ and secure-keys/" >&2
+    exit 1
+  fi
+fi
+
 echo "==> Building v$VN (vc $VC)…"
 cd "$ANDROID"
 ./gradlew --quiet assembleRelease

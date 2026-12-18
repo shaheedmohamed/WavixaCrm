@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
 import { Alert, BackHandler, I18nManager, Text, TouchableOpacity, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { ShareIntentProvider } from 'expo-share-intent';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { HAS_KEYBOARD_SYNC } from '../components/KeyboardSafeView';
@@ -12,6 +13,7 @@ import { AuthProvider, useAuth } from '../context/AuthContext';
 import { CallScreen } from '../components/CallScreen';
 import { UpdateGate } from '../components/UpdateGate';
 import { ConnectionBanner } from '../components/ConnectionBanner';
+import { IncomingShareController } from '../components/IncomingShareController';
 import { realtime, ownerIdFor } from '../services/realtime';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { ChatDark } from '../constants/theme';
@@ -115,6 +117,10 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+const SHARE_INTENT_OPTIONS = {
+  resetOnBackground: false,
+};
+
 const RootShell: React.FC = () => {
   const lang = useLang();
   return (
@@ -132,6 +138,7 @@ const RootShell: React.FC = () => {
       <CallScreen />
       <UpdateGate />
       <ConnectionBanner />
+      <IncomingShareController />
     </View>
   );
 };
@@ -154,11 +161,13 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <AppErrorBoundary>
-          <MaybeKeyboardProvider>
-            <AuthProvider>
-              <RootShell />
-            </AuthProvider>
-          </MaybeKeyboardProvider>
+          <ShareIntentProvider options={SHARE_INTENT_OPTIONS}>
+            <MaybeKeyboardProvider>
+              <AuthProvider>
+                <RootShell />
+              </AuthProvider>
+            </MaybeKeyboardProvider>
+          </ShareIntentProvider>
         </AppErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>

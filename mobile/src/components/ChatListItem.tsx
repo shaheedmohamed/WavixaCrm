@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ChatAvatar } from './ChatAvatar';
+import { StatusRingArcs } from './StatusRing';
+import { statusRings } from '../services/statusCache';
 import { useNow } from '../hooks/useNow';
 import { useDraft } from '../services/drafts';
 import { Conversation } from '../types/crm';
@@ -162,6 +164,12 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
     !!conversation.snoozed_until && new Date(conversation.snoozed_until).getTime() > now;
   const isOnline = conversation.presence === 'available';
 
+  // WhatsApp parity — contacts with an unviewed story wear the segmented
+  // status ring on their chat-list avatar (green arcs = unseen stories).
+  const ringsSnap = useSyncExternalStore(statusRings.subscribe, statusRings.get);
+  const ring = ringsSnap.rings[(conversation.contact_phone || '').replace(/\D/g, '')] ?? null;
+  const showRing = !!ring && ring.unseen > 0;
+
   return (
     <TouchableOpacity
       style={[styles.card, dark && dl.card, isSelected && (dark ? dl.cardSelected : styles.cardSelected)]}
@@ -183,7 +191,15 @@ const ChatListItemComponent: React.FC<ChatListItemProps> = ({
         activeOpacity={0.8}
         disabled={!onAvatarPress}
       >
-        <ChatAvatar conversation={conversation} title={title} size={50} badge dark={dark} />
+        {showRing ? (
+          <StatusRingArcs size={50} count={ring.count} items={ring.items}>
+            <View style={{ position: 'absolute', top: 5, left: 5 }}>
+              <ChatAvatar conversation={conversation} title={title} size={50} badge dark={dark} />
+            </View>
+          </StatusRingArcs>
+        ) : (
+          <ChatAvatar conversation={conversation} title={title} size={50} badge dark={dark} />
+        )}
         {isOnline && <View style={[styles.onlineDot, dark && dl.onlineDot]} />}
       </TouchableOpacity>
 

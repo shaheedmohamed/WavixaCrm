@@ -178,6 +178,7 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::get('/starred-messages', [\App\Http\Controllers\Api\CrmController::class, 'getGlobalStarredMessages']);
         Route::get('/media-library', [\App\Http\Controllers\Api\CrmController::class, 'getMediaLibrary']);
         Route::get('/search/messages', [\App\Http\Controllers\Api\CrmController::class, 'searchMessages']);
+        Route::get('/link-preview', [\App\Http\Controllers\Api\CrmController::class, 'linkPreview']);
         Route::get('/conversations/{id}/starred', [\App\Http\Controllers\Api\CrmController::class, 'getStarredMessages']);
         Route::get('/quick-replies', [\App\Http\Controllers\Api\CrmController::class, 'getQuickReplies']);
         Route::post('/quick-replies', [\App\Http\Controllers\Api\CrmController::class, 'saveQuickReply']);

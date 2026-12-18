@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
@@ -140,6 +142,60 @@ const CameraCaptureBody: React.FC<{
   const [recording, setRecording] = useState(false);
   const [recSec, setRecSec] = useState(0);
   const [recents, setRecents] = useState<RecentItem[]>([]);
+
+  // WhatsApp-style pinch zoom + tap-to-focus. The native view (patched
+  // expo-camera) handles the gestures and reports back via onZoomChange /
+  // onFocusPoint — the `zoom` prop is intentionally NOT passed so the prop
+  // setter never fights the native pinch state.
+  const { width: winW, height: winH } = useWindowDimensions();
+  const [zoomRatio, setZoomRatio] = useState(1);
+  const [zoomPillOn, setZoomPillOn] = useState(false);
+  const zoomPillOnRef = useRef(false);
+  const zoomHideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{ x: number; y: number; key: number } | null>(null);
+  const [focusAnim] = useState(() => new Animated.Value(0));
+
+  const onZoomChange = useCallback((e: any) => {
+    const ev = e?.nativeEvent ?? e;
+    const ratio = Number(ev?.zoomRatio);
+    if (!Number.isFinite(ratio)) return;
+    setZoomRatio(ratio);
+    // The native side emits ratio=1 at mount / facing-flip — don't flash the
+    // pill for those; only a real pinch (or pinch-back-to-1 while visible).
+    if (ratio > 1.001 || zoomPillOnRef.current) {
+      zoomPillOnRef.current = true;
+      setZoomPillOn(true);
+      if (zoomHideTimer.current) clearTimeout(zoomHideTimer.current);
+      zoomHideTimer.current = setTimeout(() => {
+        zoomPillOnRef.current = false;
+        setZoomPillOn(false);
+      }, 1400);
+    }
+  }, []);
+
+  const onFocusPoint = useCallback(
+    (e: any) => {
+      const ev = e?.nativeEvent ?? e;
+      const nx = Number(ev?.x);
+      const ny = Number(ev?.y);
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+      const key = Date.now();
+      setFocusPoint({ x: nx * winW, y: ny * winH, key });
+      focusAnim.setValue(0);
+      Animated.sequence([
+        Animated.timing(focusAnim, { toValue: 1, duration: 120, useNativeDriver: true }),
+        Animated.delay(750),
+        Animated.timing(focusAnim, { toValue: 0, duration: 250, useNativeDriver: true }),
+      ]).start(() => setFocusPoint((p) => (p?.key === key ? null : p)));
+    },
+    [focusAnim, winH, winW]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (zoomHideTimer.current) clearTimeout(zoomHideTimer.current);
+    };
+  }, []);
 
   const recordingRef = useRef(false);
   const holdingRef = useRef(false);
@@ -391,6 +447,10 @@ const CameraCaptureBody: React.FC<{
             mirror={facing === 'front'}
             enableTorch={flash === 'on' && mode === 'video'}
             onCameraReady={() => setCamReady(true)}
+            {...({
+              onZoomChange,
+              onFocusPoint,
+            } as any)}
           />
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.permFallback]}>
@@ -426,6 +486,41 @@ const CameraCaptureBody: React.FC<{
             )
           )}
         </View>
+
+        {/* Tap-to-focus brackets — WhatsApp-style corner ticks, fade in/out */}
+        {focusPoint && (
+          <Animated.View
+            key={focusPoint.key}
+            pointerEvents="none"
+            style={[
+              styles.focusBox,
+              {
+                left: focusPoint.x - FOCUS_BOX / 2,
+                top: focusPoint.y - FOCUS_BOX / 2,
+                opacity: focusAnim,
+                transform: [
+                  { scale: focusAnim.interpolate({ inputRange: [0, 1], outputRange: [1.15, 1] }) },
+                ],
+              },
+            ]}
+          >
+            <View style={[styles.focusCorner, styles.focusCornerTL]} />
+            <View style={[styles.focusCorner, styles.focusCornerTR]} />
+            <View style={[styles.focusCorner, styles.focusCornerBL]} />
+            <View style={[styles.focusCorner, styles.focusCornerBR]} />
+          </Animated.View>
+        )}
+
+        {/* Zoom pill — appears while pinching / briefly after */}
+        {zoomPillOn && (
+          <View pointerEvents="none" style={[styles.zoomPill, { bottom: insets.bottom + 200 }]}>
+            <View style={styles.zoomPillInner}>
+              <Text style={styles.zoomPillText}>
+                ×{zoomRatio >= 10 ? Math.round(zoomRatio) : zoomRatio.toFixed(1).replace(/\.0$/, '')}
+              </Text>
+            </View>
+          </View>
+        )}
 
         {/* Bottom controls */}
         <View style={[styles.bottom, { paddingBottom: insets.bottom + 14 }]}>
@@ -488,6 +583,9 @@ const CameraCaptureBody: React.FC<{
 };
 
 const THUMB = 54;
+const FOCUS_BOX = 64;
+const FOCUS_CORNER = 18;
+const FOCUS_TICK = 3.5;
 
 const baseStyles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
@@ -599,4 +697,33 @@ const baseStyles = StyleSheet.create({
   },
   modeText: { color: 'rgba(255,255,255,0.6)', fontSize: 14, fontWeight: '600' },
   modeTextActive: { color: '#FFF', fontWeight: '800' },
+  focusBox: {
+    position: 'absolute',
+    width: FOCUS_BOX,
+    height: FOCUS_BOX,
+  },
+  focusCorner: {
+    position: 'absolute',
+    width: FOCUS_CORNER,
+    height: FOCUS_CORNER,
+    borderColor: '#FFD60A',
+  },
+  focusCornerTL: { top: 0, left: 0, borderTopWidth: FOCUS_TICK, borderLeftWidth: FOCUS_TICK },
+  focusCornerTR: { top: 0, right: 0, borderTopWidth: FOCUS_TICK, borderRightWidth: FOCUS_TICK },
+  focusCornerBL: { bottom: 0, left: 0, borderBottomWidth: FOCUS_TICK, borderLeftWidth: FOCUS_TICK },
+  focusCornerBR: { bottom: 0, right: 0, borderBottomWidth: FOCUS_TICK, borderRightWidth: FOCUS_TICK },
+  zoomPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
+  zoomPillInner: {
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  zoomPillText: { color: '#FFF', fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

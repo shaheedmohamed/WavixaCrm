@@ -4151,6 +4151,66 @@ class CrmController extends Controller
     }
 
     /**
+     * OG-tag scrape for text-status link previews — WhatsApp's client does
+     * this on-device; we do it server-side before fan-out. Failure is fine:
+     * the story posts without a card. Returns fields shaped for the
+     * engine's extendedTextMessage (matchedText/canonicalUrl/title/
+     * description/jpegThumbnail base64).
+     */
+    private function fetchStatusLinkPreview(string $url): ?array
+    {
+        try {
+            $resp = Http::timeout(5)
+                ->withHeaders(['User-Agent' => 'WhatsApp/2.25.0 (iPhone; iOS 18.0)'])
+                ->get($url);
+            if (!$resp->successful()) {
+                return null;
+            }
+            $html = substr((string) $resp->body(), 0, 400_000);
+            $meta = function (string $prop) use ($html): ?string {
+                if (preg_match('/<meta[^>]+property=["\']og:' . $prop . '["\'][^>]+content=["\']([^"\']+)/i', $html, $m)
+                    || preg_match('/<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:' . $prop . '["\']/i', $html, $m)) {
+                    return html_entity_decode(trim($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                }
+                return null;
+            };
+            $title = $meta('title') ?? (preg_match('/<title[^>]*>([^<]+)</i', $html, $tm) ? trim($tm[1]) : null);
+            $desc = $meta('description')
+                ?? (preg_match('/<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)/i', $html, $dm) ? trim($dm[1]) : null);
+            $canonical = $meta('url')
+                ?? (preg_match('/<link[^>]+rel=["\']canonical["\'][^>]+href=["\']([^"\']+)/i', $html, $cm) ? trim($cm[1]) : null);
+            $img = $meta('image');
+
+            $thumbB64 = null;
+            if ($img) {
+                if (!preg_match('/^https?:\/\//i', $img)) {
+                    $img = rtrim(preg_replace('/^(https?:\/\/[^\/]+).*$/', '$1', $url), '/') . '/' . ltrim($img, '/');
+                }
+                try {
+                    $ir = Http::timeout(5)->get($img);
+                    if ($ir->successful() && strlen($ir->body()) > 0 && strlen($ir->body()) < 400_000) {
+                        $thumbB64 = base64_encode($ir->body());
+                    }
+                } catch (\Throwable) {
+                }
+            }
+
+            if (!$title && !$desc) {
+                return null;
+            }
+            return [
+                'matchedText' => $url,
+                'canonicalUrl' => $canonical ?: $url,
+                'title' => $title ? mb_substr($title, 0, 120) : null,
+                'description' => $desc ? mb_substr($desc, 0, 300) : null,
+                'thumbnailB64' => $thumbB64,
+            ];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
      * Send reaction to a message
      */
     public function sendReaction(Request $request)
@@ -6132,10 +6192,14 @@ class CrmController extends Controller
             ->keyBy('poster_phone');
 
         // Latest status per poster (MySQL 8 window) — name/avatar/time shown
-        // on each ring come from their newest story inside the window.
+        // on each ring come from their newest story inside the window, plus
+        // a light thumb payload so the ring can preview that newest story.
         $latest = collect(\DB::select(
-            "select poster_phone, poster_name, poster_avatar, posted_at from (
-                select poster_phone, poster_name, poster_avatar, posted_at,
+            "select poster_phone, poster_name, poster_avatar, posted_at,
+                id, type, body, media_url, media_mime_type, lazy_media_key from (
+                select id, poster_phone, poster_name, poster_avatar, posted_at,
+                    type, body, media_url, media_mime_type,
+                    media_meta->>'$.mediaKey' as lazy_media_key,
                     row_number() over (partition by poster_phone order by posted_at desc, id desc) rn
                 from whatsapp_statuses
                 where session_id in (" . implode(',', array_map('intval', $allowed)) . ")
@@ -6150,10 +6214,26 @@ class CrmController extends Controller
             ->whereIn('contact_phone', $phones)
             ->get()->keyBy('contact_phone');
 
-        $mapItem = function ($s) use ($contacts) {
+        // Own account digits — a mention listing them flips mentioned_me,
+        // which renders the «أُشرت فيها» chip in the viewer.
+        $ownPhones = WhatsAppSession::whereIn('id', $allowed)
+            ->pluck('phone_number')
+            ->map(fn ($p) => preg_replace('/\D/', '', (string) $p))
+            ->filter()->unique()->values()->all();
+        $ownLookup = array_flip($ownPhones);
+
+        $mapItem = function ($s) use ($contacts, $ownLookup) {
             $c = $contacts->get($s->poster_phone);
             $saved = ($c && $c->contact_name && !preg_match('/^\+?\d+$/', trim($c->contact_name)))
                 ? $c->contact_name : null;
+            $mentions = is_array($s->mentions ?? null)
+                ? $s->mentions
+                : (json_decode((string) ($s->mentions ?? ''), true) ?: null);
+            $mentionedMe = false;
+            foreach ((array) $mentions as $mj) {
+                $d = preg_replace('/\D/', '', explode('@', (string) $mj)[0]);
+                if ($d !== '' && isset($ownLookup[$d])) { $mentionedMe = true; break; }
+            }
             return [
                 'id' => $s->id,
                 'poster_phone' => $s->poster_phone,
@@ -6170,6 +6250,8 @@ class CrmController extends Controller
                 'deleted_at' => $s->deleted_at ? \Carbon\Carbon::parse($s->deleted_at)->toIso8601String() : null,
                 'viewed_at' => $s->viewed_at ? \Carbon\Carbon::parse($s->viewed_at)->toIso8601String() : null,
                 'my_reaction' => $s->my_reaction ?? null,
+                'mentions' => $mentions,
+                'mentioned_me' => $mentionedMe,
             ];
         };
 
@@ -6183,7 +6265,7 @@ class CrmController extends Controller
             ->get([
                 'id', 'session_id', 'poster_phone', 'poster_name', 'poster_avatar',
                 'is_mine', 'type', 'body', 'media_url', 'media_mime_type',
-                'posted_at', 'expires_at', 'deleted_at', 'viewed_at', 'my_reaction',
+                'posted_at', 'expires_at', 'deleted_at', 'viewed_at', 'my_reaction', 'mentions',
                 \DB::raw("media_meta->>'$.mediaKey' as lazy_media_key"),
             ]);
         $mine = $mineRows->take(60)->map($mapItem)->values();
@@ -6200,7 +6282,7 @@ class CrmController extends Controller
                 "select * from (
                     select s.id, s.session_id, s.poster_phone, s.poster_name, s.poster_avatar,
                         s.is_mine, s.type, s.body, s.media_url, s.media_mime_type,
-                        s.posted_at, s.expires_at, s.deleted_at, s.viewed_at, s.my_reaction,
+                        s.posted_at, s.expires_at, s.deleted_at, s.viewed_at, s.my_reaction, s.mentions,
                         s.media_meta->>'$.mediaKey' as lazy_media_key,
                         row_number() over (
                             partition by poster_phone order by posted_at desc, id desc
@@ -6228,7 +6310,9 @@ class CrmController extends Controller
                 ? $c->contact_name : null;
             $isMuted = isset($mutedPhones[$phone]);
             $isRecent = $a->live_unseen > 0 && !$isMuted;
-            $embedded = $isRecent ? ($liveItems->get($phone) ?: collect())->take(60)->values() : [];
+            // Muted rings with unseen stories still embed items — their ring
+            // segments and thumbnails need the same per-item state Recent has.
+            $embedded = $a->live_unseen > 0 ? ($liveItems->get($phone) ?: collect())->take(60)->values() : [];
             $g = [
                 'poster_phone' => $phone,
                 'poster_name' => $saved ?: ($head->poster_name ?? '+' . $phone),
@@ -6237,6 +6321,16 @@ class CrmController extends Controller
                 'unseen_count' => (int) $a->unseen_count,
                 'has_deleted' => $a->del_count > 0,
                 'latest_at' => $head?->posted_at ? \Carbon\Carbon::parse($head->posted_at)->toIso8601String() : null,
+                // Newest story's media/text so the list ring can show a real
+                // thumbnail even where items stay lazily un-hydrated.
+                'thumb' => $head ? [
+                    'id' => (int) $head->id,
+                    'type' => $head->type,
+                    'body' => $head->body,
+                    'media_url' => $head->media_url,
+                    'media_mime_type' => $head->media_mime_type,
+                    'has_lazy_media' => !$head->media_url && !empty($head->lazy_media_key),
+                ] : null,
                 'items' => $embedded,
                 'has_more' => $a->c > count($embedded),
             ];
@@ -6303,7 +6397,7 @@ class CrmController extends Controller
         $rows = $q->get([
             'id', 'session_id', 'poster_phone', 'poster_name', 'poster_avatar',
             'is_mine', 'type', 'body', 'media_url', 'media_mime_type',
-            'posted_at', 'expires_at', 'deleted_at', 'viewed_at', 'my_reaction',
+            'posted_at', 'expires_at', 'deleted_at', 'viewed_at', 'my_reaction', 'mentions',
             \DB::raw("media_meta->>'$.mediaKey' as lazy_media_key"),
         ]);
 
@@ -6314,8 +6408,19 @@ class CrmController extends Controller
             : null;
         $saved = ($contact && $contact->contact_name && !preg_match('/^\+?\d+$/', trim($contact->contact_name)))
             ? $contact->contact_name : null;
+        $ownLookup = array_flip(WhatsAppSession::whereIn('id', $allowed)
+            ->pluck('phone_number')
+            ->map(fn ($p) => preg_replace('/\D/', '', (string) $p))
+            ->filter()->unique()->values()->all());
 
-        $items = $rows->map(fn ($s) => [
+        $items = $rows->map(function ($s) use ($saved, $contact, $ownLookup) {
+            $mentions = is_array($s->mentions) ? $s->mentions : null;
+            $mentionedMe = false;
+            foreach ((array) $mentions as $mj) {
+                $d = preg_replace('/\D/', '', explode('@', (string) $mj)[0]);
+                if ($d !== '' && isset($ownLookup[$d])) { $mentionedMe = true; break; }
+            }
+            return [
             'id' => $s->id,
             'poster_phone' => $s->poster_phone,
             'poster_name' => $saved ?: ($s->poster_name ?: '+' . $s->poster_phone),
@@ -6331,7 +6436,10 @@ class CrmController extends Controller
             'deleted_at' => $s->deleted_at ? \Carbon\Carbon::parse($s->deleted_at)->toIso8601String() : null,
             'viewed_at' => $s->viewed_at ? \Carbon\Carbon::parse($s->viewed_at)->toIso8601String() : null,
             'my_reaction' => $s->my_reaction ?? null,
-        ])->values();
+            'mentions' => $mentions,
+            'mentioned_me' => $mentionedMe,
+            ];
+        })->values();
 
         return response()->json(['success' => true, 'items' => $items]);
     }
@@ -6526,6 +6634,9 @@ class CrmController extends Controller
             'privacy.mode' => 'nullable|string|in:contacts,except,only',
             'privacy.list' => 'nullable|array|max:2000',
             'file' => 'nullable|file|max:51200',
+            'edit_spec' => 'nullable|string|max:200000',
+            'mentions' => 'nullable|array|max:5',
+            'mentions.*' => 'string|max:60',
         ]);
 
         $allowed = $this->getAllowedSessionIds();
@@ -6567,11 +6678,34 @@ class CrmController extends Controller
             return response()->json(['success' => false, 'message' => 'لا يوجد جمهور للحالة'], 422);
         }
 
+        // @mentions — digit inputs resolve to canonical account jids the same
+        // way the audience does (a known @lid contact stays @lid; everyone
+        // else goes as PN digits). Mentioned contacts also join the audience
+        // engine-side, so they always see the story they were tagged in.
+        $mentionJids = [];
+        foreach ((array) $request->input('mentions', []) as $m) {
+            $digits = preg_replace('/\D/', '', (string) $m);
+            if ($digits === '') continue;
+            $conv = WhatsAppConversation::where('user_id', $session->user_id)
+                ->where('contact_phone', 'like', '%' . $digits)
+                ->orderByRaw('length(contact_phone) asc')
+                ->first(['contact_jid']);
+            $jid = (string) ($conv->contact_jid ?? '');
+            $mentionJids[] =
+                $jid !== '' && !str_ends_with($jid, '@g.us') && !str_ends_with($jid, '@newsletter')
+                    ? $jid
+                    : $digits . '@s.whatsapp.net';
+        }
+        $mentionJids = array_values(array_unique($mentionJids));
+
         $payload = [
             'sessionId' => $session->session_token ?: (string) $session->id,
             'type' => $type,
             'statusJidList' => $audience,
         ];
+        if ($mentionJids) {
+            $payload['mentions'] = $mentionJids;
+        }
         $mediaUrl = null;
         $mimeType = null;
         $fileSize = null;
@@ -6583,6 +6717,14 @@ class CrmController extends Controller
             }
             if ($request->filled('font')) {
                 $payload['font'] = (int) $request->input('font');
+            }
+            // Link preview — WhatsApp renders an OG card under text statuses
+            // carrying a URL (extendedTextMessage preview fields).
+            if (preg_match('/https?:\/\/[^\s<>"\']+/i', $text, $mm)) {
+                $preview = $this->fetchStatusLinkPreview($mm[0]);
+                if ($preview) {
+                    $payload['linkPreview'] = $preview;
+                }
             }
         } else {
             $uploadedFile = $request->file('file');
@@ -6597,6 +6739,105 @@ class CrmController extends Controller
 
             $seconds = null;
             $waveformB64 = null;
+
+            // Reshare editing — same server-side spec as chat media sends:
+            // image crop/rotate/stickers and video trim are baked into the
+            // stored file before it fans out as OUR status.
+            if ($request->filled('edit_spec') && ($type === 'image' || $type === 'video')) {
+                $editSpec = json_decode((string) $request->input('edit_spec'), true);
+                if (is_array($editSpec)) {
+                    $editor = app(\App\Services\CrmMediaEditService::class);
+                    $srcMediaPath = $localFilePath;
+                    $edited = null;
+                    if ($type === 'image' && $editor->hasImageChanges($editSpec)) {
+                        $edited = $editor->applyImageEdits($srcMediaPath, $editSpec, public_path('storage/crm_media'));
+                    } elseif ($type === 'video' && $editor->hasVideoChanges($editSpec)) {
+                        $edited = $editor->applyVideoEdits($srcMediaPath, $editSpec, public_path('storage/crm_media'));
+                    }
+                    if ($edited && is_file($edited['path'])) {
+                        @unlink($srcMediaPath);
+                        $storedName = $edited['name'];
+                        $localFilePath = $edited['path'];
+                        $mediaUrl = '/storage/crm_media/' . $storedName;
+                        $mimeType = $edited['mime'];
+                        $fileSize = (int) @filesize($localFilePath);
+                        $seconds = $edited['seconds'] ?? $seconds;
+                    }
+                }
+            }
+
+            // Music attach — WhatsApp's status music sticker. An uploaded
+            // audio track gets muxed in: image+track becomes a still-frame
+            // video story, video+track replaces the original audio (the
+            // track loops to cover the clip's length).
+            $musicFile = $request->file('music');
+            if ($musicFile && ($type === 'image' || $type === 'video')) {
+                $musicPath = null;
+                try {
+                    $mExt = strtolower((string) ($musicFile->getClientOriginalExtension() ?: 'mp3'));
+                    if (!preg_match('/^(mp3|m4a|aac|ogg|opus|wav|flac|wma|mp4)$/', $mExt)) {
+                        $mExt = 'mp3';
+                    }
+                    $mName = 'crm_' . time() . '_' . Str::random(8) . '.' . $mExt;
+                    $musicFile->move(public_path('storage/crm_media'), $mName);
+                    $musicPath = public_path('storage/crm_media/' . $mName);
+
+                    $muxName = 'crm_' . time() . '_' . Str::random(8) . '.mp4';
+                    $muxPath = public_path('storage/crm_media/' . $muxName);
+                    if ($type === 'image') {
+                        \Illuminate\Support\Facades\Process::timeout(90)->run([
+                            'ffmpeg', '-y', '-v', 'error',
+                            '-loop', '1', '-framerate', '1', '-i', $localFilePath,
+                            '-i', $musicPath,
+                            '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage',
+                            '-pix_fmt', 'yuv420p',
+                            '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+                            '-c:a', 'aac', '-b:a', '128k',
+                            '-t', '30', '-shortest',
+                            '-movflags', '+faststart',
+                            $muxPath,
+                        ])->throw();
+                    } else {
+                        \Illuminate\Support\Facades\Process::timeout(90)->run([
+                            'ffmpeg', '-y', '-v', 'error',
+                            '-i', $localFilePath,
+                            '-stream_loop', '-1', '-i', $musicPath,
+                            '-map', '0:v:0', '-map', '1:a:0',
+                            '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+                            '-shortest',
+                            '-movflags', '+faststart',
+                            $muxPath,
+                        ])->throw();
+                    }
+                    if (is_file($muxPath)) {
+                        @unlink($localFilePath);
+                        $localFilePath = $muxPath;
+                        $mediaUrl = '/storage/crm_media/' . $muxName;
+                        $mimeType = 'video/mp4';
+                        $fileSize = (int) @filesize($muxPath);
+                        // A photo story with music plays as a video status.
+                        $type = 'video';
+                        $payload['type'] = 'video';
+                        $probe = \Illuminate\Support\Facades\Process::run([
+                            'ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+                            '-of', 'csv=p=0', $muxPath,
+                        ]);
+                        if ($probe->successful()) {
+                            $seconds = max(1, (int) round((float) trim($probe->output())));
+                        }
+                    }
+                    @unlink($musicPath);
+                } catch (\Throwable $e) {
+                    // Music is decorative — a mux failure posts the media
+                    // clean rather than sinking the whole status.
+                    Log::warning('CRM status music mux failed: ' . $e->getMessage());
+                    @unlink($musicPath);
+                    if (isset($muxPath) && is_file($muxPath)) {
+                        @unlink($muxPath);
+                    }
+                }
+            }
+
             if ($type === 'voice' && str_starts_with((string) $mimeType, 'audio/') === false
                 && str_starts_with((string) $mimeType, 'video/') === false) {
                 return response()->json(['success' => false, 'message' => 'ملف صوتي غير صالح'], 422);
@@ -6672,6 +6913,7 @@ class CrmController extends Controller
                 'posted_at' => now(),
                 'expires_at' => now()->addHours(24),
                 'audience' => $audience,
+                'mentions' => $mentionJids ?: null,
             ]);
 
             try {

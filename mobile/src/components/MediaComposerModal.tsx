@@ -50,6 +50,15 @@ interface MediaComposerModalProps {
   queueLength?: number;
   onClose: () => void;
   onSend: (caption: string, editSpec: MediaEditSpec | null) => void;
+  /** Status @-mention affordance — the parent owns the picks and hosts the
+   *  picker sheet; the modal only renders chips + the @ caption button. */
+  mentionChips?: { phone: string; name: string }[];
+  onMentionPress?: () => void;
+  onMentionRemove?: (phone: string) => void;
+  /** Status music sticker — parent owns the picked track + picker. */
+  musicChip?: { name: string } | null;
+  onMusicPress?: () => void;
+  onMusicRemove?: () => void;
 }
 
 const PALETTE = [
@@ -150,6 +159,12 @@ export const MediaComposerModal: React.FC<MediaComposerModalProps> = ({
   queueLength = 0,
   onClose,
   onSend,
+  mentionChips,
+  onMentionPress,
+  onMentionRemove,
+  musicChip,
+  onMusicPress,
+  onMusicRemove,
 }) => {
   if (!media) return null;
   return (
@@ -162,6 +177,12 @@ export const MediaComposerModal: React.FC<MediaComposerModalProps> = ({
         queueLength={queueLength}
         onClose={onClose}
         onSend={onSend}
+        mentionChips={mentionChips}
+        onMentionPress={onMentionPress}
+        onMentionRemove={onMentionRemove}
+        musicChip={musicChip}
+        onMusicPress={onMusicPress}
+        onMusicRemove={onMusicRemove}
       />
     </Modal>
   );
@@ -174,7 +195,26 @@ const MediaComposerBody: React.FC<{
   queueLength?: number;
   onClose: () => void;
   onSend: (caption: string, editSpec: MediaEditSpec | null) => void;
-}> = ({ media, recipientName, queueIndex = 0, queueLength = 0, onClose, onSend }) => {
+  mentionChips?: { phone: string; name: string }[];
+  onMentionPress?: () => void;
+  onMentionRemove?: (phone: string) => void;
+  musicChip?: { name: string } | null;
+  onMusicPress?: () => void;
+  onMusicRemove?: () => void;
+}> = ({
+  media,
+  recipientName,
+  queueIndex = 0,
+  queueLength = 0,
+  onClose,
+  onSend,
+  mentionChips,
+  onMentionPress,
+  onMentionRemove,
+  musicChip,
+  onMusicPress,
+  onMusicRemove,
+}) => {
   const styles = useDirStyles(baseStyles);
   const insets = useSafeAreaInsets();
   const [caption, setCaption] = useState('');
@@ -212,6 +252,9 @@ const MediaComposerBody: React.FC<{
   const [draftTextBg, setDraftTextBg] = useState<'none' | 'dark' | 'solid'>('dark');
   const [draftTextSize, setDraftTextSize] = useState(0.055);
 
+  // HD pill — default ON keeps original bytes; OFF → editSpec.hd:false and
+  // the server downscales to WhatsApp's standard quality on send.
+  const [hd, setHd] = useState(true);
   const [videoDuration, setVideoDuration] = useState(() =>
     media.durationSec && media.durationSec > 0 ? media.durationSec : 0
   );
@@ -436,7 +479,8 @@ const MediaComposerBody: React.FC<{
         !hasCrop &&
         strokes.length === 0 &&
         texts.length === 0 &&
-        emojis.length === 0
+        emojis.length === 0 &&
+        hd
       ) {
         return null;
       }
@@ -446,18 +490,20 @@ const MediaComposerBody: React.FC<{
         strokes,
         texts,
         emojis,
+        hd,
       };
     }
     if (media.type === 'video') {
       const hasTrim =
         trimStart > 0.15 ||
         (videoDuration > 0 && trimEnd > 0 && videoDuration - trimEnd > 0.25);
-      if (!hasTrim && !muteVideoAudio) return null;
+      if (!hasTrim && !muteVideoAudio && hd) return null;
       return {
         trimStart: Number(trimStart.toFixed(2)),
         trimEnd: Number((trimEnd || videoDuration).toFixed(2)),
         duration: Number(videoDuration.toFixed(2)),
         muteAudio: muteVideoAudio,
+        hd,
       };
     }
     return null;
@@ -562,6 +608,24 @@ const MediaComposerBody: React.FC<{
                   <MaterialCommunityIcons name="pencil" size={21} color="#FFFFFF" />
                 </TouchableOpacity>
 
+                <TouchableOpacity
+                  style={[styles.topCircleBtn, hd && styles.topCircleBtnActive]}
+                  onPress={() => setHd((v) => !v)}
+                  accessibilityLabel={t('جودة عالية')}
+                >
+                  <Text style={styles.hdGlyph}>HD</Text>
+                </TouchableOpacity>
+
+                {onMusicPress ? (
+                  <TouchableOpacity
+                    style={[styles.topCircleBtn, !!musicChip && styles.topCircleBtnActive]}
+                    onPress={musicChip ? onMusicRemove : onMusicPress}
+                    accessibilityLabel={t('إضافة موسيقى')}
+                  >
+                    <Ionicons name="musical-notes" size={20} color="#FFFFFF" />
+                  </TouchableOpacity>
+                ) : null}
+
                 {(strokes.length > 0 ||
                   texts.length > 0 ||
                   emojis.length > 0 ||
@@ -605,6 +669,24 @@ const MediaComposerBody: React.FC<{
                 {muteVideoAudio ? t('الصوت مكتوم') : t('صوت الفيديو مفعل')}
               </Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.topCircleBtn, hd && styles.topCircleBtnActive]}
+              onPress={() => setHd((v) => !v)}
+              accessibilityLabel={t('جودة عالية')}
+            >
+              <Text style={styles.hdGlyph}>HD</Text>
+            </TouchableOpacity>
+
+            {onMusicPress ? (
+              <TouchableOpacity
+                style={[styles.topCircleBtn, !!musicChip && styles.topCircleBtnActive]}
+                onPress={musicChip ? onMusicRemove : onMusicPress}
+                accessibilityLabel={t('إضافة موسيقى')}
+              >
+                <Ionicons name="musical-notes" size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
       </View>
@@ -948,7 +1030,38 @@ const MediaComposerBody: React.FC<{
             </View>
           ) : null}
 
+          {mentionChips && mentionChips.length > 0 ? (
+            <View style={styles.recipientRow}>
+              {mentionChips.map((m) => (
+                <TouchableOpacity
+                  key={m.phone}
+                  style={styles.mentionChip}
+                  onPress={() => onMentionRemove?.(m.phone)}
+                >
+                  <Ionicons name="at" size={11} color="#25D366" />
+                  <Text style={styles.mentionChipText} numberOfLines={1}>{m.name}</Text>
+                  <Ionicons name="close" size={12} color="#94A3B8" />
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
+
+          {musicChip ? (
+            <View style={styles.recipientRow}>
+              <TouchableOpacity style={styles.mentionChip} onPress={onMusicRemove}>
+                <Ionicons name="musical-notes" size={11} color="#25D366" />
+                <Text style={styles.mentionChipText} numberOfLines={1}>{musicChip.name}</Text>
+                <Ionicons name="close" size={12} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           <View style={styles.captionBar}>
+            {onMentionPress ? (
+              <TouchableOpacity style={styles.mentionBtn} onPress={onMentionPress} hitSlop={8}>
+                <Ionicons name="at" size={20} color="#94A3B8" />
+              </TouchableOpacity>
+            ) : null}
             <TextInput
               style={styles.captionInput}
               placeholder={t('أضف تعليقاً...')}
@@ -2336,6 +2449,8 @@ const baseStyles = StyleSheet.create({
   },
   recipientRow: {
     flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    gap: 6,
     paddingHorizontal: 4,
   },
   recipientChip: {
@@ -2358,6 +2473,26 @@ const baseStyles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 8,
   },
+  mentionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(37,211,102,0.18)',
+    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    maxWidth: 160,
+  },
+  mentionChipText: { color: '#E2E8F0', fontSize: 11.5, fontWeight: '600' },
+  mentionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  hdGlyph: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
   captionInput: {
     flex: 1,
     backgroundColor: ChatDark.surfaceAlt,

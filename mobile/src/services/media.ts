@@ -1,5 +1,5 @@
 import { Config } from '../constants/config';
-import { Conversation, Message, StatusItem } from '../types/crm';
+import { Conversation, Message } from '../types/crm';
 import { t } from './i18n';
 
 // Turn a backend-relative path (/storage/..., /api/...) into an absolute URL.
@@ -55,7 +55,7 @@ export const avatarSrc = (
 // Status media — stored rows carry media_url; history-synced items decrypt
 // lazily through the token-authed /crm/status-media/{id} resolver.
 export const statusMediaSrc = (
-  s: StatusItem | null | undefined,
+  s: { media_url?: string | null; has_lazy_media?: boolean; id?: number } | null | undefined,
   token?: string | null
 ): string | null => {
   if (!s) return null;

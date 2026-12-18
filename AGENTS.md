@@ -975,3 +975,78 @@ in fa525b5), Gboard/Samsung suggestion-window popups. Recurring-capable
 foci left: `typing` row mount (in-flow, not absolute), CallScreen modal,
 recMode≠off unmounts the TextInput (180ms hold on mic FAB is intentional
 WA hold-to-record). If it recurs: log keyboard events + correlate.
+
+## Signing key rotation + prebuild wipe (2026-12-18) — READ BEFORE ANY BUILD
+
+**`expo prebuild` / `expo run:android` regenerates `mobile/android/` from
+templates and DELETES every hand-placed file in it** — on 2026-12-18 it wiped
+`upload.keystore` AND the custom `WaAttestation*.kt` native module (both
+unrecoverable — `mobile/android/` is gitignored, no copies existed anywhere).
+
+- **v47-and-older installs are signed with the LOST key** (cert SHA-256
+  `cac77527…`); v48+ is signed with a NEW key (`e6f6328f…`). Android refuses
+  cross-signature updates, so legacy devices CANNOT update in-place — they
+  must uninstall + reinstall from https://crm.wavixa.net/apk/wavixa-latest.apk.
+- **The canonical keystore now lives OUTSIDE the generated tree** at
+  `/var/www/WavixaCRM/secure-keys/upload.keystore` (chmod 600, passwords in
+  `android/app/build.gradle` signingConfigs.release — storePassword ==
+  keyPassword because PKCS12 can't split them). `release-apk.sh` restores it
+  into `android/app/` before every build and refuses to build if both copies
+  are missing. NEVER store the only copy inside `android/` again. Back it up
+  off-server too (owner's machine / password manager).
+- **`WaAttestation` native module is gone** (WhatsApp-registration
+  attestation). JS degrades gracefully (`waAttestationAvailable()` in
+  `src/services/waRegister.ts` → feature silently off). Rebuilding it is a
+  from-scratch research task, not a restore.
+- expo-camera is patched via `patches/` + `buildFromSource` — see the camera
+  note below.
+
+## Camera pinch-zoom + tap-to-focus (2026-12-18) — expo-camera patch
+
+expo-camera on Android has NO pinch gesture and NO tap-to-focus API, and SDK
+58 consumes it as a prebuilt Maven AAR — source edits would be ignored.
+Setup: `package.json → expo.autolinking.buildFromSource: ["expo-camera"]` +
+`postinstall: patch-package` + `patches/expo-camera+58.0.14.patch`. The patch
+adds native `ScaleGestureDetector` pinch (direct `cameraControl.setZoomRatio`)
+and tap→`startFocusAndMetering` (AF+AE at the tapped point), emitting
+`onZoomChange`/`onFocusPoint` view events. `CameraCaptureModal` renders the
+WhatsApp-style zoom pill (real ratio ×N) and yellow corner-bracket focus box.
+**These are native-only features: Metro/Expo Go can never deliver them —
+testing requires a built APK.** If the patch ever stops applying (version
+bump), regenerate with the same hunks against the new expo-camera source.
+
+## Build & release rules — NO EXPO CLOUD, EVER (owner rule, 2026-12-18)
+
+**We never upload anything to Expo** — no EAS Build, no `eas` CLI, no Expo
+cloud services of any kind, no Expo Go dependence. ALL work happens on this
+server. The one and only release flow:
+
+```bash
+cd /var/www/WavixaCRM/mobile
+bash scripts/release-apk.sh --notes="<arabic summary of what changed>"
+```
+
+What it does, end to end (all local):
+
+1. Restores `upload.keystore` from `/var/www/WavixaCRM/secure-keys/` into the
+   generated `android/` tree if a prebuild wiped it (refuses to build otherwise).
+2. `./gradlew assembleRelease` locally — `JAVA_HOME=/opt/jdk-17.0.21.1+2`
+   (not on PATH by default; the script exports it).
+3. Stages universal + arm64 + armv7 APKs into `/var/www/WavixaCRM/apk/` —
+   served by nginx at `https://crm.wavixa.net/apk/`.
+4. `php artisan crm:apk-publish` — marks the release (mandatory by default,
+   `--optional` to soften) and walls older installs over the realtime channel
+   + push notifications. Devices self-update in-app; there is NO Play Store
+   and NO expo-updates (explicitly disabled in the manifest).
+5. Auto-bumps `android/version.properties` (VERSION_CODE+1, patch+1) only
+   after a successful publish.
+
+Corollaries:
+
+- **Native changes (Kotlin/patches/config) are ONLY testable in a built
+  APK.** Metro/`expo start` ships JS alone — never waste time debugging a
+  native feature "on expo".
+- If `patches/` (patch-package) or native module sources change, a new APK
+  build is the deployment — nothing else.
+- Do not run `expo prebuild` / `expo run:android` casually — they regenerate
+  `android/` and wipe hand-placed files (see the 2026-12-18 keystore note).

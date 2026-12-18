@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, ChatDark } from '../constants/theme';
 import { t, useDirStyles } from '../services/i18n';
+import { statusRings, statusCache } from '../services/statusCache';
 
 export type BottomTabType = 'chats' | 'statuses' | 'starred' | 'settings';
 
@@ -35,6 +36,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 6);
   const inactiveColor = dark ? ChatDark.meta : '#8696A0';
+
+  // الحالة tab dot — seeds from the sqlite snapshot instantly, then the
+  // store updates live as statuses refresh anywhere in the app.
+  const ringsSnap = useSyncExternalStore(statusRings.subscribe, statusRings.get);
+  useEffect(() => {
+    void statusCache.load();
+  }, []);
+  const showStatusDot = ringsSnap.hasUnseen && activeTab !== 'statuses';
 
   return (
     <View style={[styles.navBar, dark && dl.navBar, { paddingBottom: bottomInset, height: 58 + insets.bottom }]}>
@@ -118,11 +127,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         delayLongPress={350}
         activeOpacity={0.7}
       >
-        <MaterialCommunityIcons
-          name="circle-double"
-          size={21}
-          color={activeTab === 'statuses' ? Colors.primary : inactiveColor}
-        />
+        <View style={styles.iconWrap}>
+          <MaterialCommunityIcons
+            name="circle-double"
+            size={21}
+            color={activeTab === 'statuses' ? Colors.primary : inactiveColor}
+          />
+          {showStatusDot && <View style={styles.statusDot} />}
+        </View>
         <Text
           style={[
             styles.tabLabel,
@@ -202,6 +214,16 @@ const baseStyles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 9,
     fontWeight: '800',
+  },
+  // WhatsApp's plain green dot on the Updates tab — unseen stories exist.
+  statusDot: {
+    position: 'absolute',
+    top: -2,
+    right: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#25D366',
   },
   tabLabel: {
     fontSize: 10.5,

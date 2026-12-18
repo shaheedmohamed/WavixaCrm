@@ -80,6 +80,7 @@ import {
   StatusQuoteRef,
 } from '../types/crm';
 import { StatusViewer } from '../components/StatusViewer';
+import { StatusComposer, StatusMediaInput } from '../components/StatusComposer';
 import { Colors, ChatDark } from '../constants/theme';
 import { dirIcon, dirStyles, getLang, isRTL, locale, t, tf, useDirStyles } from '../services/i18n';
 
@@ -2833,6 +2834,68 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     } catch {}
   }, []);
 
+  // Reshare a viewed status as ours — same routing as the statuses tab:
+  // media opens the editor (caption/trim/crop), text/voice seed the
+  // composer. Privacy falls back to the stored session setting.
+  const [statusReshareMedia, setStatusReshareMedia] = useState<PendingMedia | null>(null);
+  const [statusComposerSeed, setStatusComposerSeed] = useState<{
+    mode: 'text' | 'media';
+    text?: string;
+    bgColor?: string;
+    font?: number;
+    media?: StatusMediaInput | null;
+  } | null>(null);
+  const handleStatusReshare = useCallback(
+    (seed: {
+      mode: 'text' | 'media' | 'voice';
+      text?: string;
+      bgColor?: string;
+      font?: number;
+      media?: PendingMedia;
+    }) => {
+      if (seed.mode === 'text') {
+        setStatusComposerSeed({ mode: 'text', text: seed.text, bgColor: seed.bgColor, font: seed.font });
+        return;
+      }
+      if (!seed.media) return;
+      if (seed.mode === 'voice') {
+        setStatusComposerSeed({
+          mode: 'media',
+          media: {
+            uri: seed.media.uri,
+            kind: 'voice',
+            mimeType: seed.media.mimeType,
+            name: seed.media.name,
+          },
+        });
+        return;
+      }
+      setStatusReshareMedia(seed.media);
+    },
+    []
+  );
+  const sendStatusReshare = useCallback(
+    (caption: string, editSpec: MediaEditSpec | null) => {
+      const m = statusReshareMedia;
+      if (!m) return;
+      setStatusReshareMedia(null);
+      chatService
+        .postStatus({
+          type: m.type === 'video' ? 'video' : 'image',
+          caption: caption.trim(),
+          file: { uri: m.uri, name: m.name, mimeType: m.mimeType },
+          editSpec,
+        })
+        .then((res) => {
+          if (!res?.success) Alert.alert(t('خطأ'), res?.message || t('فشل نشر الحالة'));
+        })
+        .catch((e) =>
+          Alert.alert(t('خطأ'), e?.response?.data?.message || e?.message || t('فشل نشر الحالة'))
+        );
+    },
+    [statusReshareMedia]
+  );
+
   // In-conversation search — server scan, jump + highlight per match.
   const runSearch = useCallback(
     async (q: string) => {
@@ -3895,7 +3958,32 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         group={statusQuoteGroup}
         token={token}
         onClose={() => setStatusQuoteGroup(null)}
+        onReshare={handleStatusReshare}
       />
+
+      {/* Reshare editor — image/video gets the full media editor; text and
+          voice statuses seed the status composer. */}
+      {statusReshareMedia ? (
+        <MediaComposerModal
+          media={statusReshareMedia}
+          recipientName={t('حالتي')}
+          onClose={() => setStatusReshareMedia(null)}
+          onSend={sendStatusReshare}
+        />
+      ) : null}
+      {statusComposerSeed ? (
+        <StatusComposer
+          visible
+          mode={statusComposerSeed.mode}
+          privacy={null}
+          initialMedia={statusComposerSeed.media ?? null}
+          initialText={statusComposerSeed.text ?? null}
+          initialBgColor={statusComposerSeed.bgColor ?? null}
+          initialFont={statusComposerSeed.font ?? null}
+          onClose={() => setStatusComposerSeed(null)}
+          onPosted={() => setStatusComposerSeed(null)}
+        />
+      ) : null}
 
       {/* Header ⋮ overflow menu — everything that used to crowd the bar. */}
       {headerMenuVisible ? (

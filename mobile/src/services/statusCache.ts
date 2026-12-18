@@ -36,6 +36,63 @@ const prune = (res: StatusesResponse): StatusesResponse => {
   };
 };
 
+// ---- Status rings store (chat-list avatar rings + الحالة tab badge) ----
+// Recomputed on every load()/save() so subscribers re-render off one
+// snapshot — same useSyncExternalStore pattern as wallpaperPrefs.
+export interface StatusRingInfo {
+  /** unseen statuses for this poster within the 30h window */
+  unseen: number;
+  count: number;
+  items: StatusGroup['items'];
+  group: StatusGroup;
+}
+
+interface RingsSnapshot {
+  /** poster phone digits → ring info */
+  rings: Record<string, StatusRingInfo>;
+  hasUnseen: boolean;
+}
+
+let snapshot: RingsSnapshot = { rings: {}, hasUnseen: false };
+const listeners = new Set<() => void>();
+
+const phoneDigits = (s?: string | null) => (s || '').replace(/\D/g, '');
+
+const buildSnapshot = (res: StatusesResponse): RingsSnapshot => {
+  const rings: Record<string, StatusRingInfo> = {};
+  let hasUnseen = false;
+  for (const g of [...(res.recent || []), ...(res.viewed || []), ...(res.muted || [])]) {
+    const key = phoneDigits(g.poster_phone);
+    if (!key) continue;
+    const unseen =
+      g.unseen_count ?? (g.items || []).filter((i) => !i.viewed_at && !i.deleted_at).length;
+    const prev = rings[key];
+    if (!prev || unseen > prev.unseen) {
+      rings[key] = { unseen, count: g.count, items: g.items || [], group: g };
+    }
+    if (unseen > 0) hasUnseen = true;
+  }
+  return { rings, hasUnseen };
+};
+
+const publish = (res: StatusesResponse | null) => {
+  snapshot = res ? buildSnapshot(res) : { rings: {}, hasUnseen: false };
+  listeners.forEach((l) => l());
+};
+
+export const statusRings = {
+  get: () => snapshot,
+  subscribe: (fn: () => void) => {
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
+  },
+  /** Ring info for a contact phone (digit-normalized), or null. */
+  lookup: (phone?: string | null): StatusRingInfo | null =>
+    snapshot.rings[phoneDigits(phone)] ?? null,
+};
+
 export const statusCache = {
   /** Cached payload or null — SQLite first, AsyncStorage fallback for
    *  binaries without the native module (same degrade rule as chatCache). */
@@ -45,13 +102,19 @@ export const statusCache = {
         const raw = localDb.kvGet(KV_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as StatusesResponse;
-          return prune(parsed);
+          const pruned = prune(parsed);
+          publish(pruned);
+          return pruned;
         }
       }
     } catch {}
     try {
       const raw = await AsyncStorage.getItem(AS_KEY);
-      if (raw) return prune(JSON.parse(raw) as StatusesResponse);
+      if (raw) {
+        const pruned = prune(JSON.parse(raw) as StatusesResponse);
+        publish(pruned);
+        return pruned;
+      }
     } catch {}
     return null;
   },
@@ -60,6 +123,7 @@ export const statusCache = {
     // Strip items past the window before persisting — keeps the blob small
     // and makes the next load() a no-op prune.
     const slim = prune(res);
+    publish(slim);
     try {
       if (localDb.init()) {
         localDb.kvSet(KV_KEY, JSON.stringify(slim));
@@ -72,6 +136,7 @@ export const statusCache = {
   /** Called on logout/account switch — chatCache.clear() already wipes the
    *  sqlite meta row; this covers the AsyncStorage fallback key. */
   async clear(): Promise<void> {
+    publish(null);
     try {
       if (localDb.init()) {
         // kv has no delete — overwrite with an empty payload.

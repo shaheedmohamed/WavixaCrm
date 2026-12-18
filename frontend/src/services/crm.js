@@ -325,6 +325,72 @@ class CrmService {
     return resp.data;
   }
 
+  async archiveConversation(conversationId, archived = true) {
+    const resp = await this.client().post('/conversations/' + conversationId + '/archive', { archived });
+    return resp.data;
+  }
+
+  async muteConversation(conversationId, muted = true, until = null) {
+    const resp = await this.client().post('/conversations/' + conversationId + '/mute', {
+      muted,
+      until,
+    });
+    return resp.data;
+  }
+
+  async syncMutes(mutes) {
+    const resp = await this.client().post('/conversations/mutes/sync', { mutes });
+    return resp.data;
+  }
+
+  async markConversationUnread(conversationId, unread = true) {
+    const resp = await this.client().post('/conversations/' + conversationId + '/mark-unread', { unread });
+    return resp.data;
+  }
+
+  async syncUnreadMarks(conversationIds) {
+    const resp = await this.client().post('/conversations/unread-marks/sync', { conversation_ids: conversationIds });
+    return resp.data;
+  }
+
+  async setConversationAvatar(conversationId, file) {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const resp = await this.client().post('/conversations/' + conversationId + '/custom-avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    });
+    return resp.data;
+  }
+
+  async removeConversationAvatar(conversationId) {
+    const resp = await this.client().delete('/conversations/' + conversationId + '/custom-avatar');
+    return resp.data;
+  }
+
+  async setConversationsAvatar(conversationIds, file) {
+    const formData = new FormData();
+    conversationIds.forEach((id) => formData.append('conversation_ids[]', id));
+    formData.append('avatar', file);
+    const resp = await this.client().post('/conversations/custom-avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    });
+    return resp.data;
+  }
+
+  async removeConversationsAvatar(conversationIds) {
+    const resp = await this.client().post('/conversations/custom-avatar/remove', {
+      conversation_ids: conversationIds,
+    });
+    return resp.data;
+  }
+
+  async refreshBusinessProfile(conversationId) {
+    const resp = await this.client().post('/conversations/' + conversationId + '/refresh-business-profile');
+    return resp.data;
+  }
+
   // Snooze — park the chat until the timer expires, then it resurfaces alone.
   async snoozeConversation(id, payload = {}) {
     const resp = await this.client().post('/conversations/' + id + '/snooze', payload);
@@ -382,6 +448,89 @@ class CrmService {
     return resp.data;
   }
 
+  async editMessage(conversationId, messageId, message) {
+    const resp = await this.client().post('/messages/edit', {
+      conversation_id: conversationId,
+      message_id: messageId,
+      message,
+    });
+    return resp.data;
+  }
+
+  async searchConversation(conversationId, q) {
+    const resp = await this.client().get('/search/messages', {
+      params: { q, conversation_id: conversationId },
+    });
+    return resp.data;
+  }
+
+  async searchMessages(q) {
+    const resp = await this.client().get('/search/messages', { params: { q } });
+    return resp.data;
+  }
+
+  async getLinkPreview(url) {
+    const resp = await this.client().get('/link-preview', { params: { url } });
+    return resp.data;
+  }
+
+  async openMemberConversation(conversationId, sender) {
+    const resp = await this.client().post('/conversations/open-member', {
+      conversation_id: conversationId,
+      sender,
+    });
+    return resp.data;
+  }
+
+  async setMessageNote(messageId, note) {
+    const resp = await this.client().put('/messages/' + messageId + '/note', { note });
+    return resp.data;
+  }
+
+  async scheduleMessage(conversationId, body, sendAt) {
+    const resp = await this.client().post('/messages/schedule', {
+      conversation_id: conversationId,
+      body,
+      send_at: sendAt,
+    });
+    return resp.data;
+  }
+
+  async listScheduledMessages(conversationId) {
+    const resp = await this.client().get('/conversations/' + conversationId + '/scheduled');
+    return resp.data;
+  }
+
+  async listAllScheduledMessages() {
+    const resp = await this.client().get('/scheduled');
+    return resp.data;
+  }
+
+  async rescheduleScheduledMessage(id, sendAt) {
+    const resp = await this.client().post('/scheduled/' + id + '/reschedule', { send_at: sendAt });
+    return resp.data;
+  }
+
+  async cancelScheduledMessage(id) {
+    const resp = await this.client().delete('/scheduled/' + id);
+    return resp.data;
+  }
+
+  async translate(text, target = 'ar') {
+    const resp = await this.client().get('/translate', { params: { text, target } });
+    return resp.data;
+  }
+
+  async getGlobalStarredMessages(params = {}) {
+    const resp = await this.client().get('/starred-messages', { params });
+    return resp.data;
+  }
+
+  async getMediaLibrary(params = {}) {
+    const resp = await this.client().get('/media-library', { params });
+    return resp.data;
+  }
+
   async getGroupMembers(conversationId) {
     const resp = await this.client().get(`/conversations/${conversationId}/members`);
     return resp.data;
@@ -419,6 +568,197 @@ class CrmService {
 
   async getConversationMedia(id, params = {}) {
     const resp = await this.client().get(`/conversations/${id}/media`, { params });
+    return resp.data;
+  }
+
+  // ---- WhatsApp statuses ---------------------------------------------------
+  async getStatuses() {
+    const resp = await this.client().get('/statuses');
+    return resp.data;
+  }
+
+  async getStatusItems(params = {}) {
+    const resp = await this.client().get('/statuses/items', { params });
+    return resp.data;
+  }
+
+  async viewStatus(id) {
+    const resp = await this.client().post(`/statuses/${id}/view`);
+    return resp.data;
+  }
+
+  async postStatus(opts = {}) {
+    if (opts.type === 'text' || !opts.file) {
+      const resp = await this.client().post('/statuses', {
+        type: 'text',
+        text: opts.text || '',
+        background_color: opts.backgroundColor,
+        font: opts.font,
+        session_id: opts.sessionId,
+        privacy: opts.privacy,
+        mentions: opts.mentions?.length ? opts.mentions : undefined,
+      }, { timeout: 120000 });
+      return resp.data;
+    }
+
+    const formData = new FormData();
+    formData.append('type', opts.type);
+    if (opts.caption) formData.append('caption', opts.caption);
+    if (opts.sessionId) formData.append('session_id', opts.sessionId);
+    if (opts.editSpec) formData.append('edit_spec', JSON.stringify(opts.editSpec));
+    if (opts.privacy) {
+      formData.append('privacy[mode]', opts.privacy.mode);
+      (opts.privacy.list || []).forEach((p) => formData.append('privacy[list][]', p));
+    }
+    (opts.mentions || []).forEach((m) => formData.append('mentions[]', m));
+    if (opts.music) formData.append('music', opts.music, opts.music.name || 'music.mp3');
+    formData.append('file', opts.file, opts.file.name || 'status.bin');
+    const resp = await this.client().post('/statuses', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 180000,
+      onUploadProgress: opts.onUploadProgress
+        ? (ev) => {
+            if (ev.total) opts.onUploadProgress(Math.round((ev.loaded / ev.total) * 100));
+          }
+        : undefined,
+    });
+    return resp.data;
+  }
+
+  async deleteStatus(id) {
+    const resp = await this.client().delete(`/statuses/${id}`);
+    return resp.data;
+  }
+
+  async getStatusViewers(id) {
+    const resp = await this.client().get(`/statuses/${id}/viewers`);
+    return resp.data;
+  }
+
+  async replyStatus(id, text) {
+    const resp = await this.client().post(`/statuses/${id}/reply`, { text }, { timeout: 120000 });
+    return resp.data;
+  }
+
+  async reactStatus(id, emoji = '') {
+    const resp = await this.client().post(`/statuses/${id}/react`, { emoji }, { timeout: 60000 });
+    return resp.data;
+  }
+
+  async muteStatus(posterPhone) {
+    const resp = await this.client().post('/statuses/mute', { poster_phone: posterPhone });
+    return resp.data;
+  }
+
+  async unmuteStatus(posterPhone) {
+    const resp = await this.client().post('/statuses/unmute', { poster_phone: posterPhone });
+    return resp.data;
+  }
+
+  async saveStatusPrivacy(sessionId, privacy) {
+    const resp = await this.client().post('/statuses/privacy', {
+      session_id: sessionId,
+      ...privacy,
+    });
+    return resp.data;
+  }
+
+  async forwardStatus(id, conversationId) {
+    const resp = await this.client().post(`/statuses/${id}/forward`, {
+      conversation_id: conversationId,
+    });
+    return resp.data;
+  }
+
+  // ---- Manager alerts / audit / reports ------------------------------------
+  async getAgentPerformance(period = 'today') {
+    const resp = await this.client().get('/agent-performance', { params: { period } });
+    return resp.data;
+  }
+
+  async getAlertPrefs() {
+    const resp = await this.client().get('/alert-prefs');
+    return resp.data;
+  }
+
+  async updateAlertPrefs(payload) {
+    const resp = await this.client().put('/alert-prefs', payload);
+    return resp.data;
+  }
+
+  async listAlerts(params = {}) {
+    const resp = await this.client().get('/alerts', { params });
+    return resp.data;
+  }
+
+  async markAlertsRead(id = null) {
+    const resp = await this.client().post('/alerts/read', id ? { id } : {});
+    return resp.data;
+  }
+
+  async getAuditLogs(params = {}) {
+    const resp = await this.client().get('/audit-logs', { params });
+    return resp.data;
+  }
+
+  async getDailyReport(date = null) {
+    const resp = await this.client().get('/daily-report', { params: date ? { date } : {} });
+    return resp.data;
+  }
+
+  // ---- «البياع» seller bot ---------------------------------------------------
+  async getSellerBotSettings() {
+    const resp = await this.client().get('/seller-bot/settings');
+    return resp.data;
+  }
+
+  async saveSellerBotSettings(payload) {
+    const resp = await this.client().post('/seller-bot/settings', payload);
+    return resp.data;
+  }
+
+  async testSellerBotStore(sessionId = null) {
+    const resp = await this.client().post('/seller-bot/test-store', sessionId ? { session_id: sessionId } : {});
+    return resp.data;
+  }
+
+  async listSellerBotKnowledge(params = {}) {
+    const resp = await this.client().get('/seller-bot/knowledge', { params });
+    return resp.data;
+  }
+
+  async saveSellerBotKnowledge(payload) {
+    const resp = await this.client().post('/seller-bot/knowledge', payload);
+    return resp.data;
+  }
+
+  async deleteSellerBotKnowledge(id) {
+    const resp = await this.client().delete('/seller-bot/knowledge/' + id);
+    return resp.data;
+  }
+
+  async sellerBotCoachHistory() {
+    const resp = await this.client().get('/seller-bot/coach');
+    return resp.data;
+  }
+
+  async sellerBotCoachSend(message) {
+    const resp = await this.client().post('/seller-bot/coach', { message }, { timeout: 120000 });
+    return resp.data;
+  }
+
+  async listSellerBotOrders(params = {}) {
+    const resp = await this.client().get('/seller-bot/orders', { params });
+    return resp.data;
+  }
+
+  async updateSellerBotOrder(id, payload) {
+    const resp = await this.client().put('/seller-bot/orders/' + id, payload);
+    return resp.data;
+  }
+
+  async listSellerBotLogs(params = {}) {
+    const resp = await this.client().get('/seller-bot/logs', { params });
     return resp.data;
   }
 
@@ -487,6 +827,11 @@ class CrmService {
 
   async regenerateApiKey(id) {
     const resp = await this.rootClient().post(`/api-keys/${id}/regenerate`);
+    return resp.data;
+  }
+
+  async testApiKey(id) {
+    const resp = await this.rootClient().post(`/api-keys/${id}/test`);
     return resp.data;
   }
 

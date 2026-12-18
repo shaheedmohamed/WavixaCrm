@@ -1813,6 +1813,7 @@ public function messageRevoked(Request $request)
                     ]) : null,
                     'messageId' => $m['id'],
                     'msgTimestamp' => $m['timestamp'] ?? null,
+                    'mentionedJids' => !empty($m['mentionedJids']) ? array_values($m['mentionedJids']) : null,
                 ]);
             }
 
@@ -1847,6 +1848,7 @@ public function messageRevoked(Request $request)
                             ]) : null,
                             'messageId' => $m['id'],
                             'msgTimestamp' => $m['timestamp'] ?? null,
+                            'mentionedJids' => !empty($m['mentionedJids']) ? array_values($m['mentionedJids']) : null,
                         ]);
                     }
                     continue;
@@ -3404,6 +3406,11 @@ public function messageRevoked(Request $request)
         }
         if (!empty($data['mediaMeta']) && is_array($data['mediaMeta'])) {
             $values['media_meta'] = $data['mediaMeta'];
+        }
+        // @mentions on the incoming status — contextInfo.mentionedJid. When
+        // OUR jid is in the list the viewer shows the «أُشرت فيها» chip.
+        if (!empty($data['mentionedJids']) && is_array($data['mentionedJids'])) {
+            $values['mentions'] = array_values($data['mentionedJids']);
         }
 
         $status = \App\Models\WhatsAppStatus::updateOrCreate(

@@ -127,6 +127,12 @@
             <button @click="setFilter('groups')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('groups')">
               جروبات
             </button>
+            <button @click="setFilter('waiting')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('waiting')">
+              بانتظار الرد
+            </button>
+            <button @click="setFilter('snoozed')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('snoozed')">
+              مؤجلة
+            </button>
           </template>
           <template v-else>
             <button @click="setFilter('all')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('all')">
@@ -143,6 +149,12 @@
             </button>
             <button @click="setFilter('resolved')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('resolved')">
               مكتملة
+            </button>
+            <button @click="setFilter('waiting')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('waiting')">
+              بانتظار الرد
+            </button>
+            <button @click="setFilter('snoozed')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('snoozed')">
+              مؤجلة
             </button>
 
             <!-- Custom lists (agent view) -->
@@ -274,8 +286,9 @@
                 </span>
               </div>
 
-              <span class="text-[11px] text-[#96a4ad] shrink-0 font-medium">
-                {{ formatChatTime(c.last_message_at) }}
+              <span class="flex items-center gap-1 text-[11px] text-[#96a4ad] shrink-0 font-medium">
+                <svg v-if="c.is_muted" class="w-3.5 h-3.5 text-[#8696a0]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707A1 1 0 0112 5v14a1 1 0 01-1.707.707L5.586 15z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" /></svg>
+                <span>{{ formatChatTime(c.last_message_at) }}</span>
               </span>
             </div>
 
@@ -326,10 +339,10 @@
                   class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 whitespace-nowrap"
                 >✓ مكتمل</span>
                 <span
-                  v-if="c.unread_count > 0"
+                  v-if="c.unread_count > 0 || c.marked_unread"
                   class="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-[#18242b] font-black text-[11px] flex items-center justify-center shadow-sm"
                 >
-                  {{ c.unread_count }}
+                  {{ c.unread_count > 0 ? c.unread_count : 1 }}
                 </span>
               </div>
             </div>
@@ -462,6 +475,28 @@
 
           <!-- Header Right Actions -->
           <div class="flex items-center gap-2">
+            <button
+              @click="convSearch.show ? closeConvSearch() : (convSearch.show = true)"
+              class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
+              title="بحث في المحادثة"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/></svg>
+            </button>
+            <button
+              @click="notesVisible = true"
+              class="relative p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
+              title="ملاحظات داخلية"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              <span v-if="notesCount > 0" class="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-400"></span>
+            </button>
+            <button
+              @click="scheduleVisible = true"
+              class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
+              title="رسالة مجدولة"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </button>
             <!-- Voice call -->
             <button
               v-if="activeConv && !lockedByOther"
@@ -586,6 +621,26 @@
           </div>
           </template>
         </header>
+
+        <div v-if="convSearch.show" class="shrink-0 px-3 py-2 bg-[#202c33] border-b border-[#2c3c45] flex items-center gap-2 z-20">
+          <input
+            v-model="convSearch.q"
+            @input="onConvSearchInput"
+            class="flex-1 rounded-lg bg-[#111b21] border border-[#30424c] px-3 py-1.5 text-sm text-[#e9edef] placeholder-[#667781] focus:outline-none focus:border-[#00a884]"
+            placeholder="ابحث في المحادثة..."
+            autofocus
+          />
+          <span class="text-xs text-[#8696a0] min-w-[42px] text-center" dir="ltr">
+            {{ convSearch.busy ? '…' : (convSearch.q.trim() ? `${convSearch.matches.length ? convSearch.idx + 1 : 0}/${convSearch.matches.length}` : '') }}
+          </span>
+          <button class="p-1.5 text-[#8696a0] hover:text-white disabled:opacity-30" :disabled="!convSearch.matches.length" @click="stepConvSearch(1)" title="التالي">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+          </button>
+          <button class="p-1.5 text-[#8696a0] hover:text-white disabled:opacity-30" :disabled="!convSearch.matches.length" @click="stepConvSearch(-1)" title="السابق">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <button class="p-1.5 text-[#8696a0] hover:text-white" @click="closeConvSearch" title="إغلاق">✕</button>
+        </div>
 
         <!-- Messages Area with WhatsApp Doodle Wallpaper -->
         <div
@@ -728,6 +783,13 @@
                 <span>{{ m.direction === 'outgoing' ? 'حذفتَ هذه الرسالة لدى الجميع' : 'العميل حذف هذه الرسالة لدى الجميع — المحتوى محفوظ' }}</span>
               </div>
 
+              <MessageContentExtras
+                :message="m"
+                :outgoing="m.direction === 'outgoing'"
+                :has-media="!!mediaSrc(m)"
+                @open-status-quote="openStatusQuote"
+              />
+
               <!-- Media Content: Image / Sticker -->
               <div v-if="(m.message_type === 'image' || m.message_type === 'sticker') && mediaSrc(m)" class="mb-1">
                 <img
@@ -865,7 +927,7 @@
               </div>
 
               <!-- Text Message Content (caption or plain text; hides [placeholder] labels on media) -->
-              <p v-if="m.message && !['location', 'contact', 'call'].includes(m.message_type) && !isPlaceholderText(m)" class="text-[14.2px] whitespace-pre-wrap leading-[19px] break-words px-0.5 text-[#f0f2f5]">
+              <p v-if="m.message && !['location', 'contact', 'call', 'poll', 'event', 'invite'].includes(m.message_type) && !isPlaceholderText(m)" class="text-[14.2px] whitespace-pre-wrap leading-[19px] break-words px-0.5 text-[#f0f2f5]">
                 <template v-for="(part, pi) in msgParts(m)" :key="pi"><a
                     v-if="part.t === 'link'"
                     :href="part.href"
@@ -883,6 +945,7 @@
               <!-- Footer: Time + Status Ticks -->
               <div class="flex items-center justify-end gap-1 text-[11px] text-[#96a4ad] mt-0.5 select-none pl-1" dir="ltr">
                 <svg v-if="m.starred_at" class="w-3 h-3 inline-block ml-0.5" fill="#8696a0" viewBox="0 0 24 24"><path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+                <span v-if="m.edited_at" class="italic text-[#8696a0]">معدّلة</span>
                 <span>{{ formatTime(m.timestamp || m.created_at) }}</span>
                 <span v-if="m.direction === 'outgoing'">
                   <span v-if="['sending', 'pending', 'queued', 'processing', 'retrying'].includes(m.status)" class="text-[#96a4ad]">🕐</span>
@@ -947,6 +1010,23 @@
                 </button>
               </div>
             </div>
+
+            <div
+              v-if="m.internal_note"
+              class="mt-0.5 mb-1 max-w-[85%] md:max-w-[70%] rounded-lg bg-violet-500/10 border border-violet-400/20 px-2.5 py-1.5 flex items-start gap-1.5"
+              :class="m.direction === 'outgoing' ? 'ml-2' : 'mr-2'"
+            >
+              <svg class="w-3.5 h-3.5 text-violet-300 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              <p class="text-[11px] leading-4 text-violet-200">{{ m.internal_note }}<span v-if="m.internal_note_by"> — {{ m.internal_note_by }}</span></p>
+            </div>
+            <div
+              v-if="translatingKey === msgRowKey(m) || translations[msgRowKey(m)]"
+              class="mt-0.5 mb-1 max-w-[85%] md:max-w-[70%] rounded-lg bg-sky-500/10 border border-sky-400/20 px-2.5 py-1.5 flex items-start gap-1.5"
+              :class="m.direction === 'outgoing' ? 'ml-2' : 'mr-2'"
+            >
+              <svg class="w-3.5 h-3.5 text-sky-300 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/></svg>
+              <p class="text-[11px] leading-4 text-sky-200">{{ translatingKey === msgRowKey(m) ? 'جاري الترجمة...' : translations[msgRowKey(m)] }}</p>
+            </div>
             </div>
           </template>
 
@@ -992,6 +1072,16 @@
           </div>
 
           <template v-else>
+          <div v-if="editingMsg" class="mb-2 flex items-center gap-2 bg-[#18242b] border-r-2 border-amber-400 rounded-xl px-3 py-2">
+            <div class="w-8 h-8 rounded-lg bg-amber-400/10 text-amber-300 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-[11px] font-bold text-amber-300">تعديل الرسالة</p>
+              <p class="text-xs text-[#96a4ad] truncate">{{ editingMsg.message }}</p>
+            </div>
+            <button @click="cancelEditMessage" class="text-[#96a4ad] hover:text-white p-1 shrink-0">✕</button>
+          </div>
           <!-- Reply preview bar -->
           <div v-if="replyTarget" class="mb-2 flex items-center gap-2 bg-[#18242b] border-r-2 border-[#00a884] rounded-xl px-3 py-2">
             <div class="flex-1 min-w-0">
@@ -1732,7 +1822,7 @@
     >
       <div
         ref="ctxMenuEl"
-        class="absolute bg-[#2c3b44] border border-[#30424c] rounded-xl shadow-2xl py-1.5 w-44 text-sm max-h-[calc(100vh-16px)] overflow-y-auto"
+        class="absolute bg-[#2c3b44] border border-[#30424c] rounded-xl shadow-2xl py-1.5 w-52 text-sm max-h-[calc(100vh-16px)] overflow-y-auto"
         :style="{ top: ctxMenu.y + 'px', left: ctxMenu.x + 'px' }"
         @click.stop
       >
@@ -1787,6 +1877,45 @@
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
           نسخ النص
+        </button>
+        <button
+          v-if="isGroupConv && ctxMenu.msg?.direction === 'incoming' && ctxMenu.msg?.from"
+          @click="replyPrivately(ctxMenu.msg)"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+          رد خاص
+        </button>
+        <button
+          v-if="ctxMenu.msg?.message"
+          @click="translateMessage(ctxMenu.msg)"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/></svg>
+          ترجم
+        </button>
+        <button
+          @click="openInternalNote(ctxMenu.msg)"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          {{ ctxMenu.msg?.internal_note ? 'تعديل الملاحظة الداخلية' : 'ملاحظة داخلية' }}
+        </button>
+        <button
+          v-if="canEditMessage(ctxMenu.msg)"
+          @click="startEditMessage(ctxMenu.msg)"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+          تعديل الرسالة
+        </button>
+        <button
+          v-if="ctxMenu.msg?.direction === 'outgoing'"
+          @click="openMessageInfo(ctxMenu.msg)"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          معلومات الرسالة
         </button>
         <button
           @click="enterSelectMode(ctxMenu.msg)"
@@ -1931,21 +2060,53 @@
 
     <!-- Conversation right-click menu -->
     <div v-if="convCtx.show" class="fixed inset-0 z-40" @click="convCtx.show = false" @contextmenu.prevent="convCtx.show = false"></div>
-    <div v-if="convCtx.show" class="fixed z-50 w-48 rounded-xl bg-[#25343d] border border-[#30424c] shadow-2xl py-1"
-      :style="{ top: convCtx.y + 'px', left: (convCtx.x - 190) + 'px' }">
-      <button @click="enterConvSelectMode" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">تحديد</button>
-      <button @click="pinConv(convCtx.conv, !convCtx.conv?.is_pinned)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.is_pinned ? 'إلغاء التثبيت' : 'تثبيت الشات' }}</button>
-      <button v-if="!convCtx.conv?.archived_at" @click="archiveConv(convCtx.conv, true)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أرشفة</button>
-      <button v-else @click="archiveConv(convCtx.conv, false)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء الأرشفة</button>
-      <button @click="openListModal(convCtx.conv?.id)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إضافة إلى قائمة</button>
-      <button v-if="activeList" @click="removeFromActiveList(convCtx.conv?.id); convCtx.show = false" class="w-full text-right px-4 py-2.5 text-sm text-red-400 hover:bg-[#30424c]">إزالة من القائمة</button>
+    <div v-if="convCtx.show" class="fixed z-50 w-60 rounded-xl bg-[#25343d] border border-[#30424c] shadow-2xl py-1 max-h-[82vh] overflow-y-auto"
+      :style="convMenuStyle">
+      <template v-if="!convCtx.muteStep">
+        <button @click="enterConvSelectMode" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">تحديد</button>
+        <button @click="pinConv(convCtx.conv, !convCtx.conv?.is_pinned)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.is_pinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة' }}</button>
+        <button @click="openCustomAvatarPicker(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.custom_avatar ? 'تغيير صورة التمييز' : 'تميّز بصورة' }}</button>
+        <button v-if="convCtx.conv?.custom_avatar" @click="removeCustomAvatar(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إزالة صورة التمييز</button>
+        <button v-if="!convCtx.conv?.archived_at" @click="archiveConv(convCtx.conv, true)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أرشفة المحادثة</button>
+        <button v-else @click="archiveConv(convCtx.conv, false)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء الأرشفة</button>
+        <button v-if="convCtx.conv?.is_muted" @click="muteConv(convCtx.conv, null)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء كتم الإشعارات</button>
+        <button v-else @click="convCtx.muteStep = true" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c] flex items-center justify-between">كتم الإشعارات <span>‹</span></button>
+        <button @click="toggleFavoriteConvs(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إضافة / إزالة من المفضلة</button>
+        <button @click="openSnooze(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.snoozed_until ? 'إدارة التأجيل / إلغاؤه' : 'ذكّرني لاحقاً (تأجيل)' }}</button>
+        <button @click="toggleUnreadConv(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.marked_unread ? 'تمييز كمقروءة' : 'تمييز كغير مقروءة' }}</button>
+        <button @click="openNotesForConversation(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">ملاحظات داخلية</button>
+        <button @click="openListModal(convCtx.conv?.id)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إضافة إلى قائمة</button>
+        <button v-if="activeList" @click="removeFromActiveList(convCtx.conv?.id); convCtx.show = false" class="w-full text-right px-4 py-2.5 text-sm text-red-400 hover:bg-[#30424c]">إزالة من القائمة</button>
+      </template>
+      <template v-else>
+        <button @click="convCtx.muteStep = false" class="w-full text-right px-4 py-2.5 text-sm text-[#96a4ad] hover:bg-[#30424c]">‹ رجوع</button>
+        <div class="px-4 py-2 text-[11px] font-bold text-[#96a4ad] border-b border-[#30424c]">كتم إشعارات هذه المحادثة لمدة...</div>
+        <button @click="muteConv(convCtx.conv, 8 * 3600 * 1000)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">٨ ساعات</button>
+        <button @click="muteConv(convCtx.conv, 7 * 24 * 3600 * 1000)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أسبوع واحد</button>
+        <button @click="muteConv(convCtx.conv, 'forever')" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">دائماً</button>
+      </template>
     </div>
 
     <!-- Selection mode action bar -->
-    <div v-if="convSelectMode" class="fixed bottom-20 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-50 flex items-center gap-3 rounded-2xl bg-[#25343d] border border-[#30424c] shadow-2xl px-4 py-3">
-      <span class="text-sm text-[#dfe5e8]">{{ selectedConvIds.size }} محدد</span>
-      <button @click="openListModal()" class="px-4 py-1.5 rounded-lg bg-[#00a884] text-white text-sm font-semibold">إنشاء قائمة</button>
-      <button @click="convSelectMode = false; selectedConvIds = new Set()" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:text-white">إلغاء</button>
+    <div v-if="convSelectMode" class="fixed bottom-20 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-50 flex flex-wrap items-center gap-2 rounded-2xl bg-[#25343d] border border-[#30424c] shadow-2xl px-4 py-3 max-w-[94vw]">
+      <span class="text-sm text-[#dfe5e8] font-bold">{{ selectedConvIds.size }} محدد</span>
+      <button @click="openListModal()" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-sm font-semibold">إنشاء قائمة</button>
+      <button @click="pinSelectedConvs" class="px-3 py-1.5 rounded-lg text-sm text-teal-300 hover:bg-teal-400/10">تثبيت</button>
+      <button @click="archiveSelectedConvs" class="px-3 py-1.5 rounded-lg text-sm text-blue-300 hover:bg-blue-400/10">أرشفة</button>
+      <div class="relative">
+        <button @click.stop="bulkMuteMenu = !bulkMuteMenu" class="px-3 py-1.5 rounded-lg text-sm text-amber-300 hover:bg-amber-400/10">كتم</button>
+        <div v-if="bulkMuteMenu" class="absolute bottom-full mb-2 right-0 w-40 rounded-xl bg-[#1b262e] border border-[#30424c] shadow-2xl py-1 z-10">
+          <button @click="bulkMute(8 * 3600 * 1000)" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">٨ ساعات</button>
+          <button @click="bulkMute(7 * 24 * 3600 * 1000)" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أسبوع</button>
+          <button @click="bulkMute('forever')" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">دائماً</button>
+          <button @click="bulkMute(null)" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء الكتم</button>
+        </div>
+      </div>
+      <button @click="openCustomAvatarPicker(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-cyan-300 hover:bg-cyan-400/10">تميّز بصورة</button>
+      <button @click="removeCustomAvatar(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-red-300 hover:bg-red-400/10">إزالة الصورة</button>
+      <button @click="toggleUnreadConv(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-[#dfe5e8] hover:bg-white/10">غير مقروءة</button>
+      <button @click="toggleFavoriteConvs(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-rose-300 hover:bg-rose-400/10">المفضلة</button>
+      <button @click="convSelectMode = false; selectedConvIds = new Set(); bulkMuteMenu = false" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:text-white">إلغاء</button>
     </div>
 
     <!-- New-list modal -->
@@ -2295,6 +2456,42 @@
       </aside>
     </Transition>
 
+    <input ref="customAvatarInput" type="file" accept="image/*" class="hidden" @change="onCustomAvatarPicked" />
+    <SnoozeModal
+      v-if="snoozeConv"
+      :conversation="snoozeConv"
+      :avatar="avatarSrc(snoozeConv)"
+      @close="snoozeConv = null"
+      @snooze="applySnooze"
+    />
+    <MessageInfoModal v-if="infoMsg" :message="infoMsg" @close="infoMsg = null" />
+    <MessageInternalNoteModal
+      v-if="internalNoteMsg"
+      :message="internalNoteMsg"
+      @close="internalNoteMsg = null"
+      @saved="onInternalNoteSaved"
+    />
+    <ConversationNotesModal
+      v-if="notesVisible && activeConv"
+      :conversation="activeConv"
+      :current-user-id="user?.id"
+      :is-agent="isAgent"
+      @close="notesVisible = false"
+      @changed="notesCount = $event"
+    />
+    <ScheduledMessagesModal
+      v-if="scheduleVisible && activeConv"
+      :conversation-id="activeConv.id"
+      :composer-text="messageText"
+      @close="scheduleVisible = false"
+      @consume-composer="messageText = ''"
+    />
+    <StatusViewerModal
+      v-if="statusQuoteViewer"
+      :status-id="statusQuoteViewer.statusId"
+      @close="statusQuoteViewer = null"
+    />
+
     <CallPanel
       :state="callState"
       :peer="callPeer"
@@ -2322,6 +2519,13 @@ import { getEcho, crmChannelName } from '@/services/realtime';
 import { playIncomingMessage } from '@/services/notifySound';
 import { callApi, callAudio, callTones } from '@/services/call';
 import CallPanel from '@/components/crm/CallPanel.vue';
+import MessageContentExtras from '@/components/crm/chat/MessageContentExtras.vue';
+import MessageInfoModal from '@/components/crm/chat/MessageInfoModal.vue';
+import MessageInternalNoteModal from '@/components/crm/chat/MessageInternalNoteModal.vue';
+import ConversationNotesModal from '@/components/crm/chat/ConversationNotesModal.vue';
+import ScheduledMessagesModal from '@/components/crm/chat/ScheduledMessagesModal.vue';
+import StatusViewerModal from '@/components/crm/chat/StatusViewerModal.vue';
+import SnoozeModal from '@/components/crm/chat/SnoozeModal.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -2992,7 +3196,7 @@ const loadConversations = async () => {
     if (selectedFilter.value === 'archived') params.archived = 1;
     if (selectedFilter.value === 'unread') params.unread_only = 1;
     else if (selectedFilter.value === 'groups') params.groups_only = 1;
-    else if (['available', 'mine', 'resolved'].includes(selectedFilter.value)) {
+    else if (['available', 'mine', 'resolved', 'waiting', 'snoozed'].includes(selectedFilter.value)) {
       params.scope = selectedFilter.value;
     }
     if (filterSessionId.value) params.session_id = filterSessionId.value;
@@ -3048,6 +3252,14 @@ const selectConversation = async (conv) => {
   ctxMenu.value.show = false;
   showScrollDown.value = false;
   pinnedMsg.value = null;
+  editingMsg.value = null;
+  internalNoteMsg.value = null;
+  infoMsg.value = null;
+  translations.value = {};
+  translatingKey.value = null;
+  closeConvSearch();
+  notesCount.value = 0;
+  crm.getNotes(conv.id).then((r) => { if (activeConv.value?.id === conv.id && r?.success) notesCount.value = r.notes?.length || 0; }).catch(() => {});
   sendSessionId.value = conv.session_id;
   // Keep the open chat in the URL so a page refresh restores it.
   if (String(route.query.id) !== String(conv.id)) {
@@ -3088,6 +3300,16 @@ const backToList = () => {
 // ---- Right-click context menu / reply / forward / contact info ----
 const ctxMenu = ref({ show: false, x: 0, y: 0, msg: null });
 const replyTarget = ref(null);
+const editingMsg = ref(null);
+const infoMsg = ref(null);
+const internalNoteMsg = ref(null);
+const notesVisible = ref(false);
+const notesCount = ref(0);
+const scheduleVisible = ref(false);
+const statusQuoteViewer = ref(null);
+const translations = ref({});
+const translatingKey = ref(null);
+const convSearch = ref({ show: false, q: '', matches: [], idx: 0, busy: false });
 const showForwardModal = ref(false);
 const forwardMsg = ref(null);
 const forwardSearch = ref('');
@@ -3250,6 +3472,148 @@ const scrollToMessage = async (replyToId) => {
     }
   } catch {} finally {
     loadingMessages.value = false;
+  }
+};
+
+const msgRowKey = (m) => String(m?.id || m?.message_id || '');
+
+const canEditMessage = (m) => {
+  if (!m || m.direction !== 'outgoing' || m.revoked_at || !m.message) return false;
+  if (!['text', 'other'].includes(String(m.message_type || 'text'))) return false;
+  const sent = new Date(m.sent_at || m.timestamp || m.created_at || 0).getTime();
+  return sent && Date.now() - sent < 15 * 60 * 1000;
+};
+
+const startEditMessage = (m) => {
+  if (!canEditMessage(m)) return;
+  editingMsg.value = m;
+  replyTarget.value = null;
+  messageText.value = m.message || '';
+  ctxMenu.value.show = false;
+};
+
+const cancelEditMessage = () => {
+  editingMsg.value = null;
+  messageText.value = '';
+};
+
+const submitEditedMessage = async () => {
+  const target = editingMsg.value;
+  const text = messageText.value.trim();
+  if (!target || !text) return;
+  if (text === target.message) {
+    cancelEditMessage();
+    return;
+  }
+  try {
+    const res = await crm.editMessage(activeConv.value.id, target.message_id || target.id, text);
+    if (res?.success) {
+      const row = res.message || null;
+      const idx = messages.value.findIndex((x) => x.id === target.id || (target.message_id && x.message_id === target.message_id));
+      if (idx !== -1) {
+        if (row) messages.value.splice(idx, 1, row);
+        else {
+          messages.value[idx].message = text;
+          messages.value[idx].edited_at = new Date().toISOString();
+        }
+      }
+      cancelEditMessage();
+    }
+  } catch (e) {
+    alert(e?.response?.data?.message || 'فشل تعديل الرسالة');
+  }
+};
+
+const translateMessage = async (m) => {
+  const key = msgRowKey(m);
+  if (!key || translations.value[key] || translatingKey.value) return;
+  translatingKey.value = key;
+  ctxMenu.value.show = false;
+  try {
+    const res = await crm.translate(m.message || '', 'ar');
+    const translated = res?.translation || res?.translated || res?.text || '';
+    if (translated) translations.value = { ...translations.value, [key]: translated };
+  } catch {
+    alert('تعذرت الترجمة الآن');
+  } finally {
+    translatingKey.value = null;
+  }
+};
+
+const openInternalNote = (m) => {
+  internalNoteMsg.value = m;
+  ctxMenu.value.show = false;
+};
+
+const onInternalNoteSaved = ({ message, note }) => {
+  const idx = messages.value.findIndex((x) => x.id === message.id);
+  if (idx !== -1) messages.value[idx].internal_note = note || null;
+};
+
+const openMessageInfo = (m) => {
+  infoMsg.value = m;
+  ctxMenu.value.show = false;
+};
+
+const openStatusQuote = (quote) => {
+  if (!quote?.status_id) return;
+  statusQuoteViewer.value = { statusId: quote.status_id };
+};
+
+const closeConvSearch = () => {
+  convSearch.value = { show: false, q: '', matches: [], idx: 0, busy: false };
+};
+
+let convSearchTimer = null;
+const runConvSearch = async () => {
+  const q = convSearch.value.q.trim();
+  if (!q || !activeConv.value) {
+    convSearch.value.matches = [];
+    convSearch.value.idx = 0;
+    return;
+  }
+  convSearch.value.busy = true;
+  try {
+    const res = await crm.searchConversation(activeConv.value.id, q);
+    const rows = (res?.messages || []).slice().reverse();
+    convSearch.value.matches = rows;
+    convSearch.value.idx = rows.length ? 0 : -1;
+    if (rows[0]) await jumpToSearchMatch(0);
+  } catch {
+    convSearch.value.matches = [];
+    convSearch.value.idx = -1;
+  } finally {
+    convSearch.value.busy = false;
+  }
+};
+
+const onConvSearchInput = () => {
+  clearTimeout(convSearchTimer);
+  convSearchTimer = setTimeout(runConvSearch, 350);
+};
+
+const jumpToSearchMatch = async (idx) => {
+  const rows = convSearch.value.matches;
+  if (!rows.length) return;
+  const nextIdx = (idx + rows.length) % rows.length;
+  convSearch.value.idx = nextIdx;
+  const row = rows[nextIdx];
+  if (row) await scrollToMessage(row.message_id || row.id);
+};
+
+const stepConvSearch = (dir) => jumpToSearchMatch(convSearch.value.idx + dir);
+
+const replyPrivately = async (m) => {
+  if (!isGroupConv.value || !m?.from || !activeConv.value) return;
+  ctxMenu.value.show = false;
+  try {
+    const res = await crm.openMemberConversation(activeConv.value.id, m.from);
+    if (res?.success && res.conversation?.id) {
+      mergeConversation(res.conversation);
+      await selectConversation(res.conversation);
+    }
+  } catch (e) {
+    alert(e?.response?.data?.message || 'تعذر فتح محادثة خاصة');
   }
 };
 
@@ -3931,6 +4295,10 @@ const sendQueue = ref([]);
 const sendTextMessage = () => {
   const text = messageText.value.trim();
   if (!text || !activeConv.value) return;
+  if (editingMsg.value) {
+    void submitEditedMessage();
+    return;
+  }
 
   const replyToId = replyTarget.value?.message_id || null;
   const conversationId = activeConv.value.id;
@@ -4783,6 +5151,26 @@ const handleRealtimeEvent = (evt) => {
   } else if (type === 'message.deleted') {
     // Local "delete for me" from another tab/agent — drop the bubble.
     messages.value = messages.value.filter((x) => x.id !== data.message_id);
+  } else if (type === 'message.edited') {
+    if (!data.conversation_id || data.conversation_id === activeConv.value?.id) {
+      const idx = messages.value.findIndex(
+        (x) => x.id === data.message_id || (data.external_message_id && x.message_id === data.external_message_id)
+      );
+      if (idx !== -1) {
+        messages.value[idx].message = data.message ?? messages.value[idx].message;
+        messages.value[idx].edited_at = data.edited_at ?? messages.value[idx].edited_at;
+      }
+    }
+  } else if (type === 'message.note') {
+    if (!data.conversation_id || data.conversation_id === activeConv.value?.id) {
+      const idx = messages.value.findIndex((x) => x.id === data.message_id);
+      if (idx !== -1) {
+        messages.value[idx].internal_note = data.internal_note;
+        messages.value[idx].internal_note_by = data.internal_note_by;
+      }
+    }
+  } else if (type === 'conversation.note') {
+    if (data.conversation_id === activeConv.value?.id) notesCount.value += 1;
   } else if (type === 'typing') {
     if (data.conversation_id) {
       if (data.state === 'composing') {
@@ -4878,7 +5266,9 @@ const inScope = (c) => {
     const isUnclaimedUnread = !c.assigned_agent_id && (c.unread_count ?? 0) > 0;
     switch (selectedFilter.value) {
       case 'mine': return isMine;
-      case 'unread': return (c.unread_count ?? 0) > 0 && (isMine || !c.assigned_agent_id);
+      case 'unread': return ((c.unread_count ?? 0) > 0 || !!c.marked_unread) && (isMine || !c.assigned_agent_id);
+      case 'waiting': return c.last_message_direction === 'incoming' && !c.resolved_at && !c.archived_at;
+      case 'snoozed': return !!c.snoozed_until && new Date(c.snoozed_until).getTime() > Date.now();
       default: return isMine || isUnclaimedUnread;
     }
   }
@@ -4886,7 +5276,9 @@ const inScope = (c) => {
     case 'available': return !c.assigned_agent_id && !c.resolved_at && !c.archived_at;
     case 'mine': return c.assigned_agent_id === user.value?.id && !c.resolved_at && !c.archived_at;
     case 'resolved': return !!c.resolved_at && !c.archived_at;
-    case 'unread': return c.unread_count > 0 && !c.archived_at;
+    case 'unread': return (c.unread_count > 0 || !!c.marked_unread) && !c.archived_at;
+    case 'waiting': return !c.resolved_at && !c.archived_at && c.last_message_direction === 'incoming';
+    case 'snoozed': return !!c.snoozed_until && new Date(c.snoozed_until).getTime() > Date.now();
     case 'archived': return !!c.archived_at;
     case 'groups': return isGroup && !c.archived_at;
     default:
@@ -5166,7 +5558,15 @@ const confirmSendQr = () => {
 const chatLists = ref([]);
 const convSelectMode = ref(false);
 const selectedConvIds = ref(new Set());
-const convCtx = ref({ show: false, x: 0, y: 0, conv: null });
+const convCtx = ref({ show: false, x: 0, y: 0, conv: null, muteStep: false });
+const snoozeConv = ref(null);
+const customAvatarInput = ref(null);
+const customAvatarTargets = ref([]);
+const bulkMuteMenu = ref(false);
+const convMenuStyle = computed(() => ({
+  top: Math.max(8, Math.min(convCtx.value.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 430)) + 'px',
+  left: Math.max(8, convCtx.value.x - 238) + 'px',
+}));
 const listModal = ref({ show: false, name: '', convIds: [] });
 
 const listCtx = ref({ show: false, x: 0, y: 0, list: null });
@@ -5203,7 +5603,7 @@ const convListNames = (convId) =>
   chatLists.value.filter((l) => l.conversation_ids?.includes(convId)).map((l) => l.name);
 
 const onConvContextMenu = (c, e) => {
-  convCtx.value = { show: true, x: e.clientX, y: e.clientY, conv: c };
+  convCtx.value = { show: true, x: e.clientX, y: e.clientY, conv: c, muteStep: false };
 };
 
 const enterConvSelectMode = () => {
@@ -5249,6 +5649,166 @@ const removeFromActiveList = async (convId) => {
   if (!l) return;
   await crm.removeChatListMembers(l.id, [convId]).catch(() => {});
   await loadChatLists();
+};
+
+const patchConversationTwins = (conv, patch) => {
+  conversations.value.forEach((row) => {
+    if (row.id === conv.id || (conv.contact_jid && row.contact_jid === conv.contact_jid)) Object.assign(row, patch);
+  });
+  if (activeConv.value && (activeConv.value.id === conv.id || (conv.contact_jid && activeConv.value.contact_jid === conv.contact_jid))) {
+    Object.assign(activeConv.value, patch);
+  }
+};
+
+const muteConv = async (convs, duration) => {
+  const list = Array.isArray(convs) ? convs : [convs];
+  convCtx.value.show = false;
+  const unmute = duration === null;
+  const until = duration && duration !== 'forever' ? new Date(Date.now() + duration).toISOString() : null;
+  await Promise.all(list.map(async (c) => {
+    try {
+      await crm.muteConversation(c.id, !unmute, until);
+      patchConversationTwins(c, { is_muted: unmute ? 0 : 1 });
+    } catch {}
+  }));
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const toggleUnreadConv = async (convs) => {
+  const list = Array.isArray(convs) ? convs : [convs];
+  convCtx.value.show = false;
+  const next = !list.every((c) => !!c.marked_unread);
+  await Promise.all(list.map(async (c) => {
+    try {
+      await crm.markConversationUnread(c.id, next);
+      patchConversationTwins(c, { marked_unread: next ? 1 : 0 });
+    } catch {}
+  }));
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const openSnooze = (conv) => {
+  convCtx.value.show = false;
+  snoozeConv.value = conv;
+};
+
+const applySnooze = async (conv, minutes) => {
+  if (!conv) return;
+  try {
+    if (minutes === null) {
+      await crm.unsnoozeConversation(conv.id);
+      patchConversationTwins(conv, { snoozed_until: null, snoozed_by: null });
+      if (String(selectedFilter.value) === 'snoozed') {
+        conversations.value = conversations.value.filter((c) => c.id !== conv.id);
+      }
+    } else {
+      const res = await crm.snoozeConversation(conv.id, { minutes });
+      const until = res?.snoozed_until || new Date(Date.now() + minutes * 60000).toISOString();
+      patchConversationTwins(conv, { snoozed_until: until });
+      if (String(selectedFilter.value) !== 'snoozed') {
+        conversations.value = conversations.value.filter((c) => c.id !== conv.id);
+        if (activeConv.value?.id === conv.id) backToList();
+      }
+    }
+  } catch (e) {
+    alert(e?.response?.data?.message || 'تعذر تأجيل المحادثة');
+    loadConversations();
+  }
+};
+
+const openCustomAvatarPicker = (convs) => {
+  customAvatarTargets.value = (Array.isArray(convs) ? convs : [convs]).filter(Boolean);
+  convCtx.value.show = false;
+  customAvatarInput.value?.click();
+};
+
+const onCustomAvatarPicked = async (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  const targets = customAvatarTargets.value;
+  customAvatarTargets.value = [];
+  if (!file || !targets.length) return;
+  try {
+    const res = targets.length === 1
+      ? await crm.setConversationAvatar(targets[0].id, file)
+      : await crm.setConversationsAvatar(targets.map((c) => c.id), file);
+    const path = res?.custom_avatar;
+    if (path) {
+      targets.forEach((c) => patchConversationTwins(c, { custom_avatar: path }));
+    }
+  } catch (e) {
+    alert(e?.response?.data?.message || 'تعذر حفظ صورة التمييز');
+  }
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const removeCustomAvatar = async (convs) => {
+  const list = Array.isArray(convs) ? convs : [convs];
+  convCtx.value.show = false;
+  try {
+    if (list.length === 1) await crm.removeConversationAvatar(list[0].id);
+    else await crm.removeConversationsAvatar(list.map((c) => c.id));
+    list.forEach((c) => patchConversationTwins(c, { custom_avatar: null }));
+  } catch {
+    alert('تعذر إزالة صورة التمييز');
+  }
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const toggleFavoriteConvs = async (convs) => {
+  const list = Array.isArray(convs) ? convs : [convs];
+  convCtx.value.show = false;
+  const favList = chatLists.value.find((l) => l.name === 'المفضلة');
+  const ids = list.map((c) => c.id);
+  const next = !list.every((c) => favList?.conversation_ids?.includes(c.id));
+  try {
+    if (next) {
+      await crm.saveChatList({ id: favList?.id, name: 'المفضلة', conversation_ids: ids });
+    } else if (favList) {
+      await crm.removeChatListMembers(favList.id, ids);
+    }
+    await loadChatLists();
+  } catch {}
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const openNotesForConversation = async (conv) => {
+  convCtx.value.show = false;
+  if (!conv) return;
+  if (activeConv.value?.id !== conv.id) await selectConversation(conv);
+  notesVisible.value = true;
+};
+
+const selectedConvs = computed(() => conversations.value.filter((c) => selectedConvIds.value.has(c.id)));
+
+const pinSelectedConvs = async () => {
+  const list = selectedConvs.value;
+  const next = !list.every((c) => !!c.is_pinned);
+  await Promise.all(list.map((c) => pinConv(c, next)));
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const archiveSelectedConvs = async () => {
+  const list = selectedConvs.value;
+  const next = !list.every((c) => !!c.archived_at);
+  for (const c of list) {
+    await crm.archiveConversation(c.id, next).catch(() => {});
+    c.archived_at = next ? new Date().toISOString() : null;
+  }
+  conversations.value = conversations.value.filter((c) => !list.some((x) => x.id === c.id));
+  selectedConvIds.value = new Set();
+  convSelectMode.value = false;
+};
+
+const bulkMute = async (duration) => {
+  bulkMuteMenu.value = false;
+  await muteConv(selectedConvs.value, duration);
 };
 
 const pinConv = async (c, pinned) => {

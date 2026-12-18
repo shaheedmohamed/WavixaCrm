@@ -583,6 +583,13 @@ export const chatService = {
     sessionId?: number;
     privacy?: { mode: string; list: string[] };
     file?: { uri: string; name?: string; mimeType?: string };
+    editSpec?: MediaEditSpec | null;
+    /** Status music sticker — audio track muxed server-side (image→video,
+     *  video→replaced audio). Only meaningful with file present. */
+    music?: { uri: string; name?: string; mimeType?: string };
+    /** @-mentioned contact phones (digits) — engine unions them into the
+     *  audience + sends each a statusMentionMessage. Max 5 server-side. */
+    mentions?: string[];
     onUploadProgress?: (percent: number) => void;
   }) {
     if (opts.type === 'text' || !opts.file) {
@@ -593,6 +600,7 @@ export const chatService = {
         font: opts.font,
         session_id: opts.sessionId,
         privacy: opts.privacy,
+        mentions: opts.mentions?.length ? opts.mentions : undefined,
       }, { timeout: 120000 });
       return response.data;
     }
@@ -601,11 +609,21 @@ export const chatService = {
     formData.append('type', opts.type);
     if (opts.caption) formData.append('caption', opts.caption);
     if (opts.sessionId) formData.append('session_id', String(opts.sessionId));
+    if (opts.editSpec) formData.append('edit_spec', JSON.stringify(opts.editSpec));
     // PHP parses privacy[mode]/privacy[list][] into the array the validator
     // expects — a raw JSON string would fail 'privacy' => 'array'.
     if (opts.privacy) {
       formData.append('privacy[mode]', opts.privacy.mode);
       for (const p of opts.privacy.list) formData.append('privacy[list][]', p);
+    }
+    for (const m of opts.mentions ?? []) formData.append('mentions[]', m);
+    if (opts.music?.uri) {
+      // @ts-ignore React Native file object
+      formData.append('music', {
+        uri: opts.music.uri,
+        name: opts.music.name || opts.music.uri.split('/').pop() || 'music.mp3',
+        type: opts.music.mimeType || 'audio/mpeg',
+      });
     }
     const filename = opts.file.name || opts.file.uri.split('/').pop() || 'status.bin';
     // @ts-ignore React Native file object

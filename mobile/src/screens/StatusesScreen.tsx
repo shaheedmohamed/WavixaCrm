@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useAppChrome } from '../context/ChromeContext';
 import { useDarkMode } from '../hooks/useDarkMode';
 import {
@@ -16,12 +16,16 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { chatService } from '../services/chatService';
 import { statusCache } from '../services/statusCache';
+import { statusOutbox } from '../services/statusOutbox';
 import { realtime } from '../services/realtime';
 import { resolveUrl } from '../services/media';
-import { StatusGroup, StatusItem, StatusPrivacy } from '../types/crm';
+import { StatusGroup, StatusItem, StatusPrivacy, MediaEditSpec } from '../types/crm';
 import { StatusViewer } from '../components/StatusViewer';
 import { StatusRing, EmptyStatusRing } from '../components/StatusRing';
-import { StatusComposer, ComposerMode } from '../components/StatusComposer';
+import { StatusComposer, ComposerMode, StatusMediaInput } from '../components/StatusComposer';
+import { MediaComposerModal, PendingMedia } from '../components/MediaComposerModal';
+import { StatusMentionPicker, MentionPick } from '../components/StatusMentionPicker';
+import { CameraCaptureModal } from '../components/CameraCaptureModal';
 import { Colors, ChatDark } from '../constants/theme';
 import { dirIcon, t, tf, useDirStyles } from '../services/i18n';
 
@@ -62,6 +66,9 @@ type Row =
   | { kind: 'mine'; items: StatusItem[] }
   | { kind: 'group'; group: StatusGroup; seen: boolean; muted: boolean };
 
+// WhatsApp splits long videos into 30s status segments.
+const STATUS_VIDEO_LIMIT = 30;
+
 export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   const dl = useDirStyles(baseDl);
   const styles = useDirStyles(baseStyles);
@@ -81,8 +88,36 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   const [viewerMine, setViewerMine] = useState(false);
   const [openingPhone, setOpeningPhone] = useState<string | null>(null);
   const [composer, setComposer] = useState<ComposerMode | null>(null);
+  // Reshare seeds — the viewer hands a downloaded file (media editor) or a
+  // text/voice seed (composer) and posting fans it out as OUR status.
+  const [composerSeed, setComposerSeed] = useState<{
+    media?: StatusMediaInput | null;
+    text?: string;
+    bgColor?: string;
+    font?: number;
+  } | null>(null);
+  // Media posting pipeline — fresh camera/gallery picks AND reshared media
+  // all land in the same editor slot; multi-pick batches ride editQueue.
+  const [editMedia, setEditMedia] = useState<PendingMedia | null>(null);
+  const [editQueue, setEditQueue] = useState<PendingMedia[]>([]);
+  const [editQueueTotal, setEditQueueTotal] = useState(0);
+  const [cameraVisible, setCameraVisible] = useState(false);
+  const [cameraPaused, setCameraPaused] = useState(false);
+  // @-mentions for the editor path — cleared per queue item; phones only
+  // reach postStatus, names are just chip labels.
+  const [statusMentions, setStatusMentions] = useState<MentionPick[]>([]);
+  const [mentionPickOpen, setMentionPickOpen] = useState(false);
+  // Status music sticker — an audio track muxed into the story server-side.
+  const [statusMusic, setStatusMusic] = useState<{
+    uri: string;
+    name?: string;
+    mimeType?: string;
+  } | null>(null);
   const [error, setError] = useState('');
   const { setHeader } = useAppChrome();
+  // Failed status posts (dead-network only) — the «حالتي» retry strip.
+  const failedPosts = useSyncExternalStore(statusOutbox.subscribe, statusOutbox.get);
+  const [retrying, setRetrying] = useState(false);
 
   const fetchStatuses = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -278,6 +313,160 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     } catch {}
   }, []);
 
+  // Reshare — the viewer downloaded the media already; route by kind:
+  // image/video → MediaComposerModal (caption + trim + crop + stickers),
+  // voice → composer seeded with the clip, text → composer seeded.
+  const handleReshare = useCallback(
+    (seed: {
+      mode: 'text' | 'media' | 'voice';
+      text?: string;
+      bgColor?: string;
+      font?: number;
+      media?: PendingMedia;
+    }) => {
+      if (seed.mode === 'text') {
+        setComposerSeed({ text: seed.text || '', bgColor: seed.bgColor, font: seed.font });
+        setComposer('text');
+        return;
+      }
+      if (!seed.media) return;
+      if (seed.mode === 'voice') {
+        setComposerSeed({
+          media: {
+            uri: seed.media.uri,
+            kind: 'voice',
+            mimeType: seed.media.mimeType,
+            name: seed.media.name,
+          },
+        });
+        setComposer('media'); // shared-file UI renders the voice preview
+        return;
+      }
+      setEditMedia(seed.media);
+      setEditQueue([]);
+      setEditQueueTotal(1);
+      setStatusMentions([]);
+      setStatusMusic(null);
+    },
+    []
+  );
+
+  const postOneStatus = useCallback(
+    async (
+      m: PendingMedia,
+      caption: string,
+      spec: MediaEditSpec | null,
+      mentions?: string[],
+      music?: { uri: string; name?: string; mimeType?: string } | null
+    ) => {
+      const opts = {
+        type: (m.type === 'video' ? 'video' : 'image') as 'video' | 'image',
+        caption,
+        file: { uri: m.uri, name: m.name, mimeType: m.mimeType },
+        editSpec: spec,
+        privacy: privacy ?? undefined,
+        mentions,
+        music: music ?? undefined,
+      };
+      const res = await chatService.postStatus(opts).catch((e) => {
+        // No HTTP response = the story never reached the server — park it
+        // in the status outbox for the «حالتي» retry strip.
+        statusOutbox.add(
+          { kind: opts.type, caption, file: opts.file, editSpec: spec, privacy, mentions, music: music ?? undefined },
+          !e?.response
+        );
+        throw e;
+      });
+      if (!res?.success) throw new Error(res?.message || t('فشل نشر الحالة'));
+    },
+    [privacy]
+  );
+
+  // Edited media (caption/trim/crop) posts as OUR status — editSpec is
+  // applied server-side exactly like chat media edits. Videos over 30s
+  // auto-split into ≤30s segments like WhatsApp.
+  const sendEdited = useCallback(
+    (caption: string, editSpec: MediaEditSpec | null) => {
+      const m = editMedia;
+      if (!m) return;
+      const [next, ...rest] = editQueue;
+      // Mentions + music belong to this item — the next queued editor
+      // starts clean.
+      const itemMentions = statusMentions.map((x) => x.phone);
+      const itemMusic = statusMusic;
+      setStatusMentions([]);
+      setStatusMusic(null);
+      setEditMedia(next ?? null);
+      setEditQueue(rest);
+      if (!next) {
+        setEditQueueTotal(0);
+        setCameraVisible(false);
+        setCameraPaused(false);
+      }
+      void (async () => {
+        try {
+          const dur = editSpec?.duration ?? m.durationSec ?? 0;
+          const start = editSpec?.trimStart ?? 0;
+          const end = editSpec?.trimEnd ?? dur;
+          const len = Math.max(0, end - start);
+          if (m.type === 'video' && len > STATUS_VIDEO_LIMIT) {
+            const segs = Math.ceil(len / STATUS_VIDEO_LIMIT);
+            for (let i = 0; i < segs; i++) {
+              // Mentions ride only the first segment — mentioning in every
+              // 30s chunk would spam each contact's DM with the alert.
+              await postOneStatus(m, i === 0 ? caption.trim() : '', {
+                ...(editSpec ?? {}),
+                trimStart: start + i * STATUS_VIDEO_LIMIT,
+                trimEnd: Math.min(start + (i + 1) * STATUS_VIDEO_LIMIT, end),
+              }, i === 0 ? itemMentions : undefined, i === 0 ? itemMusic : undefined);
+            }
+          } else {
+            await postOneStatus(m, caption.trim(), editSpec, itemMentions, itemMusic);
+          }
+          fetchStatuses(true);
+        } catch (e) {
+          const err = e as { response?: { data?: { message?: string } }; message?: string };
+          Alert.alert(t('خطأ'), err?.response?.data?.message || err?.message || t('فشل نشر الحالة'));
+        }
+      })();
+    },
+    [editMedia, editQueue, fetchStatuses, postOneStatus, statusMentions, statusMusic]
+  );
+
+  // Music sticker — pick an audio track; the server muxes it into the
+  // story (image becomes a still-frame video, video's audio is replaced).
+  const pickStatusMusic = useCallback(async () => {
+    try {
+      const DocPicker = await import('expo-document-picker');
+      const res = await DocPicker.getDocumentAsync({
+        type: 'audio/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (res.canceled || !res.assets?.length) return;
+      const a = res.assets[0];
+      setStatusMusic({
+        uri: a.uri,
+        name: a.name || a.uri.split('/').pop() || 'music.mp3',
+        mimeType: a.mimeType || 'audio/mpeg',
+      });
+    } catch {
+      Alert.alert(t('خطأ'), t('تعذر اختيار الملف الصوتي'));
+    }
+  }, []);
+
+  // WhatsApp's "couldn't send" affordance — retry parked posts; jobs whose
+  // cached media vanished are dropped unretriable.
+  const retryFailedPosts = useCallback(async () => {
+    if (retrying) return;
+    setRetrying(true);
+    const r = await statusOutbox.retryAll();
+    setRetrying(false);
+    if (r.sent > 0) fetchStatuses(true);
+    if (r.dropped > 0) Alert.alert(t('تنبيه'), t('بعض الحالات فقدت ملفاتها من الجهاز وتم تجاهلها'));
+    if (r.failed > 0) Alert.alert(t('خطأ'), t('تعذر نشر بعض الحالات — حاول مرة أخرى'));
+  }, [retrying, fetchStatuses]);
+
   const sections = useMemo(() => {
     const out: { title: string; data: Row[]; muted?: boolean }[] = [];
     // «حالتي» is ALWAYS visible — empty it invites posting (WhatsApp shows
@@ -313,6 +502,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         const latest = item.items[0];
         const empty = item.items.length === 0;
         return (
+          <View>
           <View style={[styles.row, dark && dl.row]}>
             <TouchableOpacity
               style={styles.rowMain}
@@ -327,6 +517,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                   uri={resolveUrl(latest?.poster_avatar)}
                   name={t('حالتي')}
                   count={item.items.length}
+                  items={item.items}
+                  item={latest}
+                  token={token}
                   seen={item.items.every((i) => i.viewed_at || i.deleted_at)}
                   showAdd
                 />
@@ -351,7 +544,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.composerChip}
-                onPress={() => setComposer('media')}
+                onPress={() => setCameraVisible(true)}
                 hitSlop={6}
               >
                 <Ionicons name="camera" size={16} color="#FFFFFF" />
@@ -364,6 +557,37 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                 <Ionicons name="mic" size={16} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
+          </View>
+          {/* Failed posts strip — dead-network posts parked in the status
+              outbox; retry or discard. WhatsApp pins these under حالتي. */}
+          {failedPosts.length > 0 && (
+            <View style={[styles.failedBar, dark && dl.failedBar]}>
+              <Ionicons name="alert-circle" size={15} color="#E53935" />
+              <Text style={styles.failedText}>
+                {tf('فشل نشر {} حالة', failedPosts.length)}
+              </Text>
+              {retrying ? (
+                <ActivityIndicator size="small" color="#E53935" />
+              ) : (
+                <>
+                  <TouchableOpacity onPress={() => void retryFailedPosts()} hitSlop={8}>
+                    <Text style={styles.failedBtn}>{t('إعادة المحاولة')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() =>
+                      Alert.alert(t('تجاهل الحالات الفاشلة؟'), '', [
+                        { text: t('إلغاء'), style: 'cancel' },
+                        { text: t('تجاهل'), style: 'destructive', onPress: () => statusOutbox.clear() },
+                      ])
+                    }
+                    hitSlop={8}
+                  >
+                    <Text style={styles.failedBtnDim}>{t('تجاهل')}</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          )}
           </View>
         );
       }
@@ -389,6 +613,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
             uri={resolveUrl(g.poster_avatar)}
             name={name}
             count={g.count}
+            items={g.items?.length ? g.items : null}
+            item={g.items?.[0] ?? g.thumb ?? null}
+            token={token}
             seen={item.seen}
           />
           <View style={styles.rowText}>
@@ -416,7 +643,22 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         </TouchableOpacity>
       );
     },
-    [openGroup, openMine, openingPhone, dark, recent, viewed, muted, toggleMute, styles, dl]
+    [
+      openGroup,
+      openMine,
+      openingPhone,
+      dark,
+      recent,
+      viewed,
+      muted,
+      toggleMute,
+      styles,
+      dl,
+      token,
+      failedPosts.length,
+      retrying,
+      retryFailedPosts,
+    ]
   );
 
   const empty = !loading && sections.length <= 1 && mine.length === 0;
@@ -499,14 +741,79 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         onItemViewed={handleItemViewed}
         onRequestNext={requestNextGroup}
         onForward={forwardStatus}
+        onReshare={handleReshare}
       />
 
       <StatusComposer
         visible={composer !== null}
         mode={composer ?? 'text'}
         privacy={privacy}
-        onClose={() => setComposer(null)}
+        initialMedia={composerSeed?.media ?? null}
+        initialText={composerSeed?.text ?? null}
+        initialBgColor={composerSeed?.bgColor ?? null}
+        initialFont={composerSeed?.font ?? null}
+        onClose={() => {
+          setComposer(null);
+          setComposerSeed(null);
+        }}
         onPosted={() => fetchStatuses(true)}
+      />
+
+      {cameraVisible ? (
+        <CameraCaptureModal
+          visible={cameraVisible}
+          paused={cameraPaused}
+          onClose={() => {
+            setCameraVisible(false);
+            setCameraPaused(false);
+          }}
+          onCaptured={(media) => {
+            // Camera stays mounted underneath — the editor fades over it and
+            // cancelling returns to a live camera.
+            setCameraPaused(true);
+            setEditMedia(media);
+            setEditQueue([]);
+            setEditQueueTotal(1);
+            setStatusMentions([]);
+            setStatusMusic(null);
+          }}
+          onCapturedQueue={(items) => {
+            setEditQueue(items);
+            setEditQueueTotal(items.length + 1);
+          }}
+        />
+      ) : null}
+
+      {editMedia ? (
+        <MediaComposerModal
+          media={editMedia}
+          recipientName={t('حالتي')}
+          queueIndex={editQueueTotal - editQueue.length - 1}
+          queueLength={editQueueTotal}
+          onClose={() => {
+            // Cancel drops the whole batch — WhatsApp does the same.
+            setEditMedia(null);
+            setEditQueue([]);
+            setEditQueueTotal(0);
+            setCameraPaused(false);
+          }}
+          onSend={sendEdited}
+          mentionChips={statusMentions}
+          onMentionPress={() => setMentionPickOpen(true)}
+          onMentionRemove={(phone) =>
+            setStatusMentions((cur) => cur.filter((x) => x.phone !== phone))
+          }
+          musicChip={statusMusic ? { name: statusMusic.name || 'music' } : null}
+          onMusicPress={() => void pickStatusMusic()}
+          onMusicRemove={() => setStatusMusic(null)}
+        />
+      ) : null}
+
+      <StatusMentionPicker
+        visible={mentionPickOpen}
+        selected={statusMentions}
+        onChange={setStatusMentions}
+        onClose={() => setMentionPickOpen(false)}
       />
     </View>
   );
@@ -613,6 +920,22 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  failedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    marginBottom: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: 'rgba(229,57,53,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(229,57,53,0.25)',
+  },
+  failedText: { flex: 1, color: '#B3261E', fontSize: 12.5, fontWeight: '700' },
+  failedBtn: { color: '#B3261E', fontSize: 12.5, fontWeight: '800' },
+  failedBtnDim: { color: '#8696A0', fontSize: 12.5, fontWeight: '700' },
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.
@@ -625,4 +948,5 @@ const baseDl = StyleSheet.create({
   rowName: { color: ChatDark.text },
   rowSub: { color: ChatDark.meta },
   deletedBadge: { backgroundColor: 'rgba(229,57,53,0.22)' },
+  failedBar: { backgroundColor: 'rgba(229,57,53,0.14)', borderColor: 'rgba(229,57,53,0.35)' },
 });

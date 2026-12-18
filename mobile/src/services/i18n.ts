@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
-import { StyleSheet } from 'react-native';
+import { I18nManager, StyleSheet } from 'react-native';
 import { EN } from './i18n-en';
 import { localDb } from './localDb';
 
@@ -14,20 +14,53 @@ import { localDb } from './localDb';
 //      kills the process — breaking Arabic spacing and desyncing text/layout.
 //   3. Arabic keeps the app's exact original styles byte-for-byte; English
 //      mirrors them cleanly through mirrorStyleSheet() + useDirStyles().
+//
+// The stored value is a PREFERENCE: 'ar'/'en' are explicit user picks, while
+// 'system' (the default — nothing stored) resolves from the device locale at
+// cold start: Arabic devices → 'ar', everything else → 'en'. Resolution is
+// computed once per launch — a system-language flip mid-session applies on
+// the next cold start (RN core exposes no locale-change event).
 export type Lang = 'ar' | 'en';
+export type LangPref = Lang | 'system';
 
 const STORE_KEY = 'wavixa.lang.v1';
 const DB_KEY = 'app_lang';
 
-const readInitialLang = (): Lang => {
+/** Device locale → app language. Chain: expo-localization (lazy require —
+ *  older binaries lack the native module) → I18nManager's localeIdentifier →
+ *  Arabic (the original default). Anything non-Arabic resolves to English. */
+export const resolveSystemLang = (): Lang => {
   try {
-    localDb.init();
-    if (localDb.kvGet(DB_KEY) === 'en') return 'en';
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const loc = require('expo-localization');
+    const code = loc?.getLocales?.()?.[0]?.languageCode;
+    if (typeof code === 'string' && code.length) {
+      return code.toLowerCase().startsWith('ar') ? 'ar' : 'en';
+    }
+  } catch {}
+  try {
+    const id = (I18nManager.getConstants?.() as { localeIdentifier?: string } | undefined)
+      ?.localeIdentifier;
+    if (typeof id === 'string' && id.length) {
+      return id.toLowerCase().startsWith('ar') ? 'ar' : 'en';
+    }
   } catch {}
   return 'ar';
 };
 
-let currentLang: Lang = readInitialLang();
+const resolvePref = (pref: LangPref): Lang => (pref === 'system' ? resolveSystemLang() : pref);
+
+const readInitialPref = (): LangPref => {
+  try {
+    localDb.init();
+    const v = localDb.kvGet(DB_KEY);
+    if (v === 'en' || v === 'ar' || v === 'system') return v;
+  } catch {}
+  return 'system';
+};
+
+let currentPref: LangPref = readInitialPref();
+let currentLang: Lang = resolvePref(currentPref);
 const listeners = new Set<() => void>();
 const notify = () => {
   for (const fn of listeners) fn();
@@ -39,6 +72,8 @@ export const subscribeLang = (fn: () => void): (() => void) => {
 };
 
 export const getLang = (): Lang => currentLang;
+/** The stored preference — 'system' when the user never picked explicitly. */
+export const getLangPref = (): LangPref => currentPref;
 export const isRTL = (): boolean => currentLang === 'ar';
 export const isArabic = (): boolean => currentLang === 'ar';
 export const useLang = (): Lang => useSyncExternalStore(subscribeLang, getLang, getLang);
