@@ -6,7 +6,7 @@ import { Colors, ChatDark } from '../constants/theme';
 import { t, useDirStyles } from '../services/i18n';
 import { statusRings, statusCache } from '../services/statusCache';
 
-export type BottomTabType = 'chats' | 'statuses' | 'starred' | 'settings';
+export type BottomTabType = 'chats' | 'statuses' | 'starred' | 'calls' | 'settings';
 
 interface BottomNavProps {
   /** 'none' — the bar sits on a screen that isn't one of the five tabs
@@ -148,7 +148,32 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       </TouchableOpacity>
       )}
 
-      {/* 5. Settings */}
+      {/* 5. Calls — سجل المكالمات */}
+      <TouchableOpacity
+        style={styles.tabItem}
+        onPress={() => onTabPress('calls')}
+        onLongPress={() => onTabLongPress?.('calls')}
+        delayLongPress={350}
+        activeOpacity={0.7}
+      >
+        <Ionicons
+          name={activeTab === 'calls' ? 'call' : 'call-outline'}
+          size={21}
+          color={activeTab === 'calls' ? Colors.primary : inactiveColor}
+        />
+        <Text
+          style={[
+            styles.tabLabel,
+            dark && dl.tabLabel,
+            activeTab === 'calls' && styles.tabLabelActive,
+          ]}
+        >
+          {t('المكالمات')}
+        </Text>
+        {activeTab === 'calls' && <View style={styles.activeIndicator} />}
+      </TouchableOpacity>
+
+      {/* 6. Settings */}
       <TouchableOpacity
         style={styles.tabItem}
         onPress={() => onTabPress('settings')}

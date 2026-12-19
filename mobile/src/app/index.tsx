@@ -47,6 +47,7 @@ import { WelcomeScreen } from '../screens/WelcomeScreen';
 import { ChatListScreen } from '../screens/ChatListScreen';
 import { ChatRoomScreen } from '../screens/ChatRoomScreen';
 import { StarredMessagesScreen } from '../screens/StarredMessagesScreen';
+import { CallsScreen } from '../screens/CallsScreen';
 import { ScheduledMessagesScreen } from '../screens/ScheduledMessagesScreen';
 import { MediaLibraryScreen } from '../screens/MediaLibraryScreen';
 import { SellerBotScreen } from '../screens/SellerBotScreen';
@@ -68,6 +69,7 @@ type OverlayView =
   | 'profile'
   | 'stats'
   | 'starred'
+  | 'calls'
   | 'scheduled'
   | 'statuses'
   | 'gestures'
@@ -79,12 +81,13 @@ type OverlayView =
 // Overlays that share the fixed shell chrome — the AppHeader + AppBottomNav
 // rendered OUTSIDE the animated layer, so navigation moves only the body.
 const CHROME_OVERLAYS = new Set<OverlayView>([
-  'starred', 'scheduled', 'profile', 'stats',
+  'starred', 'calls', 'scheduled', 'profile', 'stats',
   'statuses', 'media-library', 'seller-bot', 'gestures',
 ]);
 
 const navTabFor = (v: OverlayView): BottomTabType | 'none' =>
   v === 'starred' ? 'starred'
+  : v === 'calls' ? 'calls'
   : v === 'statuses' ? 'statuses'
   : v === 'profile' ? 'settings'
   : 'none';
@@ -352,6 +355,7 @@ export default function IndexPage() {
         chats: 'none',
         statuses: 'statuses',
         starred: 'starred',
+        calls: 'calls',
         settings: 'profile',
       };
       const next = view[target];
@@ -455,6 +459,11 @@ export default function IndexPage() {
                   handleOpenConversation(conv, messageId)
                 }
                
+              />
+            ) : overlayView === 'calls' ? (
+              <CallsScreen
+                onBack={closeOverlay}
+                onOpenConversation={(conv) => handleOpenConversation(conv)}
               />
             ) : overlayView === 'scheduled' ? (
               <ScheduledMessagesScreen
