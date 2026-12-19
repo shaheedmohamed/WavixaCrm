@@ -40,6 +40,7 @@ import { chatPrefs } from '../services/chatPrefs';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
 import { chatCache } from '../services/chatCache';
 import { outboxService } from '../services/outboxService';
+import { statusOutbox } from '../services/statusOutbox';
 import { chatService } from '../services/chatService';
 import { LoginScreen } from '../screens/LoginScreen';
 import { WelcomeScreen } from '../screens/WelcomeScreen';
@@ -211,6 +212,9 @@ export default function IndexPage() {
     mutesSyncedForRef.current = uid;
     outboxService.init();
     void outboxService.flush();
+    // Status uploads resume here too — a story queued when the app died
+    // restarts on login, not when the user happens to open the status tab.
+    statusOutbox.init();
     void chatPrefs.init().then(() => {
       const mutes = chatPrefs.activeMutes();
       if (mutes.length) chatService.syncMutes(mutes).catch(() => {});

@@ -4,6 +4,17 @@
 
 export const EN: Record<string, string> = {
   /* ---------- shared / actions ---------- */
+  /* ---------- stickers ---------- */
+  'حفظ في الملصقات': 'Save to stickers',
+  'إزالة هذا الملصق من المجموعة؟': 'Remove this sticker from the collection?',
+  'إزالة': 'Remove',
+  'لا ملصقات بعد — الملصقات اللي بتتبعت في المحادثات بتتجمع هنا تلقائيًا': 'No stickers yet — stickers sent in chats are collected here automatically',
+  'الملصق غير متاح بعد': 'Sticker not available yet',
+  'اتحفظ في ملصقاتك — هتلاقيه في لوحة الملصقات': 'Saved to your stickers — find it in the sticker panel',
+  'فشل حفظ الملصق': 'Failed to save sticker',
+  'جاري سحب ملصقاتك من الواتساب…': 'Pulling your stickers from WhatsApp…',
+
+
   'إلغاء': 'Cancel',
   'اللغة / Language': 'Language',
   'حذف': 'Delete',
@@ -1422,4 +1433,7 @@ export const EN: Record<string, string> = {
   'الألوان العادية الفاتحة دائمًا': 'The regular light colors at all times',
   'اختار شكل التطبيق — التبديل بيحصل فورًا في كل الشاشات': 'Pick the app look — switching applies instantly across every screen',
 
+  'فتح رابط خارجي؟': 'Open external link?',
+  'الرابط ده هيفتح في المتصفح بره التطبيق — افتحه بس لو واثق في المصدر': 'This link opens in the browser outside the app — only open it if you trust the source',
+  'فتح الرابط': 'Open link',
 };

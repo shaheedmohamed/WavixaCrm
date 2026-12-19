@@ -1,8 +1,9 @@
 import React, { useCallback, useMemo } from 'react';
-import { Text, StyleSheet, Linking } from 'react-native';
+import { Text, StyleSheet } from 'react-native';
 import { MentionRef } from '../types/crm';
 import { ChatDark } from '../constants/theme';
 import { dirStyles, useDirStyles } from '../services/i18n';
+import { requestOpenUrl } from '../services/linkConfirm';
 
 const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
 const IS_URL_RE = /^(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)$/i;
@@ -46,7 +47,7 @@ const MessageTextComponent: React.FC<Props> = ({ text, isOutgoing = false, style
   const styles = useDirStyles(baseStyles);
   const openUrl = useCallback((url: string) => {
     const href = url.startsWith('http') ? url : `https://${url}`;
-    Linking.openURL(href).catch(() => {});
+    requestOpenUrl(href);
   }, []);
 
   const nodes = useMemo(() => {

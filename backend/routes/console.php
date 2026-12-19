@@ -40,3 +40,9 @@ Schedule::command('crm:resolve-pending-media')->everyMinute()->withoutOverlappin
 // never happened. --minutes=5 + every-minute scheduling = a stuck send heals
 // within ~6 minutes, no manual intervention.
 Schedule::command('whatsapp:heal-stuck-sends --minutes=5')->everyMinute()->withoutOverlapping();
+
+// Status media is the disk's biggest leak (~3.4GB/day of contact stories the
+// engine downloads eagerly, while the app only renders the last 30h). Every
+// two days this prune deletes both the media file and the row for any status
+// past the 48h retention window — without it the disk refills within weeks.
+Schedule::command('crm:prune-status-media --hours=48')->cron('0 4 */2 * *')->withoutOverlapping();

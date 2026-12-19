@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchLinkPreview, firstUrl, LinkPreview } from '../services/linkPreview';
+import { requestOpenUrl } from '../services/linkConfirm';
 import { ChatDark } from '../constants/theme';
 import { useDirStyles } from '../services/i18n';
 
@@ -39,7 +40,7 @@ export const LinkPreviewCard: React.FC<{
 
   if (!url || !loaded || !preview) return null;
 
-  const open = () => Linking.openURL(preview.url).catch(() => {});
+  const open = () => requestOpenUrl(preview.url);
 
   return (
     <TouchableOpacity

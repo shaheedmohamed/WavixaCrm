@@ -25,6 +25,7 @@ import { File, Paths } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 import { chatService } from '../services/chatService';
+import { localDb } from '../services/localDb';
 import {
   docInfo,
   formatAudioSeconds,
@@ -217,14 +218,38 @@ const fetchToCache = async (
 
 // Each tab fetches independently on first activation and keeps its loaded
 // pages + scroll position when the user switches away and back.
+// First-page cache in SQLite (kv) — the screen unmounts on close, so without
+// this every open showed a full spinner until the network round trip. Paint
+// the cached page instantly, then the normal refresh replaces it in the
+// background (stale-while-revalidate, WhatsApp-style). localDb is wiped on
+// owner change, so per-user visibility scoping is inherently correct.
+const libCacheKey = (kind: MediaLibraryKind) => `library_cache_${kind}`;
+
+const readLibraryCache = (kind: MediaLibraryKind): MediaLibraryItem[] => {
+  try {
+    const raw = localDb.kvGet(libCacheKey(kind));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeLibraryCache = (kind: MediaLibraryKind, items: MediaLibraryItem[]) => {
+  try {
+    localDb.kvSet(libCacheKey(kind), JSON.stringify(items.slice(0, PAGE_LIMIT)));
+  } catch {}
+};
+
 const useLibraryData = (kind: MediaLibraryKind, active: boolean) => {
-  const [items, setItems] = useState<MediaLibraryItem[]>([]);
+  const [items, setItems] = useState<MediaLibraryItem[]>(() => readLibraryCache(kind));
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [started, setStarted] = useState(false);
-  const itemsRef = useRef<MediaLibraryItem[]>([]);
+  const itemsRef = useRef<MediaLibraryItem[]>(items);
   const busyRef = useRef(false);
 
   const load = useCallback(
@@ -254,6 +279,7 @@ const useLibraryData = (kind: MediaLibraryKind, active: boolean) => {
           } else {
             itemsRef.current = res.items;
             setItems(res.items);
+            writeLibraryCache(kind, res.items);
           }
         }
       } catch {

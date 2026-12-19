@@ -1673,6 +1673,47 @@ public function messageRevoked(Request $request)
      * Idempotent — conversations and messages are upserted, so repeated or
      * overlapping chunks merge cleanly.
      */
+    /**
+     * On-demand sticker bootstrap pull — the phone answered
+     * SEND_RECENT_STICKER_BOOTSTRAP and the engine downloaded every webp to
+     * local media. Ingest into the tenant sticker library as favorites.
+     */
+    public function stickersSync(Request $request)
+    {
+        try {
+            $data = $request->validate([
+                'userId' => 'required|string',
+                'stickers' => 'nullable|array',
+            ]);
+            $session = $this->resolveSession($data['userId']);
+            if (!$session) {
+                return response()->json(['success' => false, 'message' => 'Session not found'], 404);
+            }
+            $imported = 0;
+            if (!empty($data['stickers']) && ($ownerUser = \App\Models\User::find($session->user_id))) {
+                $lib = app(\App\Services\CrmStickerLibrary::class);
+                foreach ($data['stickers'] as $s) {
+                    $mediaUrl = is_array($s) ? ($s['mediaUrl'] ?? null) : null;
+                    if (!$mediaUrl) {
+                        continue;
+                    }
+                    $sticker = $lib->capture($ownerUser, (string) $mediaUrl, null);
+                    if ($sticker) {
+                        if (!$sticker->favorite) {
+                            $sticker->favorite = true;
+                            $sticker->save();
+                        }
+                        $imported++;
+                    }
+                }
+            }
+            return response()->json(['success' => true, 'imported' => $imported]);
+        } catch (\Throwable $e) {
+            Log::warning('stickers-sync ingest failed: ' . $e->getMessage());
+            return response()->json(['success' => false], 500);
+        }
+    }
+
     public function historySync(Request $request)
     {
         try {
@@ -1686,6 +1727,7 @@ public function messageRevoked(Request $request)
                 'lidMappings' => 'nullable|array',
                 'pastParticipants' => 'nullable|array',
                 'conversations' => 'nullable|array',
+                'stickers' => 'nullable|array',
             ]);
 
             $session = $this->resolveSession($data['userId']);
@@ -1711,6 +1753,24 @@ public function messageRevoked(Request $request)
             }
             $lidToPn = DB::table('whatsapp_lid_mappings')->pluck('pn', 'lid')->toArray();
             $pnToLid = array_flip($lidToPn);
+
+            // Sticker favorites synced from the phone (pairing bootstrap) —
+            // engine already downloaded the tiny webps; dedupe into the
+            // tenant library. Favorites outrank chat-captured recents.
+            if (!empty($data['stickers']) && ($ownerUser = \App\Models\User::find($session->user_id))) {
+                $lib = app(\App\Services\CrmStickerLibrary::class);
+                foreach ($data['stickers'] as $s) {
+                    $mediaUrl = is_array($s) ? ($s['mediaUrl'] ?? null) : null;
+                    if (!$mediaUrl) {
+                        continue;
+                    }
+                    $sticker = $lib->capture($ownerUser, (string) $mediaUrl, null);
+                    if ($sticker && !$sticker->favorite) {
+                        $sticker->favorite = true;
+                        $sticker->save();
+                    }
+                }
+            }
 
             // Group "past participants" (who left / got removed — WhatsApp's
             // 60-day history) ships once per sync on the first chunk; store

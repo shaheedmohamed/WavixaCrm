@@ -1,6 +1,138 @@
 # WavixaCRM — Project Notes
 
+## Sticker system — picker, auto-library, engine send (2026-12-19)
+
+WhatsApp-parity stickers end-to-end. Three layers, read before touching any:
+
+- **Engine send.** `WaClient.sendMediaMessage` takes `type:'sticker'` —
+  encrypts with the IMAGE HKDF family (WhatsApp sticker keys == image keys,
+  same reason inbound stickers decrypt as 'image'), uploads via the image
+  CDN path, and emits `stickerMessage` with real webp dimensions parsed by
+  `MediaManager.parseWebpInfo` (RIFF chunks: VP8X animated flag, VP8/VP8L
+  14-bit dims) — never hardcode 512x512. `contextInfo:{}` is REQUIRED on
+  media messages or phones render shells that never fetch media (same
+  lesson as ptt). Verified live: `delivered` on a real send. The media-send
+  route has NO type whitelist — it casts blindly into sendMediaMessage.
+- **Tenant library (`crm_stickers` + `CrmStickerLibrary`).** Deduped by
+  content sha256 per owner — the same sticker re-sent in 50 chats is one
+  row. Rows are REFERENCES into crm_media, never copies. Capture is lazy:
+  `GET /crm/stickers` scans the newest 200 sticker messages before listing
+  (self-healing, no ingestion hooks); `crm:backfill-stickers` one-shotted
+  the full history (102 distinct). Favorites pin to top via
+  `POST /crm/stickers/from-message` (chat bubble «حفظ في الملصقات»),
+  recents rank by `last_used_at`. **Storage gotcha:** engine-downloaded
+  media lives in the MAIN Wavixa backend tree
+  (`/var/www/Wavixa/backend/public/storage/crm_media`), CRM uploads in the
+  CRM tree — resolution must try BOTH (the library's `localPath` and
+  sendMedia's media_url resolution do).
+- **Pairing bootstrap sync.** `HistorySync.recentStickers` (proto field 11)
+  carries the phone's actual sticker favorites as CDN metadata — the
+  processor downloads each tiny webp inline (capped 40, parallel), and the
+  payload rides `history.sync` → webhook `stickers[]` → captured as
+  FAVORITES. Only fires on (re)pairing — existing accounts rely on chat
+  capture instead.
+- **Mobile.** `EmojiStickerDock`/`LazyEmojiStickerDock` wrap the emoji
+  panel with a WhatsApp-style bottom tab strip (emoji/stickers) — both
+  panes stay mounted once shown. `StickerPanel` paints first from localDb
+  kv (`sticker_library_v1`) then refreshes. Picking a sticker sends
+  instantly with an optimistic bubble (no outbox — media rule): the app
+  posts JSON `type=sticker` + `media_url` (NO file upload — backend
+  resolves the already-local file to engine `localFilePath`, so sticker
+  sends cost a tiny JSON round-trip). Long-press a picker cell removes it.
+
+## Status viewer — overlay suspension (2026-12-19)
+
+Resharing a status opens the composer/editor ON TOP of the still-mounted
+viewer — playback and auto-advance used to keep running underneath: video
+audio kept sounding while publishing and the ring auto-advanced through
+contacts as if still watched. Fix: `StatusViewer` takes a `suspended` prop
+(parent-driven hard pause) and merges it with the long-press pause and the
+viewers sheet into `playbackHalted`, which gates BOTH the media players and
+the image/text auto-advance animation. Wired in `StatusesScreen`
+(`composer !== null || editMedia !== null`) and the status-quote viewer in
+`ChatRoomScreen` (`!!statusReshareMedia || !!statusComposerSeed`). Any new
+overlay over the viewer must extend the suspension condition.
+
+## Disk-space emergency + status-media prune (2026-12-19)
+
+The server hit **100% disk (1.8G free)**. Root cause: the whatsapp-engine
+eagerly downloads EVERY contact status (story) into
+`/var/www/Wavixa/backend/storage/app/public/crm_media` and nothing ever
+deleted them — 103GB of the 124GB store was status media, though the app
+only renders the last 30h of stories. Growth was ~3.4GB/day.
+
+**What shipped (owner-approved):**
+- `crm:prune-status-media --hours=48` (`app/Console/Commands/
+  CrmPruneStatusMedia.php`) — deletes BOTH the media file and the
+  `whatsapp_statuses` row past the retention window. Safety rails: never
+  unlinks a basename referenced by any `whatsapp_messages` row or a
+  within-window status; only `media_*`/`crm_*` names inside the two known
+  crm_media dirs (engine store + CRM `public/storage/crm_media`) are
+  reachable; `--dry` reports first. First run freed **97.3GB** (58,524
+  rows, 43,949 files). Scheduled `cron('0 4 */2 * *')` in
+  routes/console.php — do NOT remove without an alternative, the disk
+  refills within weeks.
+- Steady state after prune: chat media (17.9GB, legit, grows slowly) +
+  ~48h of status media (~7GB rolling).
+- There remain ~11GB of truly orphaned files (referenced by nothing —
+  failed/deduped downloads). Not yet cleaned; a future sweep can delete
+  on-disk files with no DB reference older than 48h.
+- MySQL binlogs were accumulating unbounded (5.9GB) — now
+  `SET PERSIST binlog_expire_logs_seconds = 259200` (3 days, survives
+  restart, no replication exists). Purge with `PURGE BINARY LOGS BEFORE`
+  as root socket user if they balloon again; `wavixa_user` lacks the
+  privilege.
+- `/var/www/WavixaCRM/apk` retention (owner rule 2026-12-19): keep ONLY
+  the newest 4 versioned releases — `release-apk.sh` prunes older
+  `wavixa-v<vc>-*` artifacts automatically after every successful publish.
+  The `wavixa-latest.apk`/`carebot-latest.apk` pointers never match the
+  prune glob. v47-and-older can't even update in-place (key rotation).
+- `/root/.cache/puppeteer` (626MB) is the LIVE callbridge Chrome binary —
+  never clean it blindly.
+
+## Share-target open/close loop — expo-share-intent relaunch rewrite (2026-12-19)
+
+Symptom: sharing a photo to CareBot made the app flicker open/close forever.
+Root cause chain:
+
+- Some sharing apps embed the target activity in THEIR OWN task despite
+  `launchMode=singleTask` (react-native#39553 quirk — Files, Telegram,
+  several galleries).
+- Upstream's fix relaunches into the app task from inside
+  `handleShareIntent` — far too late (React already booted in the foreign
+  instance) and DETERMINISTICALLY boomeranged: `startActivity` is processed
+  before `finish`, so singleTask routing finds the still-alive foreign
+  instance and redelivers the intent to it → relaunch again → infinite loop.
+
+Fix lives in `patches/expo-share-intent+9.0.0.patch` (patch-package —
+regenerate with `npx patch-package expo-share-intent` after editing
+node_modules, and DELETE `node_modules/expo-share-intent/android/build`
+first or the patch gets polluted with build artifacts):
+
+- `ExpoShareIntentReactActivityLifecycleListener.onCreate` does the
+  relaunch EARLY (before React boots): if a SEND/SEND_MULTIPLE intent lands
+  in a non-task-root activity → stash the intent in the singleton,
+  `finish()` FIRST, then post a 300ms-delayed `startActivity` (copy +
+  FLAG_ACTIVITY_NEW_TASK) from the application context. By the time the
+  start is routed the foreign instance is gone, so no boomerang. Worst-case
+  residual race degrades to "share lost, retry works" — never a loop.
+- `handleShareIntent` no longer relaunches AT ALL — shares arriving in
+  foreign-task instances (warm edge cases) are processed in place; the data
+  flow never depended on task placement.
+- Recents-history guard: intents with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY
+  are not re-stored, so a consumed share never reopens the picker when the
+  app is relaunched from Recents (the openbot/Telegram stale-share bug).
+
+The share pipeline otherwise: SEND/SEND_MULTIPLE filters for
+text/image/video/audio/application on MainActivity (config plugin in
+app.json) → worker-thread copy of provider content into cacheDir (patch —
+upstream did it on the main thread) → `useShareIntent` event →
+`IncomingShareController` → picker → MediaComposerModal/StatusComposer.
+Device-verified pipeline pieces: no JS crash reports (the loop was fully
+native), API traffic healthy on v49 — the bug was share-specific.
+
 ## Mobile offline parity — localDb (expo-sqlite) under chatCache (2026-12-16)
+
 
 `mobile/src/services/localDb.ts` is the durable store; `chatCache` keeps its
 in-memory API so NO screen changed its render path — SQLite only replaces
@@ -479,6 +611,18 @@ Entry point: ThreeDotMenu → "مكتبة الوسائط" → `MediaLibraryScree
   pushes via `onItems`.
 - `MediaLibraryItem extends Message` in `types/crm.ts`; service:
   `chatService.getMediaLibrary`.
+- **Speed (2026-12-19): two stacked fixes.** (1) The endpoint pages
+  newest-first across ALL conversations but `whatsapp_messages` had NO
+  `timestamp` index — MySQL filtered by `message_type` then filesorted
+  ~70k rows per page (media 924ms, links 2140ms warm; multi-second cold).
+  Migration `2026_12_19_000001_add_timestamp_index_to_whatsapp_messages`
+  adds `wa_msgs_ts_id (timestamp, id)` → backward index scan, stop after
+  `limit` matches: media 39ms / links 98ms at the query level, ~105-166ms
+  end-to-end HTTP. (2) `MediaLibraryScreen`'s `useLibraryData` now caches
+  each kind's first page in localDb kv (`library_cache_<kind>`) and paints
+  it synchronously at mount before the network refresh — the screen
+  unmounts on close, so without this every open showed a full spinner.
+  localDb is wiped on owner change so per-user visibility stays correct.
 
 ## Message geo-origin feature (2026-11-27)
 
@@ -1084,3 +1228,59 @@ now defaults ON.
 - **Groups in chats** (`chatPrefs`): default true — initial state +
   hydration `parsed.groupsInChats !== false` (only an explicit off hides
   them; users who never touched the toggle flip ON with this release).
+
+## Blue links in dark mode + link-open confirmation gate (2026-12-19)
+
+Owner requests, both shipped together:
+
+- **Links are BLUE in dark mode, everywhere.** `ChatDark.link` is now
+  `#53BDEB` (real-WhatsApp dark blue — also the read-tick blue, so
+  ChatListItem ticks are now identical in both modes). It was `#7DD8BF`
+  mint. `ChatDark.link` rides for actual links/mentions/invite URLs only —
+  NON-link usages that borrowed the mint were pinned to explicit `#00A884`:
+  the «البياع» label in ThreeDotMenu and the swipe-reply arrows in
+  SwipeableMessageRow. Light mode untouched (`#027EB5`).
+- **User-content links never open directly.** Taps call
+  `requestOpenUrl(url)` (`services/linkConfirm.ts`) which raises the
+  bottom-sheet gate mounted once in `_layout.tsx`'s RootShell
+  (`LinkConfirmHost`). The sheet spells out the destination host
+  (`linkHost()` — regex-based, NOT `new URL()` which is partial on RN) over
+  the full href so disguised links can't hide behind anchor text; only
+  «فتح الرابط» performs `Linking.openURL`. Wired call sites: MessageText
+  URLs, LinkPreviewCard, group-invite bubbles, ContactInfoModal link rows.
+  DELIBERATELY still direct (app chrome, not user content): media/document
+  opens on our CDN, avatar downloads, SupportModal contacts, OriginsScreen
+  Google-Maps, PlansScreen sales, the self-update APK. When adding a new
+  link tap, decide consciously: user content → requestOpenUrl, chrome →
+  direct.
+
+## Sticker system — phone bootstrap pull (2026-12-19)
+
+Three ingest lanes fill `crm_stickers` (dedupe by content sha256, ordering
+strictly `last_used_at` desc — owner rule: MRU first, favorites do NOT pin):
+
+1. **Pass-through capture** — any sticker in any chat (in/out) auto-captured
+   in `WhatsAppWebhookController` + outgoing sends.
+2. **Pairing bootstrap** — history-sync `recentStickers` (proto field 11),
+   ingested as favorites on the first chunk (`stickers` key in the
+   whatsapp/history-sync webhook body — the dispatcher builds webhook bodies
+   FIELD BY FIELD, so any new history-sync field must be added there too).
+3. **On-demand pull (SEND_RECENT_STICKER_BOOTSTRAP, pdo type 1)** — engine
+   `requestStickerBootstrap()` → `POST /internal/stickers/sync` → phone
+   answers async with `peerDataOperationResult[].stickerMessage` (field 2);
+   WaClient downloads each webp (sticker keys == image keys) → emits
+   `stickers.sync` → `whatsapp/stickers-sync` webhook → ingested as
+   favorites. CRM triggers it automatically (throttled 30min/owner via
+   `sticker_bootstrap_pull_{id}` cache key) inside `GET /crm/stickers` —
+   response carries `syncing: true` when a pull is in flight — and manually
+   via `POST /crm/stickers/sync`. Mobile StickerPanel re-polls 3×8s when
+   `syncing` so fresh stickers materialize in place.
+   **The phone only answers when WhatsApp is awake on it** — pulls fired
+   overnight queue server-side as e2e messages and complete whenever the
+   phone reconnects. Verified end-to-end 2026-12-19 via simulated webhook
+   (`imported:1`, malformed rows skipped); the phone-answer link itself was
+   untestable at 3am (phone asleep).
+
+Engine internal vhost ports are SWAPPED vs intuition: **8088 = CRM backend,
+8089 = main Wavixa backend** (`wavixa-crm-internal` vs `wavixa-internal`
+nginx configs). Test webhooks against 8088 or you get the main app's 500.

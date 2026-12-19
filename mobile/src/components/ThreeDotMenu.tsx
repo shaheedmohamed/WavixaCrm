@@ -169,7 +169,7 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                   onPress={() => handleAction(onOpenSellerBot)}
                 >
                   <MaterialCommunityIcons name="robot-happy-outline" size={20} color="#00A884" />
-                  <Text style={[styles.menuItemText, { color: dark ? ChatDark.link : '#008069', fontWeight: '700' }]}>{t('البياع')}</Text>
+                  <Text style={[styles.menuItemText, { color: dark ? '#00A884' : '#008069', fontWeight: '700' }]}>{t('البياع')}</Text>
                 </TouchableOpacity>
               )}
 

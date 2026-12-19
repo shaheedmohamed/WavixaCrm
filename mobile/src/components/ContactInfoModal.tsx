@@ -31,6 +31,7 @@ import { avatarSrc, mediaSrc } from '../services/media';
 import { Colors, ChatDark } from '../constants/theme';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { dirIcon, t, tf, useDirStyles } from '../services/i18n';
+import { requestOpenUrl } from '../services/linkConfirm';
 
 interface ContactInfoModalProps {
   visible: boolean;
@@ -369,7 +370,7 @@ export const ContactInfoModal: React.FC<ContactInfoModalProps> = ({
                       <TouchableOpacity
                         key={`link-${m.id}-${idx}`}
                         style={[styles.linkRow, dark && dl.linkRow]}
-                        onPress={() => url && Linking.openURL(url).catch(() => {})}
+                        onPress={() => url && requestOpenUrl(url)}
                         activeOpacity={0.7}
                       >
                         <View style={[styles.linkIconWrap, dark && dl.linkIconWrap]}>

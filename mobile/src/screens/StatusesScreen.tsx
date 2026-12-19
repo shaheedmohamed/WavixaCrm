@@ -12,6 +12,7 @@ import {
   Alert,
   Pressable,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { chatService } from '../services/chatService';
@@ -115,8 +116,10 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
   } | null>(null);
   const [error, setError] = useState('');
   const { setHeader } = useAppChrome();
-  // Failed status posts (dead-network only) — the «حالتي» retry strip.
-  const failedPosts = useSyncExternalStore(statusOutbox.subscribe, statusOutbox.get);
+  // Status upload queue — pending posts render on the «حالتي» ring with
+  // live pct; failed ones list under it for retry. The pump auto-retries
+  // on reconnect/foreground, so most jobs never need a tap.
+  const queueJobs = useSyncExternalStore(statusOutbox.subscribe, statusOutbox.get);
   const [retrying, setRetrying] = useState(false);
 
   const fetchStatuses = useCallback(async (silent = false) => {
@@ -188,6 +191,13 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
       }
     });
     return off;
+  }, [fetchStatuses]);
+
+  // Upload queue — wires the auto-flush triggers (reconnect/foreground/
+  // 60s tick) and refreshes the list each time a queued story posts.
+  useEffect(() => {
+    statusOutbox.init();
+    return statusOutbox.onPosted(() => fetchStatuses(true));
   }, [fetchStatuses]);
 
   // A finished ring moves Recent → Viewed without a refetch.
@@ -351,33 +361,25 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     []
   );
 
+  // Every post enters the upload queue — «حالتي» shows it instantly with
+  // progress and the pump retries on its own (WhatsApp never posts inline).
   const postOneStatus = useCallback(
-    async (
+    (
       m: PendingMedia,
       caption: string,
       spec: MediaEditSpec | null,
       mentions?: string[],
       music?: { uri: string; name?: string; mimeType?: string } | null
     ) => {
-      const opts = {
-        type: (m.type === 'video' ? 'video' : 'image') as 'video' | 'image',
+      statusOutbox.submit({
+        kind: m.type === 'video' ? 'video' : 'image',
         caption,
         file: { uri: m.uri, name: m.name, mimeType: m.mimeType },
         editSpec: spec,
-        privacy: privacy ?? undefined,
+        privacy,
         mentions,
         music: music ?? undefined,
-      };
-      const res = await chatService.postStatus(opts).catch((e) => {
-        // No HTTP response = the story never reached the server — park it
-        // in the status outbox for the «حالتي» retry strip.
-        statusOutbox.add(
-          { kind: opts.type, caption, file: opts.file, editSpec: spec, privacy, mentions, music: music ?? undefined },
-          !e?.response
-        );
-        throw e;
       });
-      if (!res?.success) throw new Error(res?.message || t('فشل نشر الحالة'));
     },
     [privacy]
   );
@@ -403,34 +405,26 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         setCameraVisible(false);
         setCameraPaused(false);
       }
-      void (async () => {
-        try {
-          const dur = editSpec?.duration ?? m.durationSec ?? 0;
-          const start = editSpec?.trimStart ?? 0;
-          const end = editSpec?.trimEnd ?? dur;
-          const len = Math.max(0, end - start);
-          if (m.type === 'video' && len > STATUS_VIDEO_LIMIT) {
-            const segs = Math.ceil(len / STATUS_VIDEO_LIMIT);
-            for (let i = 0; i < segs; i++) {
-              // Mentions ride only the first segment — mentioning in every
-              // 30s chunk would spam each contact's DM with the alert.
-              await postOneStatus(m, i === 0 ? caption.trim() : '', {
-                ...(editSpec ?? {}),
-                trimStart: start + i * STATUS_VIDEO_LIMIT,
-                trimEnd: Math.min(start + (i + 1) * STATUS_VIDEO_LIMIT, end),
-              }, i === 0 ? itemMentions : undefined, i === 0 ? itemMusic : undefined);
-            }
-          } else {
-            await postOneStatus(m, caption.trim(), editSpec, itemMentions, itemMusic);
-          }
-          fetchStatuses(true);
-        } catch (e) {
-          const err = e as { response?: { data?: { message?: string } }; message?: string };
-          Alert.alert(t('خطأ'), err?.response?.data?.message || err?.message || t('فشل نشر الحالة'));
+      const dur = editSpec?.duration ?? m.durationSec ?? 0;
+      const start = editSpec?.trimStart ?? 0;
+      const end = editSpec?.trimEnd ?? dur;
+      const len = Math.max(0, end - start);
+      if (m.type === 'video' && len > STATUS_VIDEO_LIMIT) {
+        const segs = Math.ceil(len / STATUS_VIDEO_LIMIT);
+        for (let i = 0; i < segs; i++) {
+          // Mentions + music ride only the first segment — mentioning
+          // in every 30s chunk would spam each contact's DM alert.
+          postOneStatus(m, i === 0 ? caption.trim() : '', {
+            ...(editSpec ?? {}),
+            trimStart: start + i * STATUS_VIDEO_LIMIT,
+            trimEnd: Math.min(start + (i + 1) * STATUS_VIDEO_LIMIT, end),
+          }, i === 0 ? itemMentions : undefined, i === 0 ? itemMusic : undefined);
         }
-      })();
+      } else {
+        postOneStatus(m, caption.trim(), editSpec, itemMentions, itemMusic);
+      }
     },
-    [editMedia, editQueue, fetchStatuses, postOneStatus, statusMentions, statusMusic]
+    [editMedia, editQueue, postOneStatus, statusMentions, statusMusic]
   );
 
   // Music sticker — pick an audio track; the server muxes it into the
@@ -501,6 +495,20 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
       if (item.kind === 'mine') {
         const latest = item.items[0];
         const empty = item.items.length === 0;
+        // Pending posts ride the ring exactly like WhatsApp — newest job's
+        // thumbnail is the face; its arc fills green with upload pct.
+        const newestJob = queueJobs.length ? queueJobs[queueJobs.length - 1] : null;
+        const pendingThumb = newestJob
+          ? {
+              id: 0,
+              type: newestJob.kind,
+              body: newestJob.kind === 'text' ? newestJob.text : newestJob.caption,
+              media_url: newestJob.file?.uri ?? null,
+              background_color: newestJob.backgroundColor,
+            }
+          : null;
+        const uploadingJob = queueJobs.find((j) => j.state === 'uploading');
+        const hasFailed = queueJobs.some((j) => j.state === 'failed');
         return (
           <View>
           <View style={[styles.row, dark && dl.row]}>
@@ -510,7 +518,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
               onLongPress={() => setComposer('text')}
               activeOpacity={0.7}
             >
-              {empty ? (
+              {empty && !newestJob ? (
                 <EmptyStatusRing uri={resolveUrl(null)} name={t('حالتي')} />
               ) : (
                 <StatusRing
@@ -522,12 +530,23 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                   token={token}
                   seen={item.items.every((i) => i.viewed_at || i.deleted_at)}
                   showAdd
+                  pending={queueJobs.map((j) => ({ state: j.state, pct: j.pct }))}
+                  pendingItem={pendingThumb}
+                  pendingState={newestJob ? { pct: newestJob.pct, state: newestJob.state } : null}
                 />
               )}
               <View style={styles.rowText}>
                 <Text style={[styles.rowName, dark && dl.rowName]}>{t('حالتي')}</Text>
                 <Text style={[styles.rowSub, dark && dl.rowSub]}>
-                  {empty ? t('اضغط لإضافة تحديث للحالة') : fmtTime(latest?.posted_at)}
+                  {uploadingJob
+                    ? tf('جاري الرفع… {}%', Math.round(uploadingJob.pct))
+                    : hasFailed
+                      ? t('فشل النشر — اضغط لإعادة المحاولة')
+                      : empty && !newestJob
+                        ? t('اضغط لإضافة تحديث للحالة')
+                        : newestJob
+                          ? t('في قائمة الإرسال…')
+                          : fmtTime(latest?.posted_at)}
                 </Text>
               </View>
             </TouchableOpacity>
@@ -558,34 +577,91 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
               </TouchableOpacity>
             </View>
           </View>
-          {/* Failed posts strip — dead-network posts parked in the status
-              outbox; retry or discard. WhatsApp pins these under حالتي. */}
-          {failedPosts.length > 0 && (
-            <View style={[styles.failedBar, dark && dl.failedBar]}>
-              <Ionicons name="alert-circle" size={15} color="#E53935" />
-              <Text style={styles.failedText}>
-                {tf('فشل نشر {} حالة', failedPosts.length)}
-              </Text>
-              {retrying ? (
-                <ActivityIndicator size="small" color="#E53935" />
-              ) : (
-                <>
+          {/* Upload queue strip — every pending post lists under حالتي
+              with its own thumbnail + state, like WhatsApp's sending
+              stories. Failed jobs tap-to-retry; long-press discards. */}
+          {queueJobs.length > 0 && (
+            <View style={[styles.failedBar, dark && dl.failedBar, { flexDirection: 'column', alignItems: 'stretch' }]}>
+              {queueJobs.map((j) => (
+                <TouchableOpacity
+                  key={j.id}
+                  style={styles.jobRow}
+                  activeOpacity={0.75}
+                  onPress={() => (j.state === 'failed' ? statusOutbox.retry(j.id) : undefined)}
+                  onLongPress={() =>
+                    Alert.alert(t('تجاهل هذه الحالة؟'), '', [
+                      { text: t('إلغاء'), style: 'cancel' },
+                      { text: t('تجاهل'), style: 'destructive', onPress: () => statusOutbox.remove(j.id) },
+                    ])
+                  }
+                >
+                  <View style={styles.jobThumb}>
+                    {j.file?.uri && j.kind === 'image' ? (
+                      <Image source={{ uri: j.file.uri }} style={styles.jobThumbImg} />
+                    ) : j.kind === 'text' ? (
+                      <View style={[styles.jobThumbImg, { backgroundColor: j.backgroundColor || '#075E54', alignItems: 'center', justifyContent: 'center', padding: 3 }]}>
+                        <Text numberOfLines={3} style={{ color: '#FFF', fontSize: 5.5, textAlign: 'center' }}>
+                          {j.text}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Ionicons
+                        name={j.kind === 'video' ? 'videocam' : 'mic'}
+                        size={15}
+                        color="#FFFFFF"
+                      />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.jobLabel, dark && dl.rowName]} numberOfLines={1}>
+                      {j.kind === 'text'
+                        ? (j.text || '').slice(0, 40)
+                        : j.caption
+                          ? j.caption.slice(0, 40)
+                          : t(j.kind === 'video' ? 'حالة فيديو' : j.kind === 'voice' ? 'حالة صوتية' : 'حالة صورة')}
+                    </Text>
+                    <Text style={[styles.jobState, j.state === 'failed' && { color: '#E53935' }]} numberOfLines={1}>
+                      {j.state === 'uploading'
+                        ? tf('جاري الرفع… {}%', Math.round(j.pct))
+                        : j.state === 'queued'
+                          ? t('في قائمة الإرسال…')
+                          : j.last_error || t('فشل — اضغط لإعادة المحاولة')}
+                    </Text>
+                  </View>
+                  {j.state === 'uploading' ? (
+                    <ActivityIndicator size="small" color="#25D366" />
+                  ) : j.state === 'failed' ? (
+                    <Ionicons name="refresh" size={16} color="#E53935" />
+                  ) : (
+                    <Ionicons name="time-outline" size={16} color={dark ? ChatDark.meta : '#8696A0'} />
+                  )}
+                </TouchableOpacity>
+              ))}
+              {queueJobs.some((j) => j.state === 'failed') && !retrying ? (
+                <View style={styles.jobActions}>
                   <TouchableOpacity onPress={() => void retryFailedPosts()} hitSlop={8}>
-                    <Text style={styles.failedBtn}>{t('إعادة المحاولة')}</Text>
+                    <Text style={styles.failedBtn}>{t('إعادة محاولة الكل')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() =>
                       Alert.alert(t('تجاهل الحالات الفاشلة؟'), '', [
                         { text: t('إلغاء'), style: 'cancel' },
-                        { text: t('تجاهل'), style: 'destructive', onPress: () => statusOutbox.clear() },
+                        {
+                          text: t('تجاهل'),
+                          style: 'destructive',
+                          onPress: () =>
+                            queueJobs.forEach((j) => j.state === 'failed' && statusOutbox.remove(j.id)),
+                        },
                       ])
                     }
                     hitSlop={8}
                   >
-                    <Text style={styles.failedBtnDim}>{t('تجاهل')}</Text>
+                    <Text style={styles.failedBtnDim}>{t('تجاهل الفاشلة')}</Text>
                   </TouchableOpacity>
-                </>
-              )}
+                </View>
+              ) : retrying ? (
+                <ActivityIndicator size="small" color="#E53935" style={{ marginTop: 6 }} />
+              ) : null}
             </View>
           )}
           </View>
@@ -655,7 +731,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
       styles,
       dl,
       token,
-      failedPosts.length,
+      queueJobs,
       retrying,
       retryFailedPosts,
     ]
@@ -742,6 +818,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         onRequestNext={requestNextGroup}
         onForward={forwardStatus}
         onReshare={handleReshare}
+        // Composer/editor overlays sit ON TOP of the still-visible viewer —
+        // freeze playback + auto-advance underneath them until they close.
+        suspended={composer !== null || editMedia !== null}
       />
 
       <StatusComposer
@@ -936,6 +1015,25 @@ const baseStyles = StyleSheet.create({
   failedText: { flex: 1, color: '#B3261E', fontSize: 12.5, fontWeight: '700' },
   failedBtn: { color: '#B3261E', fontSize: 12.5, fontWeight: '800' },
   failedBtnDim: { color: '#8696A0', fontSize: 12.5, fontWeight: '700' },
+  jobRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+  },
+  jobThumb: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: '#667781',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  jobThumbImg: { width: 34, height: 34 },
+  jobLabel: { color: '#111B21', fontSize: 12.5, fontWeight: '700' },
+  jobState: { color: '#8696A0', fontSize: 11, marginTop: 1 },
+  jobActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16, paddingTop: 4 },
 });
 
 // «الوضع الداكن» — نفس ChatDark palette المستخدمة في الشات والرئيسية.

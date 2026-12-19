@@ -117,7 +117,6 @@ export const StatusComposer: React.FC<Props> = ({
   const [media, setMedia] = useState<StatusMediaInput | null>(null);
   const [caption, setCaption] = useState('');
   const [sending, setSending] = useState(false);
-  const [uploadPct, setUploadPct] = useState(0);
 
   const [audience, setAudience] = useState<StatusPrivacy | null>(privacy ?? null);
   const [audienceOpen, setAudienceOpen] = useState(false);
@@ -144,7 +143,6 @@ export const StatusComposer: React.FC<Props> = ({
       setCaption('');
       setMedia(initialMedia);
       setSending(false);
-      setUploadPct(0);
       setAudience(privacy ?? null);
       setAudienceOpen(false);
       setRecSecs(0);
@@ -244,7 +242,6 @@ export const StatusComposer: React.FC<Props> = ({
     if (sending) return;
     setSending(true);
     try {
-      let res;
       let opts: Parameters<typeof chatService.postStatus>[0] | null = null;
       if (fileOverride?.kind === 'voice') {
         opts = {
@@ -271,38 +268,26 @@ export const StatusComposer: React.FC<Props> = ({
           caption: caption.trim(),
           file: { uri: media.uri, name: media.name, mimeType: media.mimeType },
           privacy: audience ?? undefined,
-          onUploadProgress: setUploadPct,
         };
       }
       if (opts) {
-        opts.mentions = mentions.length ? mentions.map((m) => m.phone) : undefined;
-        res = await chatService.postStatus(opts).catch((e) => {
-          // Dead network → park the story in the status outbox; «حالتي»
-          // shows a retry strip instead of losing the post.
-          statusOutbox.add(
-            {
-              kind: opts.type,
-              text: opts.text,
-              caption: opts.caption,
-              file: opts.file,
-              backgroundColor: opts.backgroundColor,
-              font: opts.font,
-              privacy: opts.privacy as never,
-              mentions: opts.mentions,
-            },
-            !e?.response
-          );
-          throw e;
+        // The upload queue owns delivery — the story shows in «حالتي»
+        // instantly with live progress and survives app-kill/network-drops
+        // instead of being lost when this modal closes.
+        statusOutbox.submit({
+          kind: opts.type,
+          text: opts.text,
+          caption: opts.caption,
+          file: opts.file,
+          editSpec: opts.editSpec,
+          backgroundColor: opts.backgroundColor,
+          font: opts.font,
+          privacy: (opts.privacy as StatusPrivacy | undefined) ?? null,
+          mentions: mentions.length ? mentions.map((m) => m.phone) : undefined,
         });
-      }
-      if (res?.success) {
         onPosted();
         if (closeOnPosted) onClose();
-      } else {
-        Alert.alert(t('خطأ'), res?.message || t('فشل نشر الحالة'));
       }
-    } catch (e: any) {
-      Alert.alert(t('خطأ'), e?.response?.data?.message || e?.message || t('فشل نشر الحالة'));
     } finally {
       setSending(false);
     }
@@ -514,9 +499,6 @@ export const StatusComposer: React.FC<Props> = ({
               </TouchableOpacity>
             )}
           </View>
-          {sending && uploadPct > 0 && (
-            <Text style={styles.uploadPct}>{t('جاري الرفع')} {uploadPct}%</Text>
-          )}
         </View>
 
         {/* Audience multi-select sheet (except/only) */}

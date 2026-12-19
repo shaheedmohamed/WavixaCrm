@@ -36,6 +36,7 @@ import { Colors, ChatDark } from '../constants/theme';
 import { Config } from '../constants/config';
 import { getCachedMediaUri, subscribeMediaCache } from '../services/mediaCache';
 import { isRTL, locale, t, tf, useDirStyles } from '../services/i18n';
+import { requestOpenUrl } from '../services/linkConfirm';
 
 interface MessageBubbleProps {
   message: Message;
@@ -713,7 +714,7 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
             <TouchableOpacity
               style={styles.pollCard}
               activeOpacity={inviteLink ? 0.7 : 1}
-              onPress={() => inviteLink && Linking.openURL(inviteLink).catch(() => {})}
+              onPress={() => inviteLink && requestOpenUrl(inviteLink)}
             >
               <View style={styles.pollHeader}>
                 <Ionicons name="people" size={15} color={Colors.primary} />

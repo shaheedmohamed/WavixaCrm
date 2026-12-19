@@ -5,7 +5,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import ReAnimated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useGenericKeyboardHandler } from 'react-native-keyboard-controller';
-import { LazyEmojiPanel } from './EmojiPanel';
+import { LazyEmojiStickerDock } from './EmojiStickerDock';
+import { StickerItem } from '../types/crm';
 import { ChatDark } from '../constants/theme';
 import { useDirStyles } from '../services/i18n';
 
@@ -18,6 +19,7 @@ export const ChatKeyboardSyncContainer: React.FC<{
   bottomInset: number;
   onKeyboardTookOverEmoji: () => void;
   onPickEmoji: (emoji: string) => void;
+  onPickSticker: (sticker: StickerItem) => void;
   /** WhatsApp-dark palette on the waDark wallpaper. */
   dark?: boolean;
   children: React.ReactNode;
@@ -26,6 +28,7 @@ export const ChatKeyboardSyncContainer: React.FC<{
   bottomInset,
   onKeyboardTookOverEmoji,
   onPickEmoji,
+  onPickSticker,
   dark = false,
   children,
 }) => {
@@ -158,10 +161,11 @@ export const ChatKeyboardSyncContainer: React.FC<{
           bottomDockAnimStyle,
         ]}
       >
-        <LazyEmojiPanel
+        <LazyEmojiStickerDock
           open={emojiOpen}
           height={panelHeight}
           onPick={onPickEmoji}
+          onPickSticker={onPickSticker}
           dark={dark}
           style={[styles.emojiDockInner, dark && styles.emojiDockInnerDark, { paddingBottom: Math.max(bottomInset, 4) }]}
         />

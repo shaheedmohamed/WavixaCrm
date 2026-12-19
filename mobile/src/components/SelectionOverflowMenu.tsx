@@ -36,6 +36,8 @@ interface SelectionOverflowMenuProps {
   onReplyPrivately?: (msg: Message) => void;
   onInternalNote?: (msg: Message) => void;
   onTranslate?: (msg: Message) => void;
+  /** «حفظ في الملصقات» — sticker messages only. */
+  onSaveSticker?: (msg: Message) => void;
 }
 
 /** WhatsApp-style ⋮ overflow — a compact dropdown that pops under the icon
@@ -56,6 +58,7 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
   onReplyPrivately,
   onInternalNote,
   onTranslate,
+  onSaveSticker,
 }) => {
   const dl = useDirStyles(baseDl);
   const styles = useDirStyles(baseStyles);
@@ -129,6 +132,15 @@ export const SelectionOverflowMenu: React.FC<SelectionOverflowMenuProps> = ({
       label: message.starred_at ? t('إلغاء التمييز بنجمة') : t('تمييز بنجمة'),
       onPress: act(() => onStar(message)),
     },
+    ...(message.message_type === 'sticker' && onSaveSticker
+      ? [
+          {
+            icon: <MaterialCommunityIcons name="sticker-emoji" size={18} color={ic} />,
+            label: t('حفظ في الملصقات'),
+            onPress: act(() => onSaveSticker(message)),
+          },
+        ]
+      : []),
     ...(isGroup && !isOutgoing && onReplyPrivately
       ? [
           {

@@ -36,7 +36,7 @@ import { ChatAvatar } from '../components/ChatAvatar';
 import { ChatWallpaper } from '../components/ChatWallpaper';
 import { type ChatWallpaperMode } from '../services/wallpaperPrefs';
 import { useDarkMode } from '../hooks/useDarkMode';
-import { LazyEmojiPanel } from '../components/EmojiPanel';
+import { LazyEmojiStickerDock } from '../components/EmojiStickerDock';
 import { ChatKeyboardSyncContainer } from '../components/ChatKeyboardSyncContainer';
 import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
 import { ChatInputBar, ChatInputBarHandle } from '../components/ChatInputBar';
@@ -78,6 +78,7 @@ import {
   PinnedPreview,
   StatusGroup,
   StatusQuoteRef,
+  StickerItem,
 } from '../types/crm';
 import { StatusViewer } from '../components/StatusViewer';
 import { StatusComposer, StatusMediaInput } from '../components/StatusComposer';
@@ -2403,6 +2404,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   }, [noteTarget, noteDraft, fetchLatestWindow]);
 
   // Inline translation — cached per row key so it survives re-renders.
+  // «حفظ في الملصقات» — pins the bubble's sticker into the tenant library;
+  // backend dedupes by content hash so repeat taps are idempotent.
+  const handleSaveSticker = useCallback((m: Message) => {
+    const id = typeof m.id === 'number' && m.id > 0 ? m.id : null;
+    if (!id) {
+      Alert.alert(t('خطأ'), t('الملصق غير متاح بعد'));
+      return;
+    }
+    chatService
+      .favoriteSticker(id)
+      .then((res) => {
+        if (res?.success) Alert.alert(t('تم'), t('اتحفظ في ملصقاتك — هتلاقيه في لوحة الملصقات'));
+        else Alert.alert(t('خطأ'), res?.message || t('فشل حفظ الملصق'));
+      })
+      .catch(() => Alert.alert(t('خطأ'), t('فشل حفظ الملصق')));
+  }, []);
+
   const handleTranslate = useCallback(async (m: Message) => {
     const key = String(m.client_temp_id || m.id || m.message_id);
     if (translations[key] || translatingKey) return;
@@ -3237,6 +3255,95 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     composerRef.current?.insertEmoji(emoji);
   }, []);
 
+  // Sticker picked from the dock — instant send with an optimistic bubble,
+  // same morph-on-response contract as text but no outbox (media rule).
+  // The panel's stickers are server-side files already, so the request is a
+  // tiny JSON post and the bubble renders from media_url immediately.
+  const handlePickSticker = useCallback(
+    (sticker: StickerItem) => {
+      const tempId = `temp_stk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const nowIso = new Date().toISOString();
+      const curUser = userRef.current;
+      const optimisticMsg: Message = {
+        id: -Date.now(),
+        client_temp_id: tempId,
+        message_id: tempId,
+        conversation_id: initialConv.id,
+        direction: 'outgoing',
+        message_type: 'sticker',
+        message: '',
+        media_url: sticker.media_url,
+        timestamp: nowIso,
+        status: 'pending',
+        sent_by: curUser ? { id: curUser.id, name: curUser.name } : null,
+      };
+      setMessages((prev) => {
+        const next = mergeChronologicalMessages(prev, [optimisticMsg], 'append_newer');
+        syncToCache(next);
+        return next;
+      });
+      scrollToLatest();
+
+      chatService
+        .sendSticker(initialConv.id, sticker, {
+          clientRef: tempId,
+          sessionId: sessionIdRef.current ?? undefined,
+        })
+        .then((res) => {
+          if (res && res.success !== false) {
+            const serverMsg: Message | undefined = res.message;
+            setMessages((prev) => {
+              if (!prev.some((m) => m.client_temp_id === tempId)) {
+                if (!serverMsg) return prev;
+                const exists = prev.some(
+                  (m) => m.id === serverMsg.id || m.message_id === serverMsg.message_id
+                );
+                return exists ? prev : mergeChronologicalMessages(prev, [serverMsg], 'append_newer');
+              }
+              const next = prev
+                .filter(
+                  (m) =>
+                    !serverMsg ||
+                    m.client_temp_id === tempId ||
+                    (m.id !== serverMsg.id && m.message_id !== serverMsg.message_id)
+                )
+                .map((m) =>
+                  m.client_temp_id === tempId
+                    ? { ...(serverMsg || m), status: (serverMsg?.status || 'sent') as Message['status'] }
+                    : m
+                );
+              syncToCache(next);
+              return next;
+            });
+            chatCache.patchConversationEverywhere(initialConv.id, {
+              last_message: '',
+              last_message_type: 'sticker',
+              last_message_direction: 'outgoing',
+              last_message_status: 'sent',
+              last_message_at: new Date().toISOString(),
+            });
+            if (!serverMsg || rtStatusRef.current !== 'connected') {
+              fetchLatestWindow('poll');
+            }
+          } else {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.client_temp_id === tempId ? { ...m, status: 'failed' as const } : m
+              )
+            );
+          }
+        })
+        .catch(() => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.client_temp_id === tempId ? { ...m, status: 'failed' as const } : m
+            )
+          );
+        });
+    },
+    [initialConv.id, scrollToLatest, syncToCache, fetchLatestWindow]
+  );
+
   const handleOpenAttach = useCallback(() => {
     setAttachVisible(true);
     Clipboard.hasImageAsync()
@@ -3729,6 +3836,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 bottomInset={insets.bottom}
                 onKeyboardTookOverEmoji={handleKeyboardTookOverEmoji}
                 onPickEmoji={handlePickEmoji}
+                onPickSticker={handlePickSticker}
                 dark={darkChat}
               >
                 {roomInner}
@@ -3742,10 +3850,11 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               onKeyboardVisibleChange={setIsKeyboardVisible}
             >
               {roomInner}
-              <LazyEmojiPanel
+              <LazyEmojiStickerDock
                 open={emojiOpen}
                 height={280}
                 onPick={handlePickEmoji}
+                onPickSticker={handlePickSticker}
                 dark={darkChat}
                 style={{ paddingBottom: Math.max(insets.bottom, 4), backgroundColor: darkChat ? ChatDark.bg : '#F0F2F5' }}
               />
@@ -3935,6 +4044,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           onReplyPrivately={handleReplyPrivately}
           onInternalNote={handleInternalNote}
           onTranslate={handleTranslate}
+          onSaveSticker={handleSaveSticker}
         />
       ) : null}
 
@@ -3959,6 +4069,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         token={token}
         onClose={() => setStatusQuoteGroup(null)}
         onReshare={handleStatusReshare}
+        suspended={!!statusReshareMedia || !!statusComposerSeed}
       />
 
       {/* Reshare editor — image/video gets the full media editor; text and

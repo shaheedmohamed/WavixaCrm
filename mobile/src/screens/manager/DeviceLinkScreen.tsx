@@ -20,6 +20,18 @@ import { isRTL, t, useDirStyles } from '../../services/i18n';
 
 type Phase = 'form' | 'linking' | 'connected';
 
+// The pairing code binds to the WhatsApp account of the number typed here —
+// it MUST be the full international digits. Users type Egyptian numbers in
+// local shape (0102…) or drop the country code entirely; both register the
+// code against a nonexistent account → WhatsApp says "Couldn't link device".
+const normalizePairPhone = (raw: string): string => {
+  let d = raw.replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0') && d.length === 11) d = '20' + d.slice(1);
+  if (d.length === 10 && d.startsWith('1')) d = '20' + d;
+  return d;
+};
+
 export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const dl = useDirStyles(baseDl);
   const s = useDirStyles(baseS);
@@ -40,11 +52,16 @@ export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
 
   const start = async (usePhone: boolean) => {
     if (busy) return;
+    const normalizedPhone = usePhone ? normalizePairPhone(phone) : '';
+    if (usePhone && normalizedPhone.length < 11) {
+      Alert.alert(t('رقم غير مكتمل'), t('اكتب الرقم بالكود الدولي كاملًا بدون + — مثال: 201024520482'));
+      return;
+    }
     setBusy(true);
     try {
       const res = await initDevice({
         device_name: name.trim() || undefined,
-        phone_number: usePhone && phone.trim() ? phone.trim() : undefined,
+        phone_number: normalizedPhone || undefined,
       });
       if (!res.device) {
         Alert.alert(t('تعذر إنشاء الجهاز'), res.message || t('حاول مرة أخرى'));
@@ -98,7 +115,7 @@ export const DeviceLinkScreen: React.FC<{ onBack: () => void }> = ({ onBack }) =
               style={[s.input, dark && dl.input]}
               value={phone}
               onChangeText={setPhone}
-              placeholder="201xxxxxxxxx"
+              placeholder={t('بالكود الدولي — مثال: 201024520482')}
               placeholderTextColor="#9AA5AB"
               keyboardType="phone-pad"
               textAlign={isRTL() ? 'right' : 'left'}

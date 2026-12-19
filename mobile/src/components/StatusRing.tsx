@@ -20,6 +20,11 @@ type RingItem = { viewed_at?: string | null; deleted_at?: string | null };
 
 const GREEN = '#25D366';
 const GRAY = '#9AA8B0';
+const RED = '#E53935';
+
+// An outbox story's arc — queued/uploading draw the WhatsApp gray, the
+// live upload's arc fills green proportionally to its pct, failed = red.
+export type PendingSeg = { state: 'queued' | 'uploading' | 'failed'; pct: number };
 
 // One border arc of `span` degrees starting at `start` (0 = 12 o'clock,
 // clockwise). Pure-RN pie masks: each layer is a half-height clip whose
@@ -138,7 +143,10 @@ const RingFace: React.FC<{
   size: number;
   token?: string | null;
   dark: boolean;
-}> = ({ item, uri, name, size, token, dark }) => {
+  /** Outbox story overlay — dims the face and pins the live upload pct /
+   *  a failed «!» / a queued clock, exactly like WhatsApp's sending story. */
+  pending?: { pct: number; state: 'queued' | 'uploading' | 'failed' } | null;
+}> = ({ item, uri, name, size, token, dark, pending }) => {
   const isVideo = item?.type === 'video';
   const isImage = item?.type === 'image';
   const isText = item?.type === 'text' || (!item?.media_url && !item?.has_lazy_media && !!item?.body);
@@ -209,6 +217,42 @@ const RingFace: React.FC<{
           <Ionicons name="videocam" size={10} color="#FFFFFF" />
         </View>
       ) : null}
+      {pending ? (
+        <>
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                top: 5,
+                left: 5,
+                width: size,
+                height: size,
+                borderRadius: size / 2,
+                backgroundColor: 'rgba(0,0,0,0.34)',
+              },
+            ]}
+          />
+          <View
+            pointerEvents="none"
+            style={[
+              styles.pendingBadge,
+              { top: 5 + size / 2 - 12, left: 5 + size / 2 - 12 },
+              pending.state === 'failed' && { backgroundColor: RED },
+            ]}
+          >
+            {pending.state === 'failed' ? (
+              <Text style={styles.pendingBadgeText}>!</Text>
+            ) : pending.state === 'queued' ? (
+              <Ionicons name="time" size={13} color="#FFFFFF" />
+            ) : (
+              <Text style={styles.pendingBadgeText}>
+                {pending.pct > 0 ? `${pending.pct}%` : ''}
+              </Text>
+            )}
+          </View>
+        </>
+      ) : null}
     </>
   );
 };
@@ -221,18 +265,32 @@ export const StatusRingArcs: React.FC<{
   count: number;
   seen?: boolean;
   items?: RingItem[] | null;
+  /** Outbox stories — prepended to the posted arcs (they're newer). The
+   *  first uploading segment fills green by its pct like WhatsApp's
+   *  circular send progress. */
+  pending?: PendingSeg[] | null;
   children: React.ReactNode;
-}> = ({ size, count, seen = false, items, children }) => {
+}> = ({ size, count, seen = false, items, pending, children }) => {
   const S = size + 10;
   const stroke = 2.5;
   const segSeen: boolean[] | null =
     items && items.length ? items.map((i) => !!(i.viewed_at || i.deleted_at)) : null;
-  const N = segSeen?.length ?? Math.max(1, count);
+  const posted = segSeen?.length ?? Math.max(0, count);
+  const pend = pending?.length ? pending : [];
+  const N = posted + pend.length;
   const gapDeg = N >= 2 ? 5 : 0;
-  const colorAt = (i: number) => (segSeen ? (segSeen[i] ? GRAY : GREEN) : seen ? GRAY : GREEN);
+  if (N === 0) return <View style={{ width: S, height: S }}>{children}</View>;
+  const colorAt = (i: number) =>
+    i < pend.length
+      ? pend[i].state === 'failed'
+        ? RED
+        : GRAY
+      : segSeen
+        ? segSeen[i - pend.length] ? GRAY : GREEN
+        : seen ? GRAY : GREEN;
   return (
     <View style={{ width: S, height: S }}>
-      {N === 1 ? (
+      {N === 1 && pend.length === 0 ? (
         <View
           pointerEvents="none"
           style={{
@@ -248,7 +306,21 @@ export const StatusRingArcs: React.FC<{
         Array.from({ length: N }).map((_, i) => {
           const span = 360 / N - gapDeg;
           const start = i * (360 / N) + gapDeg / 2;
-          return <Arc key={i} S={S} stroke={stroke} start={start} span={span} color={colorAt(i)} />;
+          const seg = i < pend.length ? pend[i] : null;
+          return (
+            <React.Fragment key={i}>
+              <Arc S={S} stroke={stroke} start={start} span={span} color={colorAt(i)} />
+              {seg?.state === 'uploading' && seg.pct > 0 ? (
+                <Arc
+                  S={S}
+                  stroke={stroke}
+                  start={start}
+                  span={Math.max(4, (span * Math.min(100, seg.pct)) / 100)}
+                  color={GREEN}
+                />
+              ) : null}
+            </React.Fragment>
+          );
         })
       )}
       {/* Children own their inner placement — faces position their circle
@@ -275,11 +347,38 @@ export const StatusRing: React.FC<{
   // ring falls back to the single `seen` color.
   items?: RingItem[] | null;
   token?: string | null;
-}> = ({ uri, name, count, seen = false, size = 56, showAdd = false, item, items, token }) => {
+  /** Outbox stories — extra gray/red arcs prepended to the ring; the live
+   *  upload fills green by pct. */
+  pending?: PendingSeg[] | null;
+  /** Newest pending job's face (its local file/text preview) + state. */
+  pendingItem?: RingThumb | null;
+  pendingState?: { pct: number; state: 'queued' | 'uploading' | 'failed' } | null;
+}> = ({
+  uri,
+  name,
+  count,
+  seen = false,
+  size = 56,
+  showAdd = false,
+  item,
+  items,
+  token,
+  pending,
+  pendingItem,
+  pendingState,
+}) => {
   const dark = useDarkMode();
   return (
-    <StatusRingArcs size={size} count={count} seen={seen} items={items}>
-      <RingFace item={item} uri={uri} name={name} size={size} token={token} dark={dark} />
+    <StatusRingArcs size={size} count={count} seen={seen} items={items} pending={pending}>
+      <RingFace
+        item={pendingItem ?? item}
+        uri={uri}
+        name={name}
+        size={size}
+        token={token}
+        dark={dark}
+        pending={pendingState}
+      />
       {showAdd && (
         <View
           style={[
@@ -378,4 +477,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FFFFFF',
   },
+  pendingBadge: {
+    position: 'absolute',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.7)',
+  },
+  pendingBadgeText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
 });

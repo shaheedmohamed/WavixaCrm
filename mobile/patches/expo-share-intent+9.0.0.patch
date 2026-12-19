@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
-index ff5b100..4a1ea5a 100644
+index ff5b100..c63b04c 100644
 --- a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
 +++ b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
 @@ -46,15 +46,18 @@ class ExpoShareIntentModule : Module() {
@@ -49,10 +49,7 @@ index ff5b100..4a1ea5a 100644
 +            } catch (e: Exception) {
 +                Log.w("ExpoShareIntent", "cannot query shared uri metadata", e)
 +            }
- 
--            var mediaWidth: String? = null;
--            var mediaHeight: String? = null;
--            var mediaDuration: String? = null;
++
 +            var mimeType = try {
 +                resolver.getType(uri)
 +            } catch (e: Exception) {
@@ -77,7 +74,10 @@ index ff5b100..4a1ea5a 100644
 +            if (localFilePath.isNullOrBlank() && "content".equals(uri.scheme, ignoreCase = true)) {
 +                throw java.io.IOException("cannot copy shared uri: $uri")
 +            }
-+
+ 
+-            var mediaWidth: String? = null;
+-            var mediaHeight: String? = null;
+-            var mediaDuration: String? = null;
 +            var mediaWidth: String? = null
 +            var mediaHeight: String? = null
 +            var mediaDuration: String? = null
@@ -146,7 +146,34 @@ index ff5b100..4a1ea5a 100644
                      "fileName" to fileName,
                      "fileSize" to fileSize,
                      "mimeType" to mimeType,
-@@ -138,23 +196,34 @@ class ExpoShareIntentModule : Module() {
+@@ -112,15 +170,17 @@ class ExpoShareIntentModule : Module() {
+         }
+ 
+         fun handleShareIntent(intent: Intent) {
+-            val activity = instance?.currentActivity
+-            if (activity != null && !activity.isTaskRoot) {
+-                val newIntent = Intent(intent).apply {
+-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+-                }
+-                activity.startActivity(newIntent)
+-                activity.finish()
+-                return
+-            }
++            // NOTE: upstream used to relaunch into the app's own task from here
++            // when the activity was embedded in a foreign task. That is far too
++            // late (React has already booted) and the relaunched intent
++            // boomerangs back onto the still-alive singleTask instance —
++            // startActivity is processed before finish — producing the infinite
++            // open/close loop. The relaunch now happens once, early, inside
++            // ExpoShareIntentReactActivityLifecycleListener.onCreate. If a share
++            // still arrives in a foreign-task instance (warm edge cases), we
++            // simply process it in place: the share data flow does not depend
++            // on task placement, and a share sheet living over the source app
++            // is harmless compared to a crash loop.
+             if (intent.type == null) return
+             if (intent.type!!.startsWith("text/plain")) {
+                 // text / urls
+@@ -138,23 +198,34 @@ class ExpoShareIntentModule : Module() {
                      notifyError("Invalid action for text sharing: " + intent.action)
                  }
              } else {
@@ -197,7 +224,7 @@ index ff5b100..4a1ea5a 100644
                  }
              }
          }
-@@ -267,12 +336,34 @@ class ExpoShareIntentModule : Module() {
+@@ -267,12 +338,34 @@ class ExpoShareIntentModule : Module() {
  
              return uri.path
          } catch (e: Exception) {
@@ -234,7 +261,7 @@ index ff5b100..4a1ea5a 100644
      /**
       * Get the value of the data column for this Uri. This is useful for
       * MediaStore Uris, and other file-based ContentProviders.
-@@ -291,44 +382,18 @@ class ExpoShareIntentModule : Module() {
+@@ -291,44 +384,18 @@ class ExpoShareIntentModule : Module() {
              return null
          }
          if (uri.authority != null) {
@@ -289,3 +316,78 @@ index ff5b100..4a1ea5a 100644
                  }
              }
              return targetFile.path
+diff --git a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentReactActivityLifecycleListener.kt b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentReactActivityLifecycleListener.kt
+index db573ec..7aef91a 100644
+--- a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentReactActivityLifecycleListener.kt
++++ b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentReactActivityLifecycleListener.kt
+@@ -6,16 +6,67 @@ import android.content.Intent
+ import android.content.pm.ShortcutManager
+ import android.os.Build
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.util.Log
+ import expo.modules.core.interfaces.ReactActivityLifecycleListener
+ 
+ 
+ class ExpoShareIntentReactActivityLifecycleListener(activityContext: Context) : ReactActivityLifecycleListener {
+ 
++    private val appContext: Context = activityContext
++
+     override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
+-        // only store when the new intent is not empty
+-        if (activity?.intent?.type != null) {
+-            ExpoShareIntentSingleton.intent = activity?.intent
++        val intent = activity?.intent ?: return
++        // only act when the new intent is not empty
++        if (intent.type == null) return
++        val isShare = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
++        if (!isShare) {
++            if (activity.intent?.type != null) {
++                ExpoShareIntentSingleton.intent = activity.intent
++                ExpoShareIntentSingleton.isPending = true
++            }
++            return
++        }
++
++        // Never resurrect a consumed share: a launch from Recents re-delivers
++        // the ORIGINAL share intent, which would reopen the picker with stale
++        // content long after the user finished with it.
++        val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
++
++        // Some sharing apps (Files, Telegram, several galleries) manage to embed
++        // the target activity inside THEIR OWN task despite singleTask — the
++        // upstream fix relaunched from inside the JS-driven handler, which is far
++        // too late: React has already booted in the foreign task, and the
++        // relaunched intent deterministically boomerangs back onto the
++        // still-alive singleTask instance (startActivity is processed before
++        // finish), producing the infinite open/close loop. The relaunch has to
++        // happen HERE, before React boots, with finish ordered strictly before
++        // the delayed start so the foreign instance is already gone when the
++        // system routes the new intent.
++        if (!activity.isTaskRoot) {
++            Log.w("ExpoShareIntent", "share activity embedded in foreign task — relaunching into own task")
++            // keep the payload across the activity swap no matter what happens
++            ExpoShareIntentSingleton.intent = intent
++            ExpoShareIntentSingleton.isPending = true
++            val relaunch = Intent(intent).apply {
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            }
++            val context = activity.applicationContext ?: appContext
++            // finish FIRST, then start once the foreign instance is dismantled.
++            activity.finish()
++            Handler(Looper.getMainLooper()).postDelayed({
++                try {
++                    context.startActivity(relaunch)
++                } catch (e: Exception) {
++                    Log.w("ExpoShareIntent", "relaunch into own task failed", e)
++                }
++            }, 300)
++            return
++        }
++
++        if (!fromHistory) {
++            ExpoShareIntentSingleton.intent = activity.intent
+             ExpoShareIntentSingleton.isPending = true
+         }
+     }

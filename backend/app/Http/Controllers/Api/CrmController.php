@@ -750,7 +750,23 @@ class CrmController extends Controller
         $phoneNumber = $request->input('phone_number');
         $payload = [];
         if ($phoneNumber) {
-            $payload['phone_number'] = preg_replace('/\D/', '', $phoneNumber);
+            // The pairing code binds to THIS number's WhatsApp account — a
+            // local-format input (01024520482 or the bare 1024520482 we saw
+            // ship to the engine) registers the code for a nonexistent
+            // account and WhatsApp answers "Couldn't link device" on entry.
+            $normalized = \App\Services\CrmContactBook::normalizePhone($phoneNumber);
+            // Bare 10-digit Egyptian mobile (trunk 0 AND country code both
+            // dropped) — normalizePhone only repairs the 0XXXXXXXXXX shape.
+            if ($normalized !== null && strlen($normalized) === 10 && str_starts_with($normalized, '1')) {
+                $normalized = '20' . $normalized;
+            }
+            if (!$normalized || strlen($normalized) < 11) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'اكتب رقم الواتساب بالكود الدولي كاملًا بدون + — مثال: 201024520482',
+                ], 422);
+            }
+            $payload['phone_number'] = $normalized;
         }
 
         try {
@@ -3625,7 +3641,7 @@ class CrmController extends Controller
     {
         $request->validate([
             'conversation_id' => 'required|integer',
-            'type' => 'required|string|in:image,video,audio,voice,document',
+            'type' => 'required|string|in:image,video,audio,voice,document,sticker',
             'caption' => 'nullable|string',
             'session_id' => 'nullable|integer',
             // no |string — older app builds send the numeric row id here.
@@ -3804,6 +3820,29 @@ class CrmController extends Controller
         } elseif ($request->filled('media_url')) {
             $mediaUrl = $request->media_url;
             $base64Content = $mediaUrl;
+            $mediaPath = parse_url((string) $mediaUrl, PHP_URL_PATH) ?: '';
+            if (str_starts_with($mediaPath, '/storage/crm_media/')) {
+                $mediaName = basename($mediaPath);
+                if ($mediaName !== '' && !str_contains($mediaName, '..')) {
+                    foreach ([
+                        public_path('storage/crm_media/' . $mediaName),
+                        '/var/www/Wavixa/backend/public/storage/crm_media/' . $mediaName,
+                    ] as $candidate) {
+                        if (!is_file($candidate)) {
+                            continue;
+                        }
+                        $localFilePath = $candidate;
+                        $base64Content = null;
+                        if (!$mimeType) {
+                            $mimeType = $type === 'sticker' ? 'image/webp' : null;
+                        }
+                        if (!$fileSize) {
+                            $fileSize = (int) @filesize($candidate);
+                        }
+                        break;
+                    }
+                }
+            }
         } else {
             return response()->json(['success' => false, 'message' => 'يجب إرفاق ملف أو رابط وسائط'], 422);
         }
@@ -3855,7 +3894,7 @@ class CrmController extends Controller
                         'conversation_id' => $conversation->id,
                         'from' => $session->phone_number,
                         'to' => $dest,
-                        'message' => $caption ?: ($type === 'voice' ? '[تسجيل صوتي]' : '[' . $type . ']'),
+                        'message' => $caption ?: ($type === 'sticker' ? '' : ($type === 'voice' ? '[تسجيل صوتي]' : '[' . $type . ']')),
                         'message_type' => $type,
                         'message_id' => null,
                         'idempotency_key' => $idemKey,
@@ -6633,7 +6672,9 @@ class CrmController extends Controller
             'privacy' => 'nullable|array',
             'privacy.mode' => 'nullable|string|in:contacts,except,only',
             'privacy.list' => 'nullable|array|max:2000',
-            'file' => 'nullable|file|max:51200',
+            // 100MB — matches nginx client_max_body_size + fpm limits; a 30s
+            // HD clip segment from a phone camera can clear the old 50MB.
+            'file' => 'nullable|file|max:102400',
             'edit_spec' => 'nullable|string|max:200000',
             'mentions' => 'nullable|array|max:5',
             'mentions.*' => 'string|max:60',
@@ -7989,6 +8030,89 @@ class CrmController extends Controller
      * `before_id` pages backwards by the (timestamp,id) tuple — history-sync
      * rows can carry ids opposite to real time, same rule getMessages uses.
      */
+    /**
+     * The tenant's sticker library — auto-captured from sticker traffic plus
+     * manually favorited rows. The GET lazily folds the newest sticker
+     * messages into the library before listing, so the picker is always
+     * up-to-date without ingestion hooks.
+     */
+    public function getStickers(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $result = app(\App\Services\CrmStickerLibrary::class)->syncAndList($owner);
+        // Best-effort on-demand pull of the REAL phone-side sticker
+        // collection (SEND_RECENT_STICKER_BOOTSTRAP). Throttled — the answer
+        // streams back via whatsapp/stickers-sync within seconds and lands
+        // as favorites in the library.
+        $result['syncing'] = $this->maybePullStickerBootstrap($owner, false);
+        return response()->json($result);
+    }
+
+    /** Manual «sync my WhatsApp stickers» — the pull the user can force. */
+    public function syncStickers(Request $request)
+    {
+        $owner = $this->resolveOwner();
+        $fired = $this->maybePullStickerBootstrap($owner, true);
+        return response()->json([
+            'success' => $fired,
+            'syncing' => $fired,
+            'message' => $fired
+                ? 'جاري سحب ملصقاتك من الواتساب…'
+                : 'الجهاز غير متصل — افتح الواتساب على الموبايل وحاول تاني',
+        ], $fired ? 200 : 409);
+    }
+
+    /**
+     * Fire SEND_RECENT_STICKER_BOOTSTRAP at the primary phone through the
+     * engine. Auto calls are throttled to one per 30 minutes per owner —
+     * manual calls bypass the throttle. Returns true when a pull is now
+     * in flight.
+     */
+    private function maybePullStickerBootstrap(\App\Models\User $owner, bool $force): bool
+    {
+        $key = "sticker_bootstrap_pull_{$owner->id}";
+        if (!$force && \Illuminate\Support\Facades\Cache::get($key)) {
+            return false;
+        }
+        $session = WhatsAppSession::where('user_id', $owner->id)
+            ->where('status', 'connected')
+            ->latest('id')
+            ->first();
+        if (!$session) {
+            return false;
+        }
+        $token = $session->session_token ?: (string) $session->id;
+        try {
+            $res = $this->engineClient()->timeout(8)
+                ->post("{$this->engineUrl}/internal/stickers/sync", ['sessionId' => $token]);
+            if ((bool) ($res->json('success') ?? false)) {
+                \Illuminate\Support\Facades\Cache::put($key, 1, now()->addMinutes(30));
+                return true;
+            }
+        } catch (\Throwable $ignored) {}
+        return false;
+    }
+
+    /** «حفظ في الملصقات» from a chat bubble — pin the message's sticker. */
+    public function favoriteSticker(Request $request)
+    {
+        $request->validate(['message_id' => 'required|integer']);
+        $owner = $this->resolveOwner();
+        $sticker = app(\App\Services\CrmStickerLibrary::class)
+            ->favoriteFromMessage($owner, (int) $request->message_id);
+        if (!$sticker) {
+            return response()->json(['success' => false, 'message' => 'الملصق غير متاح'], 404);
+        }
+        return response()->json(['success' => true, 'sticker' => $sticker]);
+    }
+
+    public function deleteSticker(Request $request, int $id)
+    {
+        $owner = $this->resolveOwner();
+        $deleted = \App\Models\CrmSticker::where('owner_id', $owner->id)->where('id', $id)->delete();
+        return response()->json(['success' => (bool) $deleted]);
+    }
+
     public function getMediaLibrary(Request $request)
     {
         $user = $request->user();

@@ -74,7 +74,7 @@ export const ChatDark = {
   text: '#E9F1EE',
   textSub: '#A9C3B8',
   meta: '#8CAAA0',
-  link: '#7DD8BF', // mint — stays inside the family but still reads as a link
+  link: '#53BDEB', // WhatsApp blue — owner request 2026-12-19: links read blue, not mint
 };
 
 export const Spacing = {

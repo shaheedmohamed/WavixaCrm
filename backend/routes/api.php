@@ -62,6 +62,7 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/whatsapp/chat-archived', [\App\Http\Controllers\WhatsAppWebhookController::class, 'chatArchived']);
         Route::post('/whatsapp/chat-pinned', [\App\Http\Controllers\WhatsAppWebhookController::class, 'chatPinned']);
         Route::post('/whatsapp/history-sync', [\App\Http\Controllers\WhatsAppWebhookController::class, 'historySync']);
+        Route::post('/whatsapp/stickers-sync', [\App\Http\Controllers\WhatsAppWebhookController::class, 'stickersSync']);
         Route::post('/whatsapp/contacts-sync', [\App\Http\Controllers\WhatsAppWebhookController::class, 'contactsSync']);
         Route::post('/whatsapp/message-media', [\App\Http\Controllers\WhatsAppWebhookController::class, 'messageMedia']);
         Route::post('/whatsapp/chatstate', [\App\Http\Controllers\WhatsAppWebhookController::class, 'chatstate']);
@@ -177,6 +178,10 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/messages/{id}/star', [\App\Http\Controllers\Api\CrmController::class, 'toggleMessageStar']);
         Route::get('/starred-messages', [\App\Http\Controllers\Api\CrmController::class, 'getGlobalStarredMessages']);
         Route::get('/media-library', [\App\Http\Controllers\Api\CrmController::class, 'getMediaLibrary']);
+        Route::get('/stickers', [\App\Http\Controllers\Api\CrmController::class, 'getStickers']);
+        Route::post('/stickers/sync', [\App\Http\Controllers\Api\CrmController::class, 'syncStickers']);
+        Route::post('/stickers/from-message', [\App\Http\Controllers\Api\CrmController::class, 'favoriteSticker']);
+        Route::delete('/stickers/{id}', [\App\Http\Controllers\Api\CrmController::class, 'deleteSticker']);
         Route::get('/search/messages', [\App\Http\Controllers\Api\CrmController::class, 'searchMessages']);
         Route::get('/link-preview', [\App\Http\Controllers\Api\CrmController::class, 'linkPreview']);
         Route::get('/conversations/{id}/starred', [\App\Http\Controllers\Api\CrmController::class, 'getStarredMessages']);

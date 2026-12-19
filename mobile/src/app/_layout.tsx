@@ -14,6 +14,7 @@ import { CallScreen } from '../components/CallScreen';
 import { UpdateGate } from '../components/UpdateGate';
 import { ConnectionBanner } from '../components/ConnectionBanner';
 import { IncomingShareController } from '../components/IncomingShareController';
+import { LinkConfirmHost } from '../components/LinkConfirmHost';
 import { realtime, ownerIdFor } from '../services/realtime';
 import { chatCache } from '../services/chatCache';
 import { wallpaperPrefs } from '../services/wallpaperPrefs';
@@ -140,6 +141,7 @@ const RootShell: React.FC = () => {
       <UpdateGate />
       <ConnectionBanner />
       <IncomingShareController />
+      <LinkConfirmHost />
     </View>
   );
 };

@@ -42,6 +42,7 @@ import { statusMediaSrc, resolveUrl } from '../services/media';
 import { chatService } from '../services/chatService';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
 import { StatusViewersSheet } from './StatusViewersSheet';
+import { MessageText } from './MessageText';
 import { dirIcon, isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
@@ -77,6 +78,10 @@ interface StatusViewerProps {
     font?: number;
     media?: PendingMedia;
   }) => void;
+  // Hard-pause from the parent while an overlay (reshare composer, media
+  // editor) sits on top of the viewer — otherwise playback + auto-advance
+  // keep running underneath and the ring moves on as if still watched.
+  suspended?: boolean;
 }
 
 const fmtTime = (iso?: string | null): string => {
@@ -271,6 +276,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   onRequestNext,
   onForward,
   onReshare,
+  suspended = false,
 }) => {
   // The active ring — swaps when a finished ring hands over to the next
   // contact (WhatsApp's continuous playback).
@@ -298,6 +304,11 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   // Own-ring state — viewers sheet + item actions.
   const [viewersOpen, setViewersOpen] = useState(false);
+  // Any overlay — parent-driven suspension (reshare composer/editor) or the
+  // viewers sheet — freezes playback AND auto-advance, not just the long-press
+  // pause. Without this a reshared video kept sounding and the ring kept
+  // auto-advancing underneath the composer.
+  const playbackHalted = paused || suspended || viewersOpen;
   const [viewerCount, setViewerCount] = useState<number | null>(null);
 
   const current: StatusItem | undefined = items[index];
@@ -425,7 +436,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   });
   useEffect(() => {
     if (!visible || !current || isMediaTimed) return;
-    if (paused) {
+    if (playbackHalted) {
       cancelAnimation(progressSV);
       return;
     }
@@ -435,7 +446,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
       if (done) runOnJS(goNextRef.current)();
     });
     return () => cancelAnimation(progressSV);
-  }, [visible, current, paused, isMediaTimed, progressSV]);
+  }, [visible, current, playbackHalted, isMediaTimed, progressSV]);
 
   // Media progress lands on the shared value — zero React re-renders while
   // video/voice plays (the old setState-per-250ms was the "تقيلة" churn).
@@ -786,6 +797,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   const isText = current?.type === 'text' || (!uri && !!current?.body);
   const isVideo = current?.type === 'video';
   const isVoice = current?.type === 'voice' || current?.type === 'audio';
+  const mentionRefs = (current?.mentions || []).map((jid) => ({ jid }));
   const avatarUri = resolveUrl(activeGroup.poster_avatar);
   const name = activeGroup.poster_name || `+${activeGroup.poster_phone}`;
 
@@ -811,7 +823,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
           <StatusVideo
             key={`v-${current.id}`}
             uri={uri}
-            paused={paused}
+            paused={playbackHalted}
             onEnd={goNext}
             onProgress={onMediaProgress}
           />
@@ -819,7 +831,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
           <StatusVoice
             key={`a-${current.id}`}
             uri={uri}
-            paused={paused}
+            paused={playbackHalted}
             onEnd={goNext}
             onProgress={onMediaProgress}
           />
@@ -830,23 +842,11 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
             style={styles.media}
             contentFit="contain"
           />
-        ) : isText ? (
-          <View style={styles.center}>
-            <Text style={styles.textBody}>{current?.body || ''}</Text>
-          </View>
-        ) : (
+        ) : !isText ? (
           <View style={styles.center}>
             <ActivityIndicator color="#FFFFFF" />
           </View>
-        )}
-
-        {/* Caption stays visible on deleted statuses too — it's part of
-            the kept content, only the badge marks deletion. */}
-        {!isText && !!current?.body && (
-          <View style={styles.captionWrap}>
-            <Text style={styles.captionText}>{current.body}</Text>
-          </View>
-        )}
+        ) : null}
 
         {/* Tap zones — WhatsApp layout, never mirrored: RIGHT = next,
             LEFT = back. Capped below the header and above the reply bar
@@ -859,6 +859,20 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
         <GestureDetector gesture={tapNextGesture}>
           <View style={styles.tapNext} />
         </GestureDetector>
+
+        {/* Status text + caption sit ABOVE the nav zones so URLs are
+            tappable — box-none lets empty pixels fall through to next/prev
+            while a link piece claims its own tap (opens the browser). */}
+        {isText ? (
+          <View style={styles.textLayer} pointerEvents="box-none">
+            <MessageText text={current?.body || ''} style={styles.textBody} dark mentions={mentionRefs} />
+          </View>
+        ) : null}
+        {!isText && !!current?.body ? (
+          <View style={styles.captionWrap} pointerEvents="box-none">
+            <MessageText text={current.body} style={styles.captionText} dark mentions={mentionRefs} />
+          </View>
+        ) : null}
 
         {/* Double-tap ❤️ burst — center-screen pop driven by heartSV. */}
         <ReAnimated.View pointerEvents="none" style={[styles.heartBurst, heartStyle]}>
@@ -1053,6 +1067,17 @@ const baseStyles = StyleSheet.create({
   },
   center: {
     flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  textLayer: {
+    // absoluteFillObject is gone from this RN version's types — same thing spelled out.
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,

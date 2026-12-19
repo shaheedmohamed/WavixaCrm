@@ -299,6 +299,16 @@ export interface StarredMessageItem {
 // `sent_by` carries the teammate who sent an outgoing row; null there means
 // it went out from the WhatsApp app itself. Incoming rows attribute through
 // sender_name / the conversation contact.
+export interface StickerItem {
+  id: number;
+  media_url: string;
+  width?: number | null;
+  height?: number | null;
+  is_animated?: boolean;
+  favorite?: boolean;
+  last_used_at?: string | null;
+}
+
 export type MediaLibraryKind = 'media' | 'docs' | 'links';
 
 export interface MediaLibraryItem extends Message {

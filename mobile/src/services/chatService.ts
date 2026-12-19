@@ -16,6 +16,7 @@ import {
   ConversationNote,
   MediaLibraryItem,
   MediaLibraryKind,
+  StickerItem,
 } from '../types/crm';
 
 export interface ConversationsParams {
@@ -557,6 +558,42 @@ export const chatService = {
     return response.data;
   },
 
+  // ---- sticker library (picker + favorites) ----
+
+  async getStickers(): Promise<{ success: boolean; stickers: StickerItem[]; syncing?: boolean }> {
+    const response = await apiClient.get('/crm/stickers');
+    return response.data;
+  },
+
+  async favoriteSticker(messageId: number) {
+    const response = await apiClient.post('/crm/stickers/from-message', { message_id: messageId });
+    return response.data;
+  },
+
+  async deleteSticker(id: number) {
+    const response = await apiClient.delete(`/crm/stickers/${id}`);
+    return response.data;
+  },
+
+  // Stickers resend the SERVER-side file — the library entry already lives in
+  // crm_media, so no upload round-trip: the backend resolves media_url to a
+  // local path and hands the engine a localFilePath.
+  async sendSticker(
+    conversationId: number,
+    sticker: StickerItem,
+    options: { clientRef?: string; replyToId?: string | null; sessionId?: number } = {}
+  ) {
+    const response = await apiClient.post('/crm/messages/send-media', {
+      conversation_id: conversationId,
+      type: 'sticker',
+      media_url: sticker.media_url,
+      client_ref: options.clientRef,
+      reply_to_id: options.replyToId ?? undefined,
+      session_id: options.sessionId,
+    });
+    return response.data;
+  },
+
   // Full story list for one poster — archived/truncated rings lazy-load
   // through here; pass { mine: true } for the owner's own stories or
   // { status_id } to fetch a single row (status-reply quote deep link).
@@ -633,8 +670,14 @@ export const chatService = {
       type: opts.file.mimeType || 'application/octet-stream',
     });
     const response = await apiClient.post('/crm/statuses', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: 180000,
+      // 'Connection: close' — a retried upload must not reuse the keep-alive
+      // socket a previous attempt died on (nginx 408 mid-upload leaves the
+      // stream desynced; the next request on it 400s instantly).
+      headers: { 'Content-Type': 'multipart/form-data', Connection: 'close' },
+      // Big video uploads on mobile data can legitimately take minutes —
+      // a tight timeout was the top cause of «الحالة بتفشل». The outbox
+      // queue + progress make a long wait survivable.
+      timeout: 600000,
       onUploadProgress: (progressEvent) => {
         if (!opts.onUploadProgress) return;
         const total = progressEvent.total ?? 0;

@@ -5,6 +5,9 @@ import { t } from './i18n';
 // Turn a backend-relative path (/storage/..., /api/...) into an absolute URL.
 export const resolveUrl = (url?: string | null): string | null => {
   if (!url) return null;
+  // Local/device schemes — pending-outbox thumbnails and staged files must
+  // never get the CRM host prepended.
+  if (/^(file|content|data|ph|assets?):/i.test(url)) return url;
   if (/^https?:\/\//i.test(url)) return url;
   return `${Config.CRM_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 };

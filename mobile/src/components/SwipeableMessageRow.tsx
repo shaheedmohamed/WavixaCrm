@@ -155,14 +155,14 @@ const SwipeableMessageRowComponent: React.FC<SwipeableMessageRowProps> = ({
         pointerEvents="none"
         style={[styles.replyBadge, styles.replyBadgeLeft, leftBadgeStyle, dark && styles.replyBadgeDark]}
       >
-        <Ionicons name="arrow-undo" size={16} color={dark ? ChatDark.link : Colors.primaryDark} />
+        <Ionicons name="arrow-undo" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
       </Animated.View>
 
       <Animated.View
         pointerEvents="none"
         style={[styles.replyBadge, styles.replyBadgeRight, rightBadgeStyle, dark && styles.replyBadgeDark]}
       >
-        <Ionicons name="arrow-undo" size={16} color={dark ? ChatDark.link : Colors.primaryDark} />
+        <Ionicons name="arrow-undo" size={16} color={dark ? '#00A884' : Colors.primaryDark} />
       </Animated.View>
 
       <GestureDetector gesture={pan}>

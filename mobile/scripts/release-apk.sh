@@ -89,6 +89,20 @@ PUBLISH_ARGS=("$DEST")
 [[ -n "$NOTES" ]] && PUBLISH_ARGS+=(--notes="$NOTES")
 php "$ARTISAN" crm:apk-publish "${PUBLISH_ARGS[@]}" "${EXTRA_ARGS[@]}"
 
+# Retention — keep ONLY the newest 4 versioned releases (owner rule
+# 2026-12-19). Each versioned APK is ~150MB and devices only ever pull the
+# latest, so older archives are pure disk weight (they filled the server
+# once already). The always-latest pointers (wavixa-latest.apk /
+# carebot-latest.apk) don't match the wavixa-v* glob and are never touched.
+KEEP=4
+mapfile -t ALL_VCS < <(ls "$APK_DIR"/wavixa-v*.apk 2>/dev/null | grep -oP 'wavixa-v\K[0-9]+' | sort -rn | uniq)
+if (( ${#ALL_VCS[@]} > KEEP )); then
+  for OLD_VC in "${ALL_VCS[@]:$KEEP}"; do
+    rm -f "$APK_DIR"/wavixa-v"${OLD_VC}"-*.apk
+    echo "==> retention: dropped v$OLD_VC artifacts (keeping newest $KEEP releases)"
+  done
+fi
+
 # Only reached when publish succeeded — bump for the next release.
 NEXT_VC=$((VC + 1))
 if [[ -n "$NAME_OVERRIDE" ]]; then
