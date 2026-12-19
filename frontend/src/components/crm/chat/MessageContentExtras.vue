@@ -9,45 +9,45 @@
       <div class="flex-1 min-w-0 px-2 py-1.5">
         <div class="flex items-center gap-1 text-[11px] font-bold text-[#25d366]">
           <span>◉</span>
-          <span>{{ statusQuote.is_mine ? 'حالتي' : 'الحالة' }}<template v-if="statusQuote.deleted_at"> · محذوفة</template></span>
+          <span>{{ statusQuote.is_mine ? 'حالتي' : 'الحالة' }}<template v-if="statusQuote.deleted_at"> {{ $tl('· محذوفة') }}</template></span>
         </div>
-        <div class="truncate text-xs text-[#dfe5e8] mt-0.5">{{ statusQuoteText }}</div>
+        <div class="truncate text-xs text-[var(--wa-text)] mt-0.5">{{ statusQuoteText }}</div>
       </div>
-      <div class="w-14 h-14 shrink-0 bg-[#374248] flex items-center justify-center text-lg text-[#aebac1]">
+      <div class="w-14 h-14 shrink-0 bg-[var(--wa-hairline)] flex items-center justify-center text-lg text-[var(--wa-text-sub)]">
         <img v-if="statusQuoteThumb" :src="statusQuoteThumb" class="w-full h-full object-cover" />
         <span v-else>{{ statusQuoteIcon }}</span>
       </div>
     </button>
 
-    <div v-if="message?.is_view_once" class="mb-1 flex items-center gap-1 text-[11px] font-bold" :class="outgoing ? 'text-[#b8e6d5]' : 'text-[#8696a0]'">
+    <div v-if="message?.is_view_once" class="mb-1 flex items-center gap-1 text-[11px] font-bold" :class="outgoing ? 'text-[#b8e6d5]' : 'text-[var(--wa-meta)]'">
       <span class="inline-flex w-4 h-4 rounded-full border border-current items-center justify-center text-[9px]">1</span>
-      <span>صورة تُعرض مرة واحدة</span>
+      <span>{{ $tl('صورة تُعرض مرة واحدة') }}</span>
     </div>
 
     <div v-if="isPoll" class="mb-1.5 rounded-xl bg-black/20 border border-white/5 p-2.5 min-w-[230px] max-w-[330px]">
-      <div class="flex items-center gap-1.5 text-[11px] font-bold text-[#8696a0] mb-1">
-        <span class="text-[#00a884]">📊</span><span>استطلاع رأي</span>
+      <div class="flex items-center gap-1.5 text-[11px] font-bold text-[var(--wa-meta)] mb-1">
+        <span class="text-[#00a884]">📊</span><span>{{ $tl('استطلاع رأي') }}</span>
       </div>
-      <div class="text-sm font-bold text-[#e9edef] leading-5 mb-2">{{ poll?.name || message.message || 'استطلاع رأي' }}</div>
+      <div class="text-sm font-bold text-[var(--wa-text)] leading-5 mb-2">{{ poll?.name || message.message || 'استطلاع رأي' }}</div>
       <div class="space-y-1.5">
         <div v-for="(opt, i) in pollOptions" :key="i" class="flex items-center gap-2 rounded-lg bg-white/5 px-2.5 py-2">
-          <span class="w-3.5 h-3.5 rounded-full border border-[#8696a0] shrink-0"></span>
-          <span class="text-[13px] text-[#dfe5e8]">{{ opt }}</span>
+          <span class="w-3.5 h-3.5 rounded-full border border-[var(--wa-meta)] shrink-0"></span>
+          <span class="text-[13px] text-[var(--wa-text)]">{{ opt }}</span>
         </div>
       </div>
-      <div v-if="poll?.selectableCount > 1" class="text-[11px] text-[#8696a0] mt-2">اختيار {{ poll.selectableCount }} إجابات</div>
+      <div v-if="poll?.selectableCount > 1" class="text-[11px] text-[var(--wa-meta)] mt-2">اختيار {{ poll.selectableCount }} إجابات</div>
     </div>
 
     <div v-else-if="isEvent" class="mb-1.5 rounded-xl bg-black/20 border border-white/5 p-2.5 min-w-[230px] max-w-[330px]">
-      <div class="flex items-center gap-1.5 text-[11px] font-bold text-[#8696a0] mb-1">
+      <div class="flex items-center gap-1.5 text-[11px] font-bold text-[var(--wa-meta)] mb-1">
         <span class="text-[#00a884]">📅</span><span>{{ event?.isCanceled ? 'حدث — أُلغي' : 'حدث' }}</span>
       </div>
-      <div class="text-sm font-bold text-[#e9edef] leading-5" :class="{ 'line-through opacity-70': event?.isCanceled }">{{ event?.name || message.message || 'حدث' }}</div>
-      <div v-if="event?.description" class="text-xs text-[#aebac1] mt-1 leading-5">{{ event.description }}</div>
-      <div v-if="event?.startTime" class="text-xs text-[#8696a0] mt-1.5">
+      <div class="text-sm font-bold text-[var(--wa-text)] leading-5" :class="{ 'line-through opacity-70': event?.isCanceled }">{{ event?.name || message.message || 'حدث' }}</div>
+      <div v-if="event?.description" class="text-xs text-[var(--wa-text-sub)] mt-1 leading-5">{{ event.description }}</div>
+      <div v-if="event?.startTime" class="text-xs text-[var(--wa-meta)] mt-1.5">
         📅 {{ formatUnix(event.startTime) }}<template v-if="event.endTime"> — {{ formatUnix(event.endTime) }}</template>
       </div>
-      <div v-if="event?.locationName" class="text-xs text-[#8696a0] mt-1">📍 {{ event.locationName }}</div>
+      <div v-if="event?.locationName" class="text-xs text-[var(--wa-meta)] mt-1">📍 {{ event.locationName }}</div>
     </div>
 
     <component
@@ -59,12 +59,12 @@
       class="mb-1.5 block rounded-xl bg-black/20 border border-white/5 p-2.5 min-w-[230px] max-w-[330px] hover:bg-black/25 transition-colors"
       @click.stop
     >
-      <div class="flex items-center gap-1.5 text-[11px] font-bold text-[#8696a0] mb-1">
-        <span class="text-[#00a884]">👥</span><span>دعوة مجموعة</span>
+      <div class="flex items-center gap-1.5 text-[11px] font-bold text-[var(--wa-meta)] mb-1">
+        <span class="text-[#00a884]">👥</span><span>{{ $tl('دعوة مجموعة') }}</span>
       </div>
-      <div class="text-sm font-bold text-[#e9edef] leading-5">{{ invite?.groupName || message.message || 'دعوة مجموعة' }}</div>
-      <div v-if="invite?.caption" class="text-xs text-[#aebac1] mt-1 leading-5">{{ invite.caption }}</div>
-      <div v-if="inviteLink" class="text-xs font-bold text-[#53bdeb] mt-2">اضغط لفتح الدعوة</div>
+      <div class="text-sm font-bold text-[var(--wa-text)] leading-5">{{ invite?.groupName || message.message || 'دعوة مجموعة' }}</div>
+      <div v-if="invite?.caption" class="text-xs text-[var(--wa-text-sub)] mt-1 leading-5">{{ invite.caption }}</div>
+      <div v-if="inviteLink" class="text-xs font-bold text-[var(--wa-link)] mt-2">{{ $tl('اضغط لفتح الدعوة') }}</div>
     </component>
 
     <LinkPreviewCard v-if="showLinkPreview" :text="message.message" :outgoing="outgoing" />

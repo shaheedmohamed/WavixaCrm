@@ -24,7 +24,13 @@ class CrmSendScheduled extends Command
     public function handle(): int
     {
         $engineUrl = rtrim((string) env('WHATSAPP_SERVICE_URL', 'http://127.0.0.1:3005'), '/');
-        $apiKey = env('WHATSAPP_API_KEY');
+        // Canonical key path — config is CACHED in production, and Laravel
+        // skips loading .env entirely once it is, so bare env() returns
+        // null here and every send 401s («Invalid service authentication
+        // secret»). This is what silently killed scheduled messages since
+        // the feature shipped (first failure was env('WHATSAPP_API_KEY'),
+        // a variable that never existed at all).
+        $apiKey = config('services.whatsapp.api_key', env('WHATSAPP_SERVICE_API_KEY'));
 
         $due = CrmScheduledMessage::where('status', 'pending')
             ->where('send_at', '<=', now())

@@ -1,33 +1,33 @@
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[126] bg-black/55 flex items-end md:items-center justify-center p-0 md:p-6" dir="rtl" @click.self="$emit('close')">
-      <div class="w-full md:max-w-md bg-[#202c33] border border-[#2a3942] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden">
-        <div class="px-4 py-4 border-b border-[#2a3942] flex items-center gap-3">
+    <div class="fixed inset-0 z-[126] bg-black/55 flex items-end md:items-center justify-center p-0 md:p-6" @click.self="$emit('close')">
+      <div class="w-full md:max-w-md bg-[var(--wa-elev)] border border-[var(--wa-hairline)] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden">
+        <div class="px-4 py-4 border-b border-[var(--wa-hairline)] flex items-center gap-3">
           <div class="w-11 h-11 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
             <img v-if="avatar" :src="avatar" class="w-full h-full object-cover" />
             <span v-else>{{ initial }}</span>
           </div>
           <div class="flex-1 min-w-0">
-            <h3 class="font-bold text-[#e9edef] truncate">{{ title }}</h3>
-            <p class="text-xs text-[#8696a0] truncate">{{ isSnoozed ? 'مؤجلة حتى ' + snoozeLabel : 'هتختفي من قائمة الشاتات وترجع لوحدها' }}</p>
+            <h3 class="font-bold text-[var(--wa-text)] truncate">{{ title }}</h3>
+            <p class="text-xs text-[var(--wa-meta)] truncate">{{ isSnoozed ? 'مؤجلة حتى ' + snoozeLabel : 'هتختفي من قائمة الشاتات وترجع لوحدها' }}</p>
           </div>
-          <button class="w-8 h-8 rounded-full hover:bg-[#374248] text-[#8696a0]" @click="$emit('close')">✕</button>
+          <button class="w-8 h-8 rounded-full hover:bg-[var(--wa-hairline)] text-[var(--wa-meta)]" @click="$emit('close')">✕</button>
         </div>
         <div class="p-4">
-          <h4 class="text-sm font-bold text-[#e9edef] mb-3">ذكّرني بالمحادثة دي بعد...</h4>
+          <h4 class="text-sm font-bold text-[var(--wa-text)] mb-3">{{ $tl('ذكّرني بالمحادثة دي بعد...') }}</h4>
           <div class="space-y-2">
-            <button v-for="opt in presets" :key="opt.label" class="w-full flex items-center gap-3 rounded-xl bg-[#18242b] hover:bg-[#25343d] border border-[#2a3942] px-3 py-3 text-right transition-colors" @click="pick(opt.minutes)">
+            <button v-for="opt in presets" :key="opt.label" class="w-full flex items-center gap-3 rounded-xl bg-[var(--wa-surface)] hover:bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] px-3 py-3 text-right transition-colors" @click="pick(opt.minutes)">
               <span class="w-9 h-9 rounded-full bg-indigo-500/15 text-indigo-300 flex items-center justify-center">⏰</span>
               <span class="flex-1">
-                <span class="block text-sm font-bold text-[#e9edef]">{{ opt.label }}</span>
-                <span class="block text-xs text-[#8696a0] mt-0.5">{{ opt.sub }}</span>
+                <span class="block text-sm font-bold text-[var(--wa-text)]">{{ opt.label }}</span>
+                <span class="block text-xs text-[var(--wa-meta)] mt-0.5">{{ opt.sub }}</span>
               </span>
             </button>
             <button v-if="isSnoozed" class="w-full flex items-center gap-3 rounded-xl bg-red-500/10 hover:bg-red-500/15 border border-red-400/25 px-3 py-3 text-right transition-colors" @click="pick(null)">
               <span class="w-9 h-9 rounded-full bg-red-500/15 text-red-300 flex items-center justify-center">⏰</span>
               <span class="flex-1">
-                <span class="block text-sm font-bold text-red-300">إلغاء التأجيل</span>
-                <span class="block text-xs text-[#8696a0] mt-0.5">ترجع المحادثة للقائمة فوراً</span>
+                <span class="block text-sm font-bold text-red-300">{{ $tl('إلغاء التأجيل') }}</span>
+                <span class="block text-xs text-[var(--wa-meta)] mt-0.5">{{ $tl('ترجع المحادثة للقائمة فوراً') }}</span>
               </span>
             </button>
           </div>

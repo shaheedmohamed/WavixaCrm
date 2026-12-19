@@ -125,12 +125,17 @@ export const StatusViewersSheet: React.FC<{
             keyExtractor={(v) => v.viewer_phone}
             renderItem={({ item: v }) => (
               <View style={styles.row}>
-                <View style={[styles.avatar, dark && { backgroundColor: ChatDark.surfaceAlt }]}>
-                  {v.avatar ? (
-                    <Image source={{ uri: resolveUrl(v.avatar) ?? undefined }} style={styles.avatarImg} />
-                  ) : (
-                    <Ionicons name="person" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
-                  )}
+                <View>
+                  <View style={[styles.avatar, dark && { backgroundColor: ChatDark.surfaceAlt }]}>
+                    {v.avatar ? (
+                      <Image source={{ uri: resolveUrl(v.avatar) ?? undefined }} style={styles.avatarImg} />
+                    ) : (
+                      <Ionicons name="person" size={18} color={dark ? ChatDark.meta : '#8696A0'} />
+                    )}
+                  </View>
+                  {v.reaction || v.liked_at ? (
+                    <Text style={styles.reactionBadge}>{v.reaction || '❤️'}</Text>
+                  ) : null}
                 </View>
                 <View style={styles.rowText}>
                   <Text style={[styles.name, dark && { color: ChatDark.text }]} numberOfLines={1}>
@@ -140,9 +145,6 @@ export const StatusViewersSheet: React.FC<{
                     {fmtTime(v.viewed_at)}
                   </Text>
                 </View>
-                {v.reaction || v.liked_at ? (
-                  <Text style={styles.reaction}>{v.reaction || '❤️'}</Text>
-                ) : null}
               </View>
             )}
           />
@@ -189,5 +191,12 @@ const baseStyles = StyleSheet.create({
   rowText: { flex: 1, alignItems: 'flex-end' },
   name: { fontSize: 15, fontWeight: '600', color: '#111B21' },
   time: { fontSize: 12.5, color: '#8696A0', marginTop: 1 },
-  reaction: { fontSize: 20 },
+  // Emoji badge overlapped on the avatar's lower corner — how WhatsApp
+  // marks a reactor inside the viewers list.
+  reactionBadge: {
+    position: 'absolute',
+    bottom: -3,
+    end: -5,
+    fontSize: 15,
+  },
 });

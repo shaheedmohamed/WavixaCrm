@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { ActivityIndicator, View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
@@ -245,6 +245,10 @@ const RingFace: React.FC<{
               <Text style={styles.pendingBadgeText}>!</Text>
             ) : pending.state === 'queued' ? (
               <Ionicons name="time" size={13} color="#FFFFFF" />
+            ) : pending.pct >= 100 ? (
+              // 100% = bytes sent, server still posting — a spinner reads
+              // honest where a frozen "100%" reads stuck.
+              <ActivityIndicator size={14} color="#FFFFFF" />
             ) : (
               <Text style={styles.pendingBadgeText}>
                 {pending.pct > 0 ? `${pending.pct}%` : ''}

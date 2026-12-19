@@ -1,25 +1,25 @@
 <template>
-  <div class="h-full flex flex-col bg-[#111b21] text-[#e9edef]" dir="rtl">
+  <div class="h-full flex flex-col bg-[var(--wa-bg)] text-[var(--wa-text)]">
     <!-- Header -->
-    <header class="shrink-0 bg-[#202c33] border-b border-[#2a3942] px-4 py-3 flex items-center gap-3">
+    <header class="shrink-0 bg-[var(--wa-elev)] border-b border-[var(--wa-hairline)] px-4 py-3 flex items-center gap-3">
       <div class="w-10 h-10 rounded-xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
       </div>
       <div class="flex-1">
-        <h1 class="font-bold text-lg">مكتبة الوسائط</h1>
-        <p class="text-xs text-[#8696a0]">كل الصور والفيديوهات والمستندات والروابط من كل المحادثات</p>
+        <h1 class="font-bold text-lg">{{ $tl('مكتبة الوسائط') }}</h1>
+        <p class="text-xs text-[var(--wa-meta)]">{{ $tl('كل الصور والفيديوهات والمستندات والروابط من كل المحادثات') }}</p>
       </div>
-      <button v-if="selected.size" @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:bg-[#2a3942]">إلغاء التحديد</button>
+      <button v-if="selected.size" @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[var(--wa-text-sub)] hover:bg-[var(--wa-hairline)]">{{ $tl('إلغاء التحديد') }}</button>
     </header>
 
     <!-- Tabs -->
-    <div class="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-[#18242b] border-b border-[#2a3942]">
+    <div class="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-[var(--wa-surface)] border-b border-[var(--wa-hairline)]">
       <button
         v-for="tb in tabs"
         :key="tb.key"
         @click="switchTab(tb.key)"
         class="px-4 py-1.5 rounded-full text-sm font-bold transition-colors flex items-center gap-1.5"
-        :class="kind === tb.key ? 'bg-[#00a884] text-[#111b21]' : 'bg-[#25343d] text-[#aebac1] hover:text-white'"
+        :class="kind === tb.key ? 'bg-[#00a884] text-[var(--wa-bg)]' : 'bg-[var(--wa-surface-alt)] text-[var(--wa-text-sub)] hover:text-white'"
       >
         <span v-html="tb.icon" class="[&>svg]:w-4 [&>svg]:h-4"></span>
         {{ tb.label }}
@@ -28,32 +28,32 @@
 
     <!-- Content -->
     <div ref="scrollEl" class="flex-1 overflow-y-auto p-3" @scroll.passive="onScroll">
-      <div v-if="loading && !items.length" class="p-16 flex flex-col items-center gap-3 text-sm text-[#8696a0]">
+      <div v-if="loading && !items.length" class="p-16 flex flex-col items-center gap-3 text-sm text-[var(--wa-meta)]">
         <span class="wx-spinner w-7 h-7"></span>
-        جاري تحميل المكتبة…
+        {{ $tl('جاري تحميل المكتبة…') }}
       </div>
 
       <div v-else-if="!items.length" class="p-16 flex flex-col items-center gap-2 text-center">
-        <div class="w-16 h-16 rounded-full bg-[#202c33] flex items-center justify-center text-[#8696a0] text-2xl mb-1">🗂️</div>
-        <p class="font-bold">لا يوجد محتوى هنا بعد</p>
-        <p class="text-xs text-[#8696a0]">{{ kind === 'media' ? 'الصور والفيديوهات المتبادلة هتظهر هنا' : kind === 'docs' ? 'المستندات والملفات الصوتية هتظهر هنا' : 'الروابط المتبادلة في المحادثات هتظهر هنا' }}</p>
+        <div class="w-16 h-16 rounded-full bg-[var(--wa-elev)] flex items-center justify-center text-[var(--wa-meta)] text-2xl mb-1">🗂️</div>
+        <p class="font-bold">{{ $tl('لا يوجد محتوى هنا بعد') }}</p>
+        <p class="text-xs text-[var(--wa-meta)]">{{ kind === 'media' ? 'الصور والفيديوهات المتبادلة هتظهر هنا' : kind === 'docs' ? 'المستندات والملفات الصوتية هتظهر هنا' : 'الروابط المتبادلة في المحادثات هتظهر هنا' }}</p>
       </div>
 
       <!-- Media grid grouped by day -->
       <template v-else-if="kind === 'media'">
         <div v-for="sec in mediaSections" :key="sec.key" class="mb-4">
-          <h3 class="text-xs font-bold text-[#8696a0] mb-2 sticky top-0 bg-[#111b21]/95 py-1 z-10">{{ sec.title }}</h3>
+          <h3 class="text-xs font-bold text-[var(--wa-meta)] mb-2 sticky top-0 bg-[rgb(var(--wa-bg-rgb)/0.95)] py-1 z-10">{{ sec.title }}</h3>
           <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5">
             <div
               v-for="m in sec.items"
               :key="m.id"
-              class="relative aspect-square rounded-lg overflow-hidden cursor-pointer group bg-[#202c33]"
+              class="relative aspect-square rounded-lg overflow-hidden cursor-pointer group bg-[var(--wa-elev)]"
               :class="selected.has(m.id) ? 'ring-2 ring-[#00a884]' : ''"
               @click="onItemClick(m)"
               @contextmenu.prevent="toggleSelect(m)"
             >
               <img v-if="thumbFor(m)" :src="thumbFor(m)" class="w-full h-full object-cover" loading="lazy" alt="" />
-              <div v-else class="w-full h-full flex items-center justify-center text-[#8696a0]">
+              <div v-else class="w-full h-full flex items-center justify-center text-[var(--wa-meta)]">
                 <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
               </div>
               <span v-if="m.message_type === 'video'" class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] flex items-center gap-1">
@@ -62,11 +62,11 @@
               <span v-if="m.revoked_at" class="absolute top-1 right-1 text-[10px]">🚫</span>
               <!-- Sender strip -->
               <div class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/75 to-transparent px-1.5 pt-4 pb-1 flex items-center gap-1">
-                <span class="text-[9px] text-white/90 truncate">{{ senderLabel(m) }}</span>
+                <span class="text-[9px] text-[var(--wa-text)]/90 truncate">{{ senderLabel(m) }}</span>
               </div>
               <!-- selection check -->
               <div v-if="selected.has(m.id)" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#00a884] flex items-center justify-center">
-                <svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                <svg class="w-3 h-3 text-[var(--wa-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
               </div>
             </div>
           </div>
@@ -76,12 +76,12 @@
       <!-- Docs / links rows grouped by day -->
       <template v-else>
         <div v-for="sec in mediaSections" :key="sec.key" class="mb-4">
-          <h3 class="text-xs font-bold text-[#8696a0] mb-1.5 sticky top-0 bg-[#111b21]/95 py-1 z-10">{{ sec.title }}</h3>
+          <h3 class="text-xs font-bold text-[var(--wa-meta)] mb-1.5 sticky top-0 bg-[rgb(var(--wa-bg-rgb)/0.95)] py-1 z-10">{{ sec.title }}</h3>
           <div class="space-y-1">
             <div
               v-for="m in sec.items"
               :key="m.id"
-              class="flex items-center gap-3 rounded-xl bg-[#18242b] hover:bg-[#202c33] border border-transparent px-3 py-2.5 cursor-pointer transition-colors"
+              class="flex items-center gap-3 rounded-xl bg-[var(--wa-surface)] hover:bg-[var(--wa-elev)] border border-transparent px-3 py-2.5 cursor-pointer transition-colors"
               :class="selected.has(m.id) ? 'border-[#00a884]/60 bg-[#1f3d33]' : ''"
               @click="onItemClick(m)"
               @contextmenu.prevent="toggleSelect(m)"
@@ -89,8 +89,8 @@
               <!-- doc icon or link icon -->
               <template v-if="kind === 'docs'">
                 <div class="w-11 h-12 rounded-lg flex flex-col items-center justify-center shrink-0" :style="{ backgroundColor: docInfo(m).color }">
-                  <svg class="w-5 h-5 text-white/95" viewBox="0 0 24 24" fill="currentColor"><path d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6zm7 1.5L18.5 9H13V3.5z"/></svg>
-                  <span class="text-[7px] font-black text-white leading-none mt-0.5 px-0.5 truncate w-full text-center">{{ docInfo(m).ext }}</span>
+                  <svg class="w-5 h-5 text-[var(--wa-text)]/95" viewBox="0 0 24 24" fill="currentColor"><path d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6zm7 1.5L18.5 9H13V3.5z"/></svg>
+                  <span class="text-[7px] font-black text-[var(--wa-text)] leading-none mt-0.5 px-0.5 truncate w-full text-center">{{ docInfo(m).ext }}</span>
                 </div>
               </template>
               <div v-else class="w-10 h-10 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center shrink-0">
@@ -99,11 +99,11 @@
 
               <div class="flex-1 min-w-0">
                 <p class="text-sm font-bold truncate">{{ kind === 'docs' ? docInfo(m).fileName : linkTitle(m) }}</p>
-                <p class="text-[11px] text-[#8696a0] truncate mt-0.5">
+                <p class="text-[11px] text-[var(--wa-meta)] truncate mt-0.5">
                   <template v-if="kind === 'docs'">{{ docInfo(m).sub }}<template v-if="m.media_caption"> · {{ m.media_caption }}</template></template>
                   <template v-else>{{ firstUrl(m) }}</template>
                 </p>
-                <div class="flex items-center gap-2 mt-1 text-[10px] text-[#8696a0]">
+                <div class="flex items-center gap-2 mt-1 text-[10px] text-[var(--wa-meta)]">
                   <span class="flex items-center gap-0.5">
                     <span v-if="m.direction === 'outgoing'">↑</span><span v-else>↓</span>
                     {{ senderLabel(m) }}
@@ -116,11 +116,11 @@
               </div>
 
               <div class="flex items-center gap-1 shrink-0">
-                <button v-if="isFileItem(m)" @click.stop="downloadItem(m)" class="p-2 rounded-full text-[#8696a0] hover:text-[#00a884] hover:bg-[#2a3942]" title="تحميل">
+                <button v-if="isFileItem(m)" @click.stop="downloadItem(m)" class="p-2 rounded-full text-[var(--wa-meta)] hover:text-[#00a884] hover:bg-[var(--wa-hairline)]" :title="$tl('تحميل')">
                   <svg class="w-4.5 h-4.5 w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
                 </button>
                 <div v-if="selected.has(m.id)" class="w-5 h-5 rounded-full bg-[#00a884] flex items-center justify-center">
-                  <svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                  <svg class="w-3 h-3 text-[var(--wa-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
                 </div>
               </div>
             </div>
@@ -131,17 +131,17 @@
       <!-- footer -->
       <div class="py-6 text-center">
         <span v-if="loadingMore" class="wx-spinner w-6 h-6 inline-block"></span>
-        <p v-else-if="hasMore" class="text-xs text-[#8696a0]">اسحب للأسفل لتحميل المزيد</p>
-        <p v-else-if="items.length" class="text-xs text-[#8696a0]">وصلت لنهاية الوسائط المتاحة</p>
+        <p v-else-if="hasMore" class="text-xs text-[var(--wa-meta)]">{{ $tl('اسحب للأسفل لتحميل المزيد') }}</p>
+        <p v-else-if="items.length" class="text-xs text-[var(--wa-meta)]">{{ $tl('وصلت لنهاية الوسائط المتاحة') }}</p>
       </div>
     </div>
 
     <!-- Selection action bar -->
-    <div v-if="selected.size" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-2xl bg-[#25343d] border border-[#30424c] shadow-2xl px-4 py-2.5">
+    <div v-if="selected.size" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-2xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl px-4 py-2.5">
       <span class="text-sm font-bold">{{ selected.size }} محدد</span>
-      <button @click="forwardSelected" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-[#111b21] text-sm font-bold">تمرير</button>
-      <button @click="downloadSelected" class="px-3 py-1.5 rounded-lg text-sm text-sky-300 hover:bg-sky-400/10">تحميل الكل</button>
-      <button @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:text-white">إلغاء</button>
+      <button @click="forwardSelected" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-[var(--wa-bg)] text-sm font-bold">{{ $tl('تمرير') }}</button>
+      <button @click="downloadSelected" class="px-3 py-1.5 rounded-lg text-sm text-sky-300 hover:bg-sky-400/10">{{ $tl('تحميل الكل') }}</button>
+      <button @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[var(--wa-text-sub)] hover:text-[var(--wa-text)]">{{ $tl('إلغاء') }}</button>
     </div>
 
     <!-- Lightbox viewer -->
@@ -149,14 +149,14 @@
       <div class="flex items-center justify-between px-4 py-3 bg-black/60">
         <div class="min-w-0">
           <p class="text-sm font-bold truncate">{{ convTitle(viewerItem.conversation) }}</p>
-          <p class="text-[11px] text-white/60">{{ senderLabel(viewerItem) }} · {{ formatDayTime(viewerItem.timestamp) }}</p>
+          <p class="text-[11px] text-[var(--wa-text)]/60">{{ senderLabel(viewerItem) }} · {{ formatDayTime(viewerItem.timestamp) }}</p>
         </div>
         <div class="flex items-center gap-1">
-          <button @click="openInChat(viewerItem)" class="px-3 py-1.5 rounded-lg bg-[#00a884]/20 text-[#00a884] text-xs font-bold hover:bg-[#00a884]/30">فتح في المحادثة</button>
-          <button v-if="isFileItem(viewerItem)" @click="downloadItem(viewerItem)" class="p-2 text-white/70 hover:text-white" title="تحميل">
+          <button @click="openInChat(viewerItem)" class="px-3 py-1.5 rounded-lg bg-[#00a884]/20 text-[#00a884] text-xs font-bold hover:bg-[#00a884]/30">{{ $tl('فتح في المحادثة') }}</button>
+          <button v-if="isFileItem(viewerItem)" @click="downloadItem(viewerItem)" class="p-2 text-[var(--wa-text)]/70 hover:text-[var(--wa-text)]" :title="$tl('تحميل')">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
           </button>
-          <button @click="viewerItem = null" class="p-2 text-white/70 hover:text-white">✕</button>
+          <button @click="viewerItem = null" class="p-2 text-[var(--wa-text)]/70 hover:text-[var(--wa-text)]">✕</button>
         </div>
       </div>
       <div class="flex-1 flex items-center justify-center p-4 min-h-0 relative">
@@ -165,27 +165,27 @@
         <video v-else :src="mediaSrc(viewerItem)" controls autoplay class="max-w-full max-h-full rounded-lg"></video>
         <button v-if="viewerIndex < mediaItems.length - 1" @click.stop="viewerItem = mediaItems[viewerIndex + 1]" class="absolute left-3 z-10 w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80">›</button>
       </div>
-      <p v-if="viewerItem.media_caption" class="px-4 pb-4 text-center text-sm text-white/85">{{ viewerItem.media_caption }}</p>
+      <p v-if="viewerItem.media_caption" class="px-4 pb-4 text-center text-sm text-[var(--wa-text)]/85">{{ viewerItem.media_caption }}</p>
     </div>
 
     <!-- Forward picker modal -->
     <div v-if="forwardOpen" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" @click.self="forwardOpen = false">
-      <div class="w-full max-w-md bg-[#202c33] border border-[#2a3942] rounded-2xl shadow-2xl overflow-hidden">
-        <div class="px-4 py-3 border-b border-[#2a3942]">
+      <div class="w-full max-w-md bg-[var(--wa-elev)] border border-[var(--wa-hairline)] rounded-2xl shadow-2xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-[var(--wa-hairline)]">
           <h3 class="font-bold">تمرير {{ selected.size }} عنصر إلى…</h3>
-          <input v-model="forwardQuery" placeholder="ابحث في المحادثات…" class="mt-2 w-full rounded-lg bg-[#111b21] border border-[#30424c] px-3 py-2 text-sm focus:outline-none focus:border-[#00a884]" />
+          <input v-model="forwardQuery" :placeholder="$tl('ابحث في المحادثات…')" class="mt-2 w-full rounded-lg bg-[var(--wa-bg)] border border-[var(--wa-hairline)] px-3 py-2 text-sm focus:outline-none focus:border-[#00a884]" />
         </div>
         <div class="max-h-80 overflow-y-auto">
           <button
             v-for="c in forwardTargets"
             :key="c.id"
             @click="doForward(c)"
-            class="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-[#2a3942] text-right"
+            class="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--wa-hairline)] text-right"
           >
             <div class="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white text-xs font-bold flex items-center justify-center shrink-0">{{ (convTitle(c) || '؟')[0] }}</div>
             <span class="flex-1 text-sm truncate">{{ convTitle(c) }}</span>
           </button>
-          <p v-if="!forwardTargets.length" class="text-center text-xs text-[#8696a0] py-6">لا توجد محادثات مطابقة</p>
+          <p v-if="!forwardTargets.length" class="text-center text-xs text-[var(--wa-meta)] py-6">{{ $tl('لا توجد محادثات مطابقة') }}</p>
         </div>
       </div>
     </div>

@@ -425,6 +425,36 @@ class CrmService {
     return resp.data;
   }
 
+  // Sticker library — deduped per owner, favorites pinned, recents ranked.
+  async getStickers() {
+    const resp = await this.client().get('/stickers');
+    return resp.data;
+  }
+
+  async favoriteSticker(messageId) {
+    const resp = await this.client().post('/stickers/from-message', { message_id: messageId });
+    return resp.data;
+  }
+
+  async deleteSticker(id) {
+    const resp = await this.client().delete('/stickers/' + id);
+    return resp.data;
+  }
+
+  // Sticker sends cost a tiny JSON round-trip — the backend resolves the
+  // already-local media file, no upload needed.
+  async sendSticker(conversationId, sticker, options = {}) {
+    const resp = await this.client().post('/messages/send-media', {
+      conversation_id: conversationId,
+      type: 'sticker',
+      media_url: sticker.media_url,
+      client_ref: options.clientRef,
+      reply_to_id: options.replyToId ?? undefined,
+      session_id: options.sessionId,
+    }, { timeout: 60000 });
+    return resp.data;
+  }
+
   async sendTyping(conversationId, state = 'composing') {
     const resp = await this.client().post('/messages/typing', {
       conversation_id: conversationId,

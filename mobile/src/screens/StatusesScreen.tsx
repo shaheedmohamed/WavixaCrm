@@ -236,8 +236,32 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
     [openingPhone]
   );
 
+  // Outbox jobs become real playable viewer items — tapping «حالتي» while a
+  // story uploads opens it like a posted one with a live progress overlay,
+  // exactly how WhatsApp shows a sending story. Pending items are prepended
+  // (items arrive newest-first, so pending = the newest = plays last).
+  const pendingViewerItems = useCallback((): StatusItem[] => {
+    return statusOutbox.get().map((j, i) => ({
+      id: -(i + 1),
+      is_mine: true,
+      type: j.kind,
+      body: j.kind === 'text' ? j.text : j.caption || null,
+      media_url: j.file?.uri ?? null,
+      media_mime_type: j.file?.mimeType ?? null,
+      background_color: j.backgroundColor ?? null,
+      font: j.font ?? null,
+      poster_name: 'أنا',
+      poster_phone: '',
+      poster_avatar: null,
+      posted_at: new Date(j.created_at).toISOString(),
+      pending: true,
+      job_id: j.id,
+    }));
+  }, []);
+
   const openMine = useCallback(async () => {
-    if (mine.length === 0) {
+    const pending = pendingViewerItems();
+    if (mine.length === 0 && pending.length === 0) {
       setComposer('text');
       return;
     }
@@ -248,17 +272,18 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         if (res?.items?.length) items = res.items;
       } catch {}
     }
+    const withPending = [...pending, ...items];
     setViewerMine(true);
     setViewerQueue([]);
     setViewerGroup({
       poster_phone: '',
       poster_name: t('حالتي'),
       poster_avatar: items[0]?.poster_avatar || null,
-      count: items.length,
-      latest_at: items[0]?.posted_at || null,
-      items,
+      count: withPending.length,
+      latest_at: withPending[0]?.posted_at || null,
+      items: withPending,
     });
-  }, [mine, mineHasMore]);
+  }, [mine, mineHasMore, pendingViewerItems]);
 
   // Long-press a poster's row → mute / unmute (WhatsApp's silent mute —
   // the poster never knows, the ring just drops to the collapsed section).
@@ -539,7 +564,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                 <Text style={[styles.rowName, dark && dl.rowName]}>{t('حالتي')}</Text>
                 <Text style={[styles.rowSub, dark && dl.rowSub]}>
                   {uploadingJob
-                    ? tf('جاري الرفع… {}%', Math.round(uploadingJob.pct))
+                    ? uploadingJob.pct >= 100
+                      ? t('جاري النشر…')
+                      : tf('جاري الرفع… {}%', Math.round(uploadingJob.pct))
                     : hasFailed
                       ? t('فشل النشر — اضغط لإعادة المحاولة')
                       : empty && !newestJob
@@ -622,7 +649,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                     </Text>
                     <Text style={[styles.jobState, j.state === 'failed' && { color: '#E53935' }]} numberOfLines={1}>
                       {j.state === 'uploading'
-                        ? tf('جاري الرفع… {}%', Math.round(j.pct))
+                        ? j.pct >= 100
+                          ? t('جاري النشر…')
+                          : tf('جاري الرفع… {}%', Math.round(j.pct))
                         : j.state === 'queued'
                           ? t('في قائمة الإرسال…')
                           : j.last_error || t('فشل — اضغط لإعادة المحاولة')}

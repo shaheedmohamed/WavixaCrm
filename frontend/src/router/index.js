@@ -111,6 +111,12 @@ import CrmAdminActivity from '@/pages/crm/admin/AdminActivity.vue';
 import CrmChat from '@/pages/crm/CrmChat.vue';
 import CrmStatuses from '@/pages/crm/CrmStatuses.vue';
 import CrmMediaLibrary from '@/pages/crm/CrmMediaLibrary.vue';
+import CrmDailyReport from '@/pages/crm/CrmDailyReport.vue';
+import CrmAlerts from '@/pages/crm/CrmAlerts.vue';
+import CrmAuditLog from '@/pages/crm/CrmAuditLog.vue';
+import CrmWaitingRoom from '@/pages/crm/CrmWaitingRoom.vue';
+import CrmTeamMonitor from '@/pages/crm/CrmTeamMonitor.vue';
+import CrmSellerBot from '@/pages/crm/CrmSellerBot.vue';
 import CrmStarred from '@/pages/crm/CrmStarred.vue';
 import CrmScheduled from '@/pages/crm/CrmScheduled.vue';
 import CrmAutoReply from '@/pages/crm/CrmAutoReply.vue';
@@ -671,6 +677,42 @@ const routes = [
         name: 'CrmScheduled',
         component: CrmScheduled,
         meta: { isCrm: true },
+      },
+      {
+        path: 'daily-report',
+        name: 'CrmDailyReport',
+        component: CrmDailyReport,
+        meta: { isCrm: true, requiresOwner: true },
+      },
+      {
+        path: 'alerts',
+        name: 'CrmAlerts',
+        component: CrmAlerts,
+        meta: { isCrm: true, requiresOwner: true },
+      },
+      {
+        path: 'audit-log',
+        name: 'CrmAuditLog',
+        component: CrmAuditLog,
+        meta: { isCrm: true, requiresOwner: true },
+      },
+      {
+        path: 'waiting-room',
+        name: 'CrmWaitingRoom',
+        component: CrmWaitingRoom,
+        meta: { isCrm: true, requiresOwner: true },
+      },
+      {
+        path: 'team-monitor',
+        name: 'CrmTeamMonitor',
+        component: CrmTeamMonitor,
+        meta: { isCrm: true, requiresOwner: true },
+      },
+      {
+        path: 'seller-bot',
+        name: 'CrmSellerBot',
+        component: CrmSellerBot,
+        meta: { isCrm: true, requiresOwner: true },
       },
       {
         path: 'auto-reply',

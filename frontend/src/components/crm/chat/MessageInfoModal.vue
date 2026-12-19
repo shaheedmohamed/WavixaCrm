@@ -1,22 +1,22 @@
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[130] bg-black/60 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-6" dir="rtl" @click.self="$emit('close')">
-      <div class="w-full md:max-w-md bg-[#202c33] border border-[#2a3942] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden">
-        <div class="px-5 py-4 border-b border-[#2a3942] flex items-center justify-between">
-          <h3 class="font-bold text-[#e9edef]">معلومات الرسالة</h3>
-          <button class="w-8 h-8 rounded-full hover:bg-[#374248] text-[#8696a0] flex items-center justify-center" @click="$emit('close')">✕</button>
+    <div class="fixed inset-0 z-[130] bg-black/60 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-6" @click.self="$emit('close')">
+      <div class="w-full md:max-w-md bg-[var(--wa-elev)] border border-[var(--wa-hairline)] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-[var(--wa-hairline)] flex items-center justify-between">
+          <h3 class="font-bold text-[var(--wa-text)]">{{ $tl('معلومات الرسالة') }}</h3>
+          <button class="w-8 h-8 rounded-full hover:bg-[var(--wa-hairline)] text-[var(--wa-meta)] flex items-center justify-center" @click="$emit('close')">✕</button>
         </div>
         <div class="p-5 space-y-4">
           <div class="flex" :class="message?.direction === 'outgoing' ? 'justify-start' : 'justify-end'">
-            <div class="max-w-[85%] rounded-xl px-3 py-2 text-sm leading-5" :class="message?.direction === 'outgoing' ? 'bg-[#006d5b]' : 'bg-[#25343d]'">
+            <div class="max-w-[85%] rounded-xl px-3 py-2 text-sm leading-5" :class="message?.direction === 'outgoing' ? 'bg-[var(--wa-bubble-out)]' : 'bg-[var(--wa-surface-alt)]'">
               {{ previewText }}
             </div>
           </div>
-          <div class="rounded-xl border border-[#2a3942] divide-y divide-[#2a3942] overflow-hidden">
-            <div v-for="row in rows" :key="row.label" class="px-4 py-3 flex items-center justify-between gap-3 bg-[#18242b]">
+          <div class="rounded-xl border border-[var(--wa-hairline)] divide-y divide-[var(--wa-hairline)] overflow-hidden">
+            <div v-for="row in rows" :key="row.label" class="px-4 py-3 flex items-center justify-between gap-3 bg-[var(--wa-surface)]">
               <div>
-                <div class="text-sm font-bold text-[#e9edef]">{{ row.label }}</div>
-                <div class="text-xs mt-0.5" :class="row.active ? 'text-[#aebac1]' : 'text-[#667781]'">{{ row.time }}</div>
+                <div class="text-sm font-bold text-[var(--wa-text)]">{{ row.label }}</div>
+                <div class="text-xs mt-0.5" :class="row.active ? 'text-[var(--wa-text-sub)]' : 'text-[var(--wa-meta)]'">{{ row.time }}</div>
               </div>
               <span class="text-xl leading-none" :class="row.color">{{ row.icon }}</span>
             </div>
@@ -28,7 +28,7 @@
           <div v-if="message?.revoked_at" class="rounded-xl px-3 py-2.5 text-sm bg-[#f15c6d]/10 text-[#f15c6d]">
             حُذفت للجميع {{ formatStamp(message.revoked_at) }}
           </div>
-          <div class="text-center text-xs text-[#8696a0] border-t border-[#2a3942] pt-3">
+          <div class="text-center text-xs text-[var(--wa-meta)] border-t border-[var(--wa-hairline)] pt-3">
             الحالة الحالية: {{ statusLabel }}
           </div>
         </div>
@@ -59,9 +59,9 @@ const deliveredAt = computed(() => asDate(props.message?.delivered_at));
 const readAt = computed(() => asDate(props.message?.read_at));
 const reachedServer = computed(() => ['sent', 'delivered', 'read'].includes(status.value));
 const rows = computed(() => [
-  { icon: '✓', color: reachedServer.value ? 'text-[#8696a0]' : 'text-[#3b4a54]', label: 'وصل لخادم واتساب', time: reachedServer.value ? formatStamp(sentAt.value) : '—', active: reachedServer.value },
-  { icon: '✓✓', color: deliveredAt.value || readAt.value ? 'text-[#8696a0]' : 'text-[#3b4a54]', label: 'تم التوصيل', time: deliveredAt.value ? formatStamp(deliveredAt.value) : '—', active: !!deliveredAt.value },
-  { icon: '✓✓', color: readAt.value ? 'text-[#53bdeb]' : 'text-[#3b4a54]', label: 'تمت القراءة', time: readAt.value ? formatStamp(readAt.value) : '—', active: !!readAt.value },
+  { icon: '✓', color: reachedServer.value ? 'text-[var(--wa-meta)]' : 'text-[var(--wa-hairline)]', label: 'وصل لخادم واتساب', time: reachedServer.value ? formatStamp(sentAt.value) : '—', active: reachedServer.value },
+  { icon: '✓✓', color: deliveredAt.value || readAt.value ? 'text-[var(--wa-meta)]' : 'text-[var(--wa-hairline)]', label: 'تم التوصيل', time: deliveredAt.value ? formatStamp(deliveredAt.value) : '—', active: !!deliveredAt.value },
+  { icon: '✓✓', color: readAt.value ? 'text-[var(--wa-link)]' : 'text-[var(--wa-hairline)]', label: 'تمت القراءة', time: readAt.value ? formatStamp(readAt.value) : '—', active: !!readAt.value },
 ]);
 const statusLabel = computed(() => ({
   pending: 'قيد الإرسال (لم يخرج من التطبيق بعد)',

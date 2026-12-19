@@ -131,6 +131,114 @@ upstream did it on the main thread) → `useShareIntent` event →
 Device-verified pipeline pieces: no JS crash reports (the loop was fully
 native), API traffic healthy on v49 — the bug was share-specific.
 
+## Scheduled messages — drumroll picker + the config-cache auth trap (2026-12-19)
+
+Owner asked for WhatsApp-style exact-time scheduling (long-press the send
+button). The backend pipeline already existed end-to-end
+(`crm_scheduled_messages` + `crm:send-scheduled` every-minute cron + full
+CRUD at `/crm/messages/schedule` etc.) but had NEVER sent a single row —
+zero rows in table history. Root cause chain, both halves now fixed:
+
+- **`env('WHATSAPP_API_KEY')` never existed** in `.env` (the real variable
+  is `WHATSAPP_SERVICE_API_KEY`), so the command sent «Bearer » and the
+  engine 401'd every attempt.
+- **The deeper trap: config is CACHED in production**
+  (`bootstrap/cache/config.php` exists), and Laravel skips loading `.env`
+  entirely once it is — even the correctly-named `env()` call returned
+  null. Canonical access in this codebase is
+  `config('services.whatsapp.api_key', ...)` (the services.php entry reads
+  the env at cache-build time). **Never use bare `env()` outside config
+  files in this project** — it silently returns null in production.
+- Verified live end-to-end: row due → cron fires → engine accepts →
+  `status=sent` with a real WA message id → **`delivered`** on the device.
+
+Mobile: long-press the send button (only enabled with text present) opens
+the schedule sheet — now with `components/ScheduleTimePicker.tsx`, a pure-
+RN drumroll (date/hour/minute/ص-م columns, snap scrolling, 30-day ceiling
+matching the backend validation). The fixed preset buttons were removed —
+the wheel covers every exact time and keeping both overflowed small
+screens. `onChange` always emits a valid future Date (past times roll to
+tomorrow), so confirm never gets server-rejected. Mount-time clock
+snapshots in the picker are deliberate (a drumroll must not rebase
+mid-spin) — the react-hooks/purity disables there are intentional.
+
+Gotcha: `useState` initializers + ref writes during render trip
+react-hooks/refs and react-hooks/purity in this codebase's eslint — write
+refs inside useEffect only.
+
+## Rich WhatsApp-style notifications — data-only FCM pipeline (2026-12-19)
+
+Owner complaint: notifications looked nothing like WhatsApp — no avatars,
+no group sender names, no reaction notifications, and the رد/مقروء action
+buttons never appeared at all.
+
+**Root cause — hybrid pushes can NEVER render rich cards.** FCM delivers a
+`notification`+`data` (hybrid) message straight to the tray when the app is
+backgrounded/killed; the data half only arrives on tap. The headless task
+that renders the Notifee card never ran. The pre-v52 design assumed the
+opposite («alive → data lands in the headless task which cancels the OS
+copy») — true only for the rare already-running background case, so users
+always saw the plain OS card.
+
+**The fix — data-only for capable builds.** `ExpoPushService::notifyIncoming`
+shapes the payload per-token by stored `version_code` (token registration
+already records it): vc >= 52 → data-only high-priority (+`direct_boot_ok`),
+older → legacy hybrid. CRITICAL: `android.notification` must ALSO be omitted
+for rich builds — its presence alone makes FCM treat the push as a
+notification message. Verified against the native source:
+`expo-notifications`' `FirebaseMessagingDelegate.onMessageReceived` runs
+`runTaskManagerTasks` for EVERY data message in EVERY app state (foreground
+included) — so the headless task owns rendering universally. Incoming calls
+already proved the data-only wake-up path on the fleet.
+
+**Mobile rendering (callPush.ts).** `showMessageNotification` builds the
+rich card: circular contact avatar as `largeIcon`, BIGTEXT style for
+multi-line buffered bodies, actions رد/مقروء/كتم. Avatar pipeline:
+`/api/crm/avatar/<id>` authenticates via `?token=` QUERY PARAM (not the
+Authorization header — burned once here) and the client baseURL already
+ends in `/api`, so the leading `/api` must be stripped from the stored
+path. The headless task downloads the avatar once per conv into
+`cacheDirectory/notif_avatar_<id>.jpg` (24h cache, deleted on non-200 so a
+failed fetch never poison-caches). Foreground: the expo
+`setNotificationHandler` in notifications.ts returns SILENT for
+`msg.incoming/msg.reaction/msg.sync` — without that, foreground deliveries
+double-render (expo banner + Notifee card). On-screen conversation stays
+silent in the task too (in-chat tone covers it).
+
+**Buttons — each verified against its endpoint.**
+- رد → POST `/crm/messages/send` {conversation_id, message} — apiClient
+  self-hydrates the token from AsyncStorage even headless.
+- مقروء → GET `/crm/conversations/<id>/messages?limit=1` non-peek zeroes unread.
+- كتم → POST `/crm/conversations/<id>/mute` {muted:true, until:+8h} +
+  local `chatPrefs.mute` mirror. Server-side mute gate then suppresses
+  future visible pushes while msg.sync keeps the thread fresh.
+Both `onBackgroundEvent` AND `onForegroundEvent` handle ACTION_PRESS —
+foreground taps never reach the background handler.
+
+**Group sender names.** The webhook prefixes push bodies server-side
+(`sender: text` from `whatsapp_messages.sender_name`) BEFORE
+notifyIncoming's line buffering, so every bundled line keeps its own
+sender. Payload also carries `sender_name/is_group/avatar/user_id`.
+
+**Reaction notifications (new).** `messageReaction` webhook now pushes:
+- non-empty reaction on MY outgoing message → owner + assigned agent,
+  «<name> — <group>: تفاعل <emoji> مع: <excerpt>», type=`msg.reaction`,
+  same conv tag so it bundles with the chat's card.
+- reaction on MY status → owner only, «تفاعل <emoji> مع حالتك», no
+  conversation_id (card renders without actions).
+Un-reacts and own-device echoes stay silent; mute gate applies via the
+normal notifyIncoming path.
+
+**Version alignment warning.** The vc>=52 gate assumes the next published
+APK is v52+ with this JS inside. If a build ever ships rich-rendering JS
+with a LOWER vc than the gate, its users get plain hybrid cards; if the
+gate were lowered below a build lacking foreground rendering, foreground
+users would lose notifications entirely. Keep the gate == the first build
+containing this pipeline.
+
+The media-outbox system + this notification overhaul are both pending the
+next APK — do not publish without an explicit «ارفع».
+
 ## Mobile offline parity — localDb (expo-sqlite) under chatCache (2026-12-16)
 
 
@@ -1161,6 +1269,14 @@ bump), regenerate with the same hunks against the new expo-camera source.
 
 ## Build & release rules — NO EXPO CLOUD, EVER (owner rule, 2026-12-18)
 
+**NEVER build or publish an APK unless the owner explicitly asks**
+(owner rule, 2026-12-19 — «ما ترفع apk غير لما اقول»). Finishing code
+changes is NOT a reason to build: verify with `tsc`/`eslint`, report, and
+WAIT for an explicit "ارفع apk"-style request before running
+`release-apk.sh`. If a build is stopped mid-run, `version.properties` may
+already have bumped — that's harmless, the next real build just continues
+from it (the bump only "locks in" on a successful publish).
+
 **We never upload anything to Expo** — no EAS Build, no `eas` CLI, no Expo
 cloud services of any kind, no Expo Go dependence. ALL work happens on this
 server. The one and only release flow:
@@ -1319,3 +1435,94 @@ Root cause chain:
 4. A botched publish is superseded by bumping to the NEXT versionCode —
    never republish same vc even with --force: devices that installed the bad
    build consider same-vc "current" and would never take the fix.
+
+## Media outbox — durable queue for ALL sends (2026-12-19)
+
+Owner report: media sent on flaky network VANISHED when leaving the chat —
+never retried, never visible. Root cause: the text outbox deliberately never
+queued media ("cache-dir files can vanish"). Full media queue now shipped:
+
+- **Eager staging + enqueue.** `executeMediaUpload` FIRST copies the file
+  into `documentDirectory/outbox_media/<clientRef>.<ext>` (picker/compressor
+  cache files get reaped by the OS within hours — this is the copy that
+  makes queueing possible at all) and writes the outbox row BEFORE the
+  first byte uploads. App-kill mid-upload → row survives → flush replays.
+  Backend `cref_*` idempotency on `client_ref` makes any replay impossible
+  to duplicate — worst case it adopts the already-sent row.
+- **In-flight guard (the duplicate window only the client can close).**
+  PHP only sees a multipart request AFTER its body fully arrives, so two
+  concurrent in-transit uploads of a big file are INVISIBLE to server-side
+  dedupe — the 60s flush tick racing a slow original upload was a real
+  double-send hazard. `outboxService.markInFlight/unmarkInFlight` wraps
+  every upload (original AND replay); flush skips in-flight rows.
+- **Outcome matrix in executeMediaUpload:** success/DUPLICATE_IN_FLIGHT/
+  definitive-failure → `outboxService.remove` (which also deletes the
+  staged file); no-response → bubble flips `queued` (clock icon —
+  MessageBubble renders it generically) and the row rides the flush;
+  ambiguous timeout → row KEPT (replay either dedupe-adopts or resends).
+- **Bubble re-inflation.** `injectOutboxBubbles` rebuilds media rows with
+  the staged file as `local_uri` (thumbnails/players render instantly) and
+  reconciles cache-restored bubbles stuck on pending/failed/ambiguous back
+  to `queued` whenever a live outbox row exists for their client_ref.
+- **Orphan reaper** runs at outbox init — staged files whose row vanished
+  (dismissed bubbles, mid-write crashes) or older than 7 days get deleted.
+- **Flush triggers unchanged:** realtime reconnect (= network returned),
+  app foreground, app start (index.tsx init+flush), 60s tick. Boundary to
+  communicate honestly: a KILLED app cannot send — Android suspends all JS;
+  the queue fires the moment the app is next opened. True send-while-killed
+  needs a native WorkManager/foreground-service pipeline — future work.
+- `absoluteFillObject` second usage in StatusViewer pendingOverlay also
+  fixed (same pre-existing RN-types removal).
+
+## CRM web frontend deploy — atomic build (2026-12-19)
+
+nginx (`/etc/nginx/sites-enabled/crm.wavixa.net`) serves the SPA straight from
+`/var/www/WavixaCRM/frontend/dist` (`root` + `/crm-static/` alias — vite
+`base:'/crm-static/'`). `npm run build` now builds into `dist.new` then swaps
+with one `mv` — before this, vite emptied `dist` for the whole ~30s build
+window and any user loading the site mid-build got a broken/blank CRM (the
+"sidebar links missing" report was a user on a stale pre-deploy tab hitting
+this window). Never copy this dist into `/var/www/Wavixa/backend/public`
+(burned before — the `/crm-static/` base 404s everything there). Hard refresh
+(Ctrl+F5) is enough after a deploy: index.html is `no-cache`, no service
+worker exists.
+
+## CRM web theme + i18n — full mobile-parity rewrite (2026-12-19)
+
+The web CRM now mirrors the mobile app's exact look system. Read before
+touching ANY CRM frontend styling or text:
+
+- **Theme tokens.** `frontend/src/styles/crm-theme.css` defines `--wa-*`
+  CSS vars: LIGHT = mobile `Colors.*` (#FFFFFF/#F8FAFB/#F0F2F5/#E9EDEF…),
+  DARK = mobile `ChatDark` EXACTLY (#0B1B16/#17322A/#27453B/#35544A/#1D2F29/
+  #0E5B45/#E9F1EE/#A9C3B8/#8CAAA0/#53BDEB). Never introduce raw neutral
+  hexes in CRM files — use `x-[var(--wa-token)]`. Semantic colors (accent
+  #00a884, danger, warning…) stay hardcoded, same rule as the app.
+- **Alpha gotcha.** Tailwind 3 CANNOT apply `/NN` opacity to var() colors.
+  Every token ships an rgb triplet (`--wa-xxx-rgb`); alpha usages are
+  written `x-[rgb(var(--wa-token-rgb)/0.NN)]`. Do not "simplify" these back.
+- **Mode resolution.** `services/themePrefs.js` — per-user localStorage
+  (`crm_theme_mode_{userId}`), values light/dark/system, system resolves
+  live via matchMedia, lands on `<html data-theme>`. Default is SYSTEM
+  (mirrors the app) — existing users on light-OS browsers flip to light
+  on their next load; the toggle lives in the sidebar footer gear popover
+  («تفضيلات العرض»).
+- **i18n literals.** `src/i18n/index.js` exports `tl()` — the mobile
+  literal model: Arabic source string is the key, lookup table
+  `src/i18n/crm-literals-en.json` (2,000+ entries seeded from
+  mobile/src/services/i18n-en.ts + full CRM vocabulary). Missing keys
+  fall back to Arabic, so coverage is incremental — wrap new UI strings
+  with `$tl('…')` in templates / `tl()` in script, and add the English
+  to the JSON. `wavixa-locale` stores ar/en/system (system resolves from
+  navigator.language); the watcher flips `<html dir>` — dir="rtl" was
+  REMOVED from all CRM files, never re-add it (dir="ltr" on phone numbers
+  stays deliberate). `dateLocale()` mirrors mobile locale() for
+  toLocaleDateString — never hardcode 'ar-EG'.
+- **Auto-wrap tooling.** Arabic text nodes in CRM templates were wrapped
+  mechanically (script in the thread history). When editing templates,
+  keep the `$tl()` wrapping intact — accidentally reverting to bare
+  Arabic literals silently drops translations.
+- **Old slate classes.** The CRM pages used Tailwind `slate-*` scale in
+  places — those were mass-converted to wa tokens too. The MAIN platform
+  (non-CRM pages) still uses slate/dark navy on purpose — never convert
+  files outside src/pages/crm, src/components/crm, CrmLayout.

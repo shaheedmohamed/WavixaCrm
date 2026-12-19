@@ -28,6 +28,7 @@ let activeConversationId: number | string | null = null;
 export const setActiveConversationId = (id: number | string | null) => {
   activeConversationId = id;
 };
+export const getActiveConversationId = () => activeConversationId;
 
 const SILENT = {
   shouldPlaySound: false,
@@ -90,6 +91,14 @@ export const consumeInitialNotificationResponse = async () => {
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const data = notification?.request?.content?.data;
+    // Message/reaction/sync pushes are DATA-ONLY since vc52 — the headless
+    // task in callPush.ts owns their rendering in every app state (rich
+    // Notifee card with avatar + actions). Letting expo post its own banner
+    // on top — it fires here for foreground deliveries — double-notifies.
+    const type = data?.type;
+    if (type === 'msg.incoming' || type === 'msg.reaction' || type === 'msg.sync') {
+      return SILENT;
+    }
     const targetUser = data?.user_id;
     if (
       currentUserId != null &&

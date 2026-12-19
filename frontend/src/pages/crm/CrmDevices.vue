@@ -1,10 +1,10 @@
 <template>
-  <div class="h-full overflow-y-auto p-4 md:p-8 space-y-6" dir="rtl">
+  <div class="h-full overflow-y-auto p-4 md:p-8 space-y-6">
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
       <div>
-        <h1 class="text-2xl md:text-3xl font-black text-white">ربط أرقام الواتساب (الأجهزة)</h1>
-        <p class="text-slate-400 text-sm mt-1">اربط عدة أرقام واتساب عبر محرك Wavixa Engine لإدارة المحادثات وتوزيعها على الفريق</p>
+        <h1 class="text-2xl md:text-3xl font-black text-[var(--wa-text)]">{{ $tl('ربط أرقام الواتساب (الأجهزة)') }}</h1>
+        <p class="text-[var(--wa-meta)] text-sm mt-1">{{ $tl('اربط عدة أرقام واتساب عبر محرك Wavixa Engine لإدارة المحادثات وتوزيعها على الفريق') }}</p>
       </div>
 
       <button
@@ -12,40 +12,40 @@
         class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition-all self-start sm:self-auto"
       >
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-        <span>ربط رقم جديد (QR)</span>
+        <span>{{ $tl('ربط رقم جديد (QR)') }}</span>
       </button>
     </div>
 
     <!-- Alert / Info Banner -->
-    <div class="p-4 rounded-2xl bg-slate-800/80 border border-slate-700/80 flex items-start gap-3">
+    <div class="p-4 rounded-2xl bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] flex items-start gap-3">
       <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
       </div>
-      <div class="text-xs text-slate-300 space-y-1">
-        <p class="font-bold text-white text-sm">كيفية ربط أرقامك بنظام CRM:</p>
-        <p>1. اضغط على زر "ربط رقم جديد" واختر اسماً للجهاز (مثلاً "المبيعات" أو اتركه ليتم توليده تلقائياً كـ ج1، ج2...).</p>
-        <p>2. افتح تطبيق واتساب على هاتفك &larr; الأجهزة المرتبطة &larr; ربط جهاز &larr; امسح رمز الـ QR الظاهر أمامك.</p>
-        <p>3. فور الاتصال، سيظهر الرقم مباشرة ويمكن لفريقك البدء في الرد على العملاء.</p>
+      <div class="text-xs text-[var(--wa-text-sub)] space-y-1">
+        <p class="font-bold text-[var(--wa-text)] text-sm">{{ $tl('كيفية ربط أرقامك بنظام CRM:') }}</p>
+        <p>{{ $tl('1. اضغط على زر "ربط رقم جديد" واختر اسماً للجهاز (مثلاً "المبيعات" أو اتركه ليتم توليده تلقائياً كـ ج1، ج2...).') }}</p>
+        <p>{{ $tl('2. افتح تطبيق واتساب على هاتفك &larr; الأجهزة المرتبطة &larr; ربط جهاز &larr; امسح رمز الـ QR الظاهر أمامك.') }}</p>
+        <p>{{ $tl('3. فور الاتصال، سيظهر الرقم مباشرة ويمكن لفريقك البدء في الرد على العملاء.') }}</p>
       </div>
     </div>
 
     <!-- Devices List -->
-    <div v-if="loading" class="p-12 text-center text-slate-400 text-sm">
-      جاري تحميل الأجهزة...
+    <div v-if="loading" class="p-12 text-center text-[var(--wa-meta)] text-sm">
+      {{ $tl('جاري تحميل الأجهزة...') }}
     </div>
 
-    <div v-else-if="devices.length === 0" class="p-12 text-center bg-slate-800/40 rounded-3xl border border-dashed border-slate-700">
+    <div v-else-if="devices.length === 0" class="p-12 text-center bg-[rgb(var(--wa-surface-rgb)/0.4)] rounded-3xl border border-dashed border-[var(--wa-hairline)]">
       <div class="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto mb-4">
         <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
       </div>
-      <h3 class="text-lg font-bold text-white">لم تقم بربط أي رقم واتساب حتى الآن</h3>
-      <p class="text-sm text-slate-400 max-w-sm mx-auto mt-1">ابدأ الآن بربط رقمك الأول لتتمكن من استقبال رسائل العملاء وتشغيل الشات</p>
+      <h3 class="text-lg font-bold text-[var(--wa-text)]">{{ $tl('لم تقم بربط أي رقم واتساب حتى الآن') }}</h3>
+      <p class="text-sm text-[var(--wa-meta)] max-w-sm mx-auto mt-1">{{ $tl('ابدأ الآن بربط رقمك الأول لتتمكن من استقبال رسائل العملاء وتشغيل الشات') }}</p>
       <button
         @click="openAddModal"
         class="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition-all"
       >
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-        <span>ربط أول رقم الآن</span>
+        <span>{{ $tl('ربط أول رقم الآن') }}</span>
       </button>
     </div>
 
@@ -53,7 +53,7 @@
       <div
         v-for="d in devices"
         :key="d.id"
-        class="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-5 flex flex-col justify-between hover:border-slate-600 transition-all"
+        class="bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] rounded-2xl p-5 flex flex-col justify-between hover:border-[var(--wa-hairline)] transition-all"
       >
         <div>
           <!-- Top Row -->
@@ -64,8 +64,8 @@
               </span>
               <button
                 @click="openRenameModal(d)"
-                class="text-slate-400 hover:text-white p-1"
-                title="تعديل اسم الجهاز"
+                class="text-[var(--wa-meta)] hover:text-[var(--wa-text)] p-1"
+                :title="$tl('تعديل اسم الجهاز')"
               >
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
               </button>
@@ -74,7 +74,7 @@
             <!-- Status Pill -->
             <span
               class="px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5"
-              :class="d.status === 'connected' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : (d.status === 'pending' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : 'bg-slate-700/50 text-slate-400 border border-slate-700')"
+              :class="d.status === 'connected' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : (d.status === 'pending' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' : 'bg-[rgb(var(--wa-surface-alt-rgb)/0.5)] text-[var(--wa-meta)] border border-[var(--wa-hairline)]')"
             >
               <span class="w-1.5 h-1.5 rounded-full" :class="d.status === 'connected' ? 'bg-emerald-400 animate-pulse' : (d.status === 'pending' ? 'bg-amber-400 animate-ping' : 'bg-slate-500')"></span>
               {{ d.status === 'connected' ? 'متصل' : (d.status === 'pending' ? 'قيد الاقتران' : 'غير متصل') }}
@@ -83,20 +83,20 @@
 
           <!-- Phone Number & Details -->
           <div class="space-y-1.5 my-4">
-            <div class="text-base font-bold text-white font-mono" dir="ltr">
+            <div class="text-base font-bold text-[var(--wa-text)] font-mono" dir="ltr">
               {{ d.phone_number ? '+' + d.phone_number : 'رقم غير معروف' }}
             </div>
-            <div class="text-[11px] text-slate-400">
+            <div class="text-[11px] text-[var(--wa-meta)]">
               تاريخ الإضافة: {{ formatDate(d.created_at) }}
             </div>
           </div>
 
           <!-- Voice calls status — the call bridge needs its own one-time
                WhatsApp Web pairing, separate from the messaging session -->
-          <div v-if="d.status === 'connected' && d.phone_number" class="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-700/60 bg-slate-900/40 px-3 py-2">
+          <div v-if="d.status === 'connected' && d.phone_number" class="mb-2 flex items-center justify-between gap-2 rounded-xl border border-[rgb(var(--wa-hairline-rgb)/0.6)] bg-[rgb(var(--wa-bg-rgb)/0.4)] px-3 py-2">
             <div class="flex items-center gap-2 text-[11px]">
-              <svg class="w-3.5 h-3.5" :class="callReady(d) ? 'text-emerald-400' : 'text-slate-500'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
-              <span :class="callReady(d) ? 'text-emerald-400 font-bold' : 'text-slate-400'">
+              <svg class="w-3.5 h-3.5" :class="callReady(d) ? 'text-emerald-400' : 'text-[var(--wa-meta)]'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+              <span :class="callReady(d) ? 'text-emerald-400 font-bold' : 'text-[var(--wa-meta)]'">
                 {{ callReady(d) ? 'المكالمات مفعّلة' : 'المكالمات غير مفعّلة' }}
               </span>
             </div>
@@ -105,34 +105,34 @@
               @click="openCallPair(d)"
               class="px-2.5 py-1 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 border border-sky-500/30 text-[11px] font-bold transition-colors"
             >
-              ربط المكالمات
+              {{ $tl('ربط المكالمات') }}
             </button>
           </div>
         </div>
 
         <!-- Action Buttons -->
-        <div class="pt-4 border-t border-slate-700/60 flex items-center justify-between gap-2">
+        <div class="pt-4 border-t border-[rgb(var(--wa-hairline-rgb)/0.6)] flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5">
             <button
               v-if="d.status !== 'connected'"
               @click="openReconnectModal(d)"
               class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 text-xs font-bold transition-colors"
             >
-              مسح الـ QR للاتصال
+              {{ $tl('مسح الـ QR للاتصال') }}
             </button>
             <button
               v-else
               @click="disconnectDevice(d.id)"
               class="px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 text-xs font-bold transition-colors"
             >
-              فصل
+              {{ $tl('فصل') }}
             </button>
             <button
               v-if="d.status === 'connected'"
               @click="syncHistory(d.id)"
               :disabled="syncingId === d.id"
               class="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-400 border border-sky-500/30 text-xs font-bold transition-colors disabled:opacity-50"
-              title="طلب مزامنة المحادثات القديمة من الهاتف"
+              :title="$tl('طلب مزامنة المحادثات القديمة من الهاتف')"
             >
               {{ syncingId === d.id ? 'جاري الطلب...' : 'مزامنة المحادثات' }}
             </button>
@@ -141,7 +141,7 @@
           <button
             @click="deleteDevice(d.id)"
             class="text-rose-400 hover:text-rose-300 p-1.5 rounded-lg hover:bg-rose-500/10 transition-colors"
-            title="حذف الجهاز نهائياً"
+            :title="$tl('حذف الجهاز نهائياً')"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
           </button>
@@ -154,29 +154,29 @@
       v-if="showModal"
       class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-md p-6 shadow-2xl relative text-right">
+      <div class="bg-[var(--wa-bg)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] rounded-3xl w-full max-w-md p-6 shadow-2xl relative text-right">
         <!-- Close Button -->
         <button
           @click="closeModal"
-          class="absolute top-5 left-5 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
+          class="absolute top-5 left-5 text-[var(--wa-meta)] hover:text-[var(--wa-text)] p-1 rounded-lg hover:bg-[var(--wa-surface)]"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
 
-        <h2 class="text-xl font-bold text-white mb-1">ربط رقم واتساب جديد</h2>
-        <p class="text-xs text-slate-400 mb-5">قم بتسمية الجهاز وامسح رمز الاستجابة السريعة (QR Code)</p>
+        <h2 class="text-xl font-bold text-[var(--wa-text)] mb-1">{{ $tl('ربط رقم واتساب جديد') }}</h2>
+        <p class="text-xs text-[var(--wa-meta)] mb-5">{{ $tl('قم بتسمية الجهاز وامسح رمز الاستجابة السريعة (QR Code)') }}</p>
 
         <!-- Step 1: Device Name Input (if not yet initiated) -->
         <div v-if="!currentQr && !initLoading" class="space-y-4">
           <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">اسم الجهاز أو الرقم</label>
+            <label class="block text-xs font-semibold text-[var(--wa-text-sub)] mb-1.5">{{ $tl('اسم الجهاز أو الرقم') }}</label>
             <input
               v-model="newDeviceName"
               type="text"
               :placeholder="autoSuggestedName"
-              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+              class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-emerald-500"
             />
-            <span class="text-[11px] text-slate-500 mt-1 block">
+            <span class="text-[11px] text-[var(--wa-meta)] mt-1 block">
               إذا تركته فارغاً سيتم تعيين الاسم تلقائياً: {{ autoSuggestedName }}
             </span>
           </div>
@@ -185,18 +185,18 @@
             @click="startLinking"
             class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2"
           >
-            <span>توليد كود الـ QR للربط</span>
+            <span>{{ $tl('توليد كود الـ QR للربط') }}</span>
           </button>
         </div>
 
         <!-- Step 2: Live QR Display & Polling -->
         <div v-else class="text-center space-y-4 py-2">
-          <div v-if="initLoading" class="py-12 text-slate-400 text-sm flex flex-col items-center gap-3">
+          <div v-if="initLoading" class="py-12 text-[var(--wa-meta)] text-sm flex flex-col items-center gap-3">
             <svg class="animate-spin h-8 w-8 text-emerald-500" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
             </svg>
-            <span>جاري تهيئة جلسة الربط في المحرك...</span>
+            <span>{{ $tl('جاري تهيئة جلسة الربط في المحرك...') }}</span>
           </div>
 
           <div v-else-if="currentQr" class="space-y-4">
@@ -207,22 +207,22 @@
             </div>
 
             <div class="space-y-1">
-              <p class="text-sm font-bold text-white flex items-center justify-center gap-2">
+              <p class="text-sm font-bold text-[var(--wa-text)] flex items-center justify-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                <span>امسح الرمز من تطبيق الواتساب الآن</span>
+                <span>{{ $tl('امسح الرمز من تطبيق الواتساب الآن') }}</span>
               </p>
-              <p class="text-xs text-slate-400">
-                الجهاز: <span class="text-emerald-400 font-bold">{{ activeDeviceName }}</span>
+              <p class="text-xs text-[var(--wa-meta)]">
+                {{ $tl('الجهاز:') }} <span class="text-emerald-400 font-bold">{{ activeDeviceName }}</span>
               </p>
             </div>
 
             <!-- Polling Indicator -->
-            <div class="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
-              <svg class="w-3.5 h-3.5 animate-spin text-slate-400" fill="none" viewBox="0 0 24 24">
+            <div class="text-[11px] text-[var(--wa-meta)] flex items-center justify-center gap-1.5">
+              <svg class="w-3.5 h-3.5 animate-spin text-[var(--wa-meta)]" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              <span>بانتظار مسح الرمز وتأكيد الاتصال...</span>
+              <span>{{ $tl('بانتظار مسح الرمز وتأكيد الاتصال...') }}</span>
             </div>
           </div>
         </div>
@@ -234,18 +234,18 @@
       v-if="showCallModal"
       class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-md p-6 shadow-2xl relative text-center">
+      <div class="bg-[var(--wa-bg)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] rounded-3xl w-full max-w-md p-6 shadow-2xl relative text-center">
         <button
           @click="closeCallModal"
-          class="absolute top-5 left-5 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
+          class="absolute top-5 left-5 text-[var(--wa-meta)] hover:text-[var(--wa-text)] p-1 rounded-lg hover:bg-[var(--wa-surface)]"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
 
-        <h2 class="text-xl font-bold text-white mb-1">تفعيل المكالمات الصوتية</h2>
-        <p class="text-xs text-slate-400 mb-5">
+        <h2 class="text-xl font-bold text-[var(--wa-text)] mb-1">{{ $tl('تفعيل المكالمات الصوتية') }}</h2>
+        <p class="text-xs text-[var(--wa-meta)] mb-5">
           <span dir="ltr" class="font-mono text-sky-400">+{{ callPairPhone }}</span>
-          — امسح الرمز من نفس رقم الواتساب (ربط إضافي خاص بالمكالمات، يتم مرة واحدة فقط)
+          {{ $tl('— امسح الرمز من نفس رقم الواتساب (ربط إضافي خاص بالمكالمات، يتم مرة واحدة فقط)') }}
         </p>
 
         <div class="inline-block p-4 bg-white rounded-2xl shadow-xl shadow-black/50 border-4 border-sky-500/30">
@@ -256,18 +256,18 @@
             alt="Calls QR"
             class="w-56 h-56 mx-auto object-contain"
           />
-          <div v-else class="w-56 h-56 flex flex-col items-center justify-center gap-3 text-slate-500 text-sm">
+          <div v-else class="w-56 h-56 flex flex-col items-center justify-center gap-3 text-[var(--wa-meta)] text-sm">
             <svg class="animate-spin h-7 w-7 text-sky-500" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
             </svg>
-            <span>جاري تجهيز رمز الـ QR...</span>
+            <span>{{ $tl('جاري تجهيز رمز الـ QR...') }}</span>
           </div>
         </div>
 
-        <div class="mt-4 text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+        <div class="mt-4 text-[11px] text-[var(--wa-meta)] flex items-center justify-center gap-1.5">
           <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
-          <span>بانتظار المسح — المكالمات ستُفعّل تلقائياً فور اكتمال الربط</span>
+          <span>{{ $tl('بانتظار المسح — المكالمات ستُفعّل تلقائياً فور اكتمال الربط') }}</span>
         </div>
       </div>
     </div>
@@ -277,22 +277,22 @@
       v-if="showRenameModal"
       class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-sm p-6 shadow-2xl relative text-right space-y-4">
-        <h2 class="text-lg font-bold text-white">تعديل اسم الجهاز</h2>
+      <div class="bg-[var(--wa-bg)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] rounded-3xl w-full max-w-sm p-6 shadow-2xl relative text-right space-y-4">
+        <h2 class="text-lg font-bold text-[var(--wa-text)]">{{ $tl('تعديل اسم الجهاز') }}</h2>
         <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1.5">الاسم الجديد</label>
+          <label class="block text-xs font-semibold text-[var(--wa-text-sub)] mb-1.5">{{ $tl('الاسم الجديد') }}</label>
           <input
             v-model="editDeviceName"
             type="text"
-            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+            class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2 text-sm text-[var(--wa-text)] focus:outline-none focus:border-emerald-500"
           />
         </div>
         <div class="flex items-center justify-end gap-2 pt-2">
-          <button @click="showRenameModal = false" class="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold hover:bg-slate-700">
-            إلغاء
+          <button @click="showRenameModal = false" class="px-4 py-2 rounded-xl bg-[var(--wa-surface)] text-[var(--wa-text-sub)] text-xs font-bold hover:bg-[var(--wa-surface-alt)]">
+            {{ $tl('إلغاء') }}
           </button>
           <button @click="saveRename" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500">
-            حفظ
+            {{ $tl('حفظ') }}
           </button>
         </div>
       </div>
@@ -304,6 +304,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import crm from '@/services/crm';
 import { callApi } from '@/services/call';
+import { dateLocale } from '@/i18n';
 
 const devices = ref([]);
 const loading = ref(true);
@@ -549,7 +550,7 @@ const syncHistory = async (id) => {
 const formatDate = (d) => {
   if (!d) return '-';
   try {
-    return new Date(d).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric', year: 'numeric' });
+    return new Date(d).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
   } catch {
     return d;
   }

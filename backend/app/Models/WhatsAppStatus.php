@@ -30,6 +30,7 @@ class WhatsAppStatus extends Model
         'my_reaction',
         'audience',
         'mentions',
+        'post_ref',
     ];
 
     protected $casts = [

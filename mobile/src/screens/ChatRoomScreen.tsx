@@ -40,6 +40,7 @@ import { LazyEmojiStickerDock } from '../components/EmojiStickerDock';
 import { ChatKeyboardSyncContainer } from '../components/ChatKeyboardSyncContainer';
 import { HAS_KEYBOARD_SYNC, KeyboardSafeView } from '../components/KeyboardSafeView';
 import { ChatInputBar, ChatInputBarHandle } from '../components/ChatInputBar';
+import ScheduleTimePicker from '../components/ScheduleTimePicker';
 import { AttachmentSheet, AttachmentKind } from '../components/AttachmentSheet';
 import { MediaComposerModal, PendingMedia } from '../components/MediaComposerModal';
 import { CameraCaptureModal } from '../components/CameraCaptureModal';
@@ -699,6 +700,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const [headerMenuVisible, setHeaderMenuVisible] = useState(false);
   const [scheduleVisible, setScheduleVisible] = useState(false);
   const [scheduledList, setScheduledList] = useState<{ id: number; body: string; send_at: string }[]>([]);
+  // Drumroll-picked custom time — the wheel always holds a valid future
+  // Date, so the confirm button can fire without re-validation.
+  const [customScheduleAt, setCustomScheduleAt] = useState<Date | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
 
   const flatListRef = useRef<FlatList<Message>>(null);
@@ -819,6 +823,41 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       for (const r of rows) {
         if (have.has(r.client_ref)) continue;
         const p = r.payload as OutboxPayload;
+        if (p?.kind === 'media' && p.mediaType && p.file?.uri) {
+          // Queued media re-inflates with the STAGED file as local_uri —
+          // it lives in the app's documents dir, so the thumbnail/player
+          // renders instantly even weeks later.
+          add.push({
+            id: -r.created_at,
+            client_temp_id: r.client_ref,
+            message_id: r.client_ref,
+            conversation_id: initialConv.id,
+            direction: 'outgoing',
+            message_type: p.mediaType,
+            message: p.caption || `[${p.mediaType}]`,
+            media_caption: p.caption || null,
+            media_mime_type: p.file.mimeType || null,
+            media_size: p.file.size || null,
+            media_meta: {
+              fileName: p.mediaMeta?.fileName || p.file.name,
+              seconds: p.mediaMeta?.seconds,
+            },
+            local_uri: p.file.uri,
+            edit_spec: (p.editSpec as any) ?? null,
+            timestamp: new Date(r.created_at).toISOString(),
+            status: 'queued',
+            reply_to_id: p.replyToId ?? null,
+            retry_payload: {
+              kind: 'media',
+              replyToId: p.replyToId ?? null,
+              file: p.file,
+              mediaType: p.mediaType,
+              caption: p.caption || '',
+              editSpec: (p.editSpec as any) ?? null,
+            },
+          });
+          continue;
+        }
         if (p?.kind !== 'text') continue;
         add.push({
           id: -r.created_at,
@@ -840,7 +879,18 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           },
         });
       }
-      return add.length ? [...prev, ...add] : prev;
+      // Rows already in memory (restored from the room cache mid-upload)
+      // can carry a stale 'pending'/'failed' status — while an outbox row
+      // exists, the honest state is the queued clock.
+      const refs = new Set(rows.map((r) => r.client_ref));
+      const patched = prev.map((m) =>
+        m.client_temp_id &&
+        refs.has(m.client_temp_id) &&
+        (m.status === 'pending' || m.status === 'failed' || m.status === 'ambiguous')
+          ? { ...m, status: 'queued' as const, error_message: null }
+          : m
+      );
+      return add.length ? [...patched, ...add] : patched;
     });
   }, [initialConv.id]);
 
@@ -1623,6 +1673,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           if (!serverMsg || rtStatusRef.current !== 'connected') {
             fetchLatestWindow('poll');
           }
+          outboxService.remove(tempId);
         } else {
           const code = res?.code;
           const serverRow: Message | undefined = res?.message_row;
@@ -1656,6 +1707,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             Alert.alert(t('فشل الإرسال'), res.message);
           }
           if (isAmb) fetchLatestWindow('poll');
+          if (!isAmb) outboxService.remove(tempId);
         }
       } catch (err: any) {
         const httpStatus = err?.response?.status;
@@ -1811,12 +1863,40 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       mediaType: 'image' | 'video' | 'audio' | 'voice' | 'document',
       caption: string,
       replyId: string | null,
-      editSpec: MediaEditSpec | null
+      editSpec: MediaEditSpec | null,
+      renderMeta?: { fileName?: string; seconds?: number }
     ) => {
+      // Durable-queue the send BEFORE the first byte uploads: picker cache
+      // files vanish within hours and an upload can span minutes of flaky
+      // network, so the outbox row (with its OWN staged copy of the file)
+      // is what guarantees the send survives kill/crash/offline. The
+      // backend dedupes on the cref_* key, making any replay impossible to
+      // duplicate — the row is simply removed on the first definitive
+      // outcome.
+      let uploadFile = file;
+      try {
+        const staged = await outboxService.stageMedia(tempId, file);
+        if (staged) {
+          uploadFile = { ...file, uri: staged };
+          outboxService.enqueue(tempId, initialConv.id, {
+            kind: 'media',
+            mediaType,
+            file: uploadFile,
+            caption,
+            replyToId: replyId,
+            editSpec,
+            mediaMeta: renderMeta,
+            sessionId: sessionIdRef.current,
+          });
+        }
+      } catch {
+        // staging is best-effort — the in-memory upload below still runs
+      }
+      outboxService.markInFlight(tempId);
       try {
         const res = await chatService.sendMedia(
           initialConv.id,
-          file,
+          uploadFile,
           mediaType,
           {
             caption: caption || undefined,
@@ -1901,6 +1981,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           const code = res?.code;
           const serverRow: Message | undefined = res?.message_row;
           if (code === 'DUPLICATE_IN_FLIGHT') {
+            outboxService.remove(tempId);
             setMessages((prev) =>
               prev.map((m) =>
                 m.client_temp_id === tempId
@@ -1942,6 +2023,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           /timeout/i.test(String(err?.message || ''));
 
         if (httpStatus === 409 && code === 'DUPLICATE_IN_FLIGHT') {
+          // The server already owns this send — the queue must not re-upload.
+          outboxService.remove(tempId);
           setMessages((prev) =>
             prev.map((m) =>
               m.client_temp_id === tempId
@@ -1950,6 +2033,20 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             )
           );
           fetchLatestWindow('poll');
+          return;
+        }
+        // No HTTP response at all = the upload never reached the server.
+        // The eager outbox row already holds the staged file — flip the
+        // bubble to the queued clock and let the flush send it when the
+        // network returns, even if the user leaves the chat or the app.
+        if (!err?.response && !isTimeout) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.client_temp_id === tempId
+                ? { ...m, status: 'queued' as const, upload_progress: null, error_message: null }
+                : m
+            )
+          );
           return;
         }
         setMessages((prev) =>
@@ -1969,8 +2066,15 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           )
         );
         if (isTimeout) {
+          // Ambiguous timeout — the server may or may not hold it. Keep the
+          // queue row: a flush replay either dedupe-adopts the landed copy
+          // or resends what never arrived. Either way it converges.
           fetchLatestWindow('poll');
+        } else {
+          outboxService.remove(tempId);
         }
+      } finally {
+        outboxService.unmarkInFlight(tempId);
       }
     },
     [initialConv.id, fetchLatestWindow, syncToCache]
@@ -2040,7 +2144,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         media.type,
         caption,
         replyId,
-        editSpec
+        editSpec,
+        { fileName: media.name, seconds: effectiveSecs }
       );
     },
     [replyTarget, initialConv.id, scrollToLatest, executeMediaUpload]
@@ -2502,6 +2607,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               [...prev, res.scheduled].sort((a, b) => a.send_at.localeCompare(b.send_at))
             );
           }
+          setScheduleVisible(false);
           Alert.alert(t('تم'), tf('سيتم الإرسال {}', sendAt.toLocaleString(locale())));
         }
       } catch (err: any) {
@@ -4213,21 +4319,27 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           <Pressable style={[styles.scheduleCard, darkChat && d.scheduleCard]} onPress={() => {}}>
             <Text style={[styles.noteTitle, darkChat && d.noteTitle]}>{t('رسالة مجدولة')}</Text>
             <Text style={[styles.scheduleHint, darkChat && d.scheduleHint]}>{t('اكتب الرسالة في الأسفل ثم اختر وقت الإرسال')}</Text>
-            {[
-              { label: t('بعد ساعة'), at: () => new Date(Date.now() + 3600_000) },
-              { label: t('غداً 9 صباحاً'), at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; } },
-              { label: t('غداً 6 مساءً'), at: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(18, 0, 0, 0); return d; } },
-              { label: t('بعد 3 أيام 9 صباحاً'), at: () => { const d = new Date(); d.setDate(d.getDate() + 3); d.setHours(9, 0, 0, 0); return d; } },
-            ].map((p) => (
-              <TouchableOpacity
-                key={p.label}
-                style={[styles.schedulePreset, darkChat && d.schedulePreset]}
-                onPress={() => pickSchedulePreset(p.at())}
-              >
-                <Ionicons name="time-outline" size={18} color="#00A884" />
-                <Text style={[styles.schedulePresetText, darkChat && d.schedulePresetText]}>{p.label}</Text>
-              </TouchableOpacity>
-            ))}
+            <ScheduleTimePicker
+              dark={darkChat}
+              onChange={(when) => setCustomScheduleAt(when)}
+            />
+            <TouchableOpacity
+              style={styles.scheduleConfirm}
+              onPress={() => {
+                if (customScheduleAt) pickSchedulePreset(customScheduleAt);
+              }}
+            >
+              <Text style={styles.scheduleConfirmText}>
+                {customScheduleAt
+                  ? tf('إرسال {}', customScheduleAt.toLocaleString(locale(), {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    }))
+                  : t('اختر الوقت')}
+              </Text>
+            </TouchableOpacity>
             {scheduledList.length > 0 ? (
               <View style={[styles.scheduleList, darkChat && d.scheduleList]}>
                 <Text style={[styles.scheduleListTitle, darkChat && d.scheduleListTitle]}>{t('مجدولة حالياً')}</Text>
@@ -4761,6 +4873,7 @@ const baseStyles = StyleSheet.create({
     borderTopRightRadius: 18,
     padding: 18,
     paddingBottom: 26,
+    maxHeight: '92%',
   },
   scheduleHint: {
     fontSize: 12,
@@ -4780,6 +4893,19 @@ const baseStyles = StyleSheet.create({
     fontSize: 14.5,
     color: '#111B21',
     fontWeight: '600',
+  },
+  scheduleConfirm: {
+    marginTop: 12,
+    backgroundColor: '#00A884',
+    borderRadius: 24,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scheduleConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
   },
   scheduleList: {
     marginTop: 14,

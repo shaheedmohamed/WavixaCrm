@@ -16,9 +16,10 @@
  */
 import { Platform, AppState } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { apiClient } from './api';
+import { apiClient, getStoredToken } from './api';
 import { callService } from './callService';
-import { setPushUserId as _sp, CHANNEL_ID as MSG_CHANNEL_ID } from './notifications';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
+import { setPushUserId as _sp, CHANNEL_ID as MSG_CHANNEL_ID, getActiveConversationId } from './notifications';
 import { requestOpenConversation } from './pushNav';
 import { chatPrefs } from './chatPrefs';
 import { chatCache } from './chatCache';
@@ -32,6 +33,7 @@ let notifee: any = null;
 let AndroidImportance: any = null;
 let AndroidCategory: any = null;
 let EventType: any = null;
+let AndroidStyle: any = null;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const m = require('@notifee/react-native');
@@ -39,6 +41,7 @@ try {
   AndroidImportance = m.AndroidImportance;
   AndroidCategory = m.AndroidCategory;
   EventType = m.EventType;
+  AndroidStyle = m.AndroidStyle;
 } catch {}
 
 let TaskManager: any = null;
@@ -196,36 +199,88 @@ const isForCurrentUser = async (d: any): Promise<boolean> => {
 // exactly like the server-posted notifications did.
 const MSG_NOTIF_PREFIX = 'msg_';
 
+// Contact avatar for the tray card — the /api/crm/avatar endpoint needs the
+// user's bearer token, which notifee's native URL loader can't attach, so
+// the headless task downloads it once per conversation into the cache dir
+// and hands notifee a file:// largeIcon instead. Failures degrade to the
+// plain icon card — the notification itself never depends on the image.
+const avatarFileFor = async (convId: string, avatarPath?: string): Promise<string | null> => {
+  try {
+    if (!avatarPath) return null;
+    const token = await getStoredToken();
+    if (!token) return null;
+    const dest = `${FileSystemLegacy.cacheDirectory}notif_avatar_${convId}.jpg`;
+    const info = await FileSystemLegacy.getInfoAsync(dest);
+    // Avatars rarely change — a cached copy younger than 24h is fine and
+    // keeps the headless render fast on metered connections.
+    if (info.exists && (info as any).modificationTime && Date.now() / 1000 - (info as any).modificationTime < 86400) {
+      return dest;
+    }
+    // avatarPath arrives as «/api/crm/avatar/<id>» while the client baseURL
+    // already ends in «/api» — strip the prefix or the path doubles.
+    const base = String(apiClient.defaults.baseURL || '').replace(/\/$/, '');
+    const rel = avatarPath.startsWith('/api/') ? avatarPath.slice(4) : avatarPath;
+    // streamAvatar authenticates via the «?token=» query param (the same way
+    // in-app <Image> avatars load), not the Authorization header.
+    const sep = rel.includes('?') ? '&' : '?';
+    const url = `${base}${rel}${sep}token=${encodeURIComponent(token)}`;
+    const res = await FileSystemLegacy.downloadAsync(url, dest, {
+      headers: { Accept: 'image/*' },
+    });
+    if (res?.status !== 200) {
+      try { await FileSystemLegacy.deleteAsync(dest, { idempotent: true }); } catch {}
+      return null;
+    }
+    return dest;
+  } catch {
+    return null;
+  }
+};
+
 const showMessageNotification = async (d: any) => {
   if (!notifee) return;
   const convId = String(d?.conversation_id ?? '');
-  if (!convId) return;
   const tag = String(d?.tag || `conv_${convId}`);
   const title = String(d?.title || t('رسالة جديدة'));
   const body = String(d?.body || '');
+  const isReaction = d?.type === 'msg.reaction';
+  const largeIcon = convId ? await avatarFileFor(convId, d?.avatar ? String(d.avatar) : undefined) : null;
   await notifee.displayNotification({
-    id: `${MSG_NOTIF_PREFIX}${convId}`,
+    id: `${MSG_NOTIF_PREFIX}${convId || 'misc'}`,
     title,
     body: body.length > 500 ? `${body.slice(0, 500)}…` : body,
-    data: { type: 'msg.incoming', conversation_id: convId },
+    data: {
+      type: isReaction ? 'msg.reaction' : 'msg.incoming',
+      conversation_id: convId,
+      chat_jid: String(d?.chat_jid ?? ''),
+    },
     android: {
       channelId: MSG_CHANNEL_ID,
-      tag,
+      tag: convId ? tag : undefined,
       smallIcon: 'notification_icon',
       color: '#00A884',
       autoCancel: true,
       number: Number(d?.count) || undefined,
       timestamp: Date.now(),
       showTimestamp: true,
+      // WhatsApp-look: round contact photo on the right, lines expand below.
+      ...(largeIcon ? { largeIcon, circularLargeIcon: true } : {}),
+      style:
+        AndroidStyle != null
+          ? { type: AndroidStyle.BIGTEXT, text: body.length > 500 ? `${body.slice(0, 500)}…` : body }
+          : undefined,
       pressAction: { id: 'default', launchActivity: 'default' },
-      actions: [
-        {
-          title: t('↩ رد'),
-          pressAction: { id: 'reply' },
-          input: { placeholder: t('اكتب رداً…'), allowFreeFormInput: true },
-        },
-        { title: t('✓ مقروء'), pressAction: { id: 'mark_read' } },
-      ],
+      actions: convId
+        ? [
+            {
+              title: t('↩ رد'),
+              pressAction: { id: 'reply' },
+              input: { placeholder: t('اكتب رداً…'), allowFreeFormInput: true },
+            },
+            { title: t('✓ مقروء'), pressAction: { id: 'mark_read' } },
+            { title: t('🔕 كتم'), pressAction: { id: 'mute' } },
+          ]
+        : undefined,
     },
   });
 };
@@ -281,10 +336,6 @@ const dropOsCopy = async (d: any) => {
 };
 
 const handleMessagePushData = async (d: any) => {
-  // Foreground: the expo notification handler already posted the real
-  // tray banner for this push — there is no OS copy to strip, and a
-  // Notifee card on top of it would double-notify.
-  if (AppState.currentState === 'active') return;
   const convId = Number(d?.conversation_id);
   // Opportunistic fallback for the dedicated msg.sync push: when the process
   // is merely backgrounded, FCM also delivers hybrid message data here. Keep
@@ -297,9 +348,23 @@ const handleMessagePushData = async (d: any) => {
   // Muted conversation = absolute silence — the local check is the last
   // line even if a push slips past the server-side filter.
   try { await chatPrefs.init(); } catch {}
-  if (!chatPrefs.isMuted(convId, d?.chat_jid)) {
-    await showMessageNotification(d);
+  if (chatPrefs.isMuted(convId, d?.chat_jid)) {
+    await syncPromise;
+    return;
   }
+  // On-screen conversation: the in-chat tone already covers it — a tray
+  // card for the very chat being read is WhatsApp's own silence rule.
+  const activeConv = getActiveConversationId();
+  if (
+    AppState.currentState === 'active' &&
+    activeConv != null &&
+    convId &&
+    String(activeConv) === String(convId)
+  ) {
+    await syncPromise;
+    return;
+  }
+  await showMessageNotification(d);
   await syncPromise;
 };
 
@@ -322,6 +387,7 @@ const handleCallPushData = async (d: any) => {
   else if (d?.type === 'call.end') await dismissCallNotification();
   else if (d?.type === 'msg.sync') await handleMessageSyncPushData(d);
   else if (d?.type === 'msg.incoming') await handleMessagePushData(d);
+  else if (d?.type === 'msg.reaction') await handleMessagePushData(d);
   else if (d?.type === 'manager.alert') {
     await dropOsCopy(d);
     // Watchdog alerts on a muted chat stay silent too — the alert row is
@@ -359,9 +425,14 @@ if (notifee) {
       const data = detail?.notification?.data;
 
       // ── Message notification actions ──
-      if (data?.type === 'msg.incoming') {
+      if (data?.type === 'msg.incoming' || data?.type === 'msg.reaction') {
         const convId = String(data?.conversation_id ?? '');
-        if (!convId) return;
+        if (!convId) {
+          if (type === EventType?.PRESS) {
+            try { await notifee.cancelNotification(detail?.notification?.id); } catch {}
+          }
+          return;
+        }
         const action = detail?.pressAction?.id;
         if (type === EventType?.PRESS) {
           try { await notifee.cancelNotification(MSG_NOTIF_ID(convId)); } catch {}
@@ -389,6 +460,19 @@ if (notifee) {
               params: { limit: 1 },
             });
           } catch {}
+          try { await notifee.cancelNotification(MSG_NOTIF_ID(convId)); } catch {}
+        } else if (action === 'mute') {
+          // 8h — WhatsApp's own default mute window. Server-side mute gate
+          // stops future visible pushes; msg.sync still keeps the thread
+          // fresh for when the user opens it.
+          try {
+            await apiClient.post(`/crm/conversations/${convId}/mute`, {
+              muted: true,
+              until: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+            });
+          } catch {}
+          try { await chatPrefs.init(); } catch {}
+          try { chatPrefs.mute(Number(convId), 8 * 3600 * 1000, data?.chat_jid); } catch {}
           try { await notifee.cancelNotification(MSG_NOTIF_ID(convId)); } catch {}
         }
         return;
@@ -419,9 +503,46 @@ if (notifee) {
   try {
     notifee.onForegroundEvent(({ type, detail }: any) => {
       const data = detail?.notification?.data;
+      const isMsg = data?.type === 'msg.incoming' || data?.type === 'msg.reaction';
+      // Action buttons pressed while the app is foregrounded land here —
+      // onBackgroundEvent never fires for them.
+      if (type === EventType?.ACTION_PRESS && isMsg) {
+        const convId = String(data?.conversation_id ?? '');
+        if (!convId) return;
+        const action = detail?.pressAction?.id;
+        const finish = () => {
+          try { notifee.cancelNotification(MSG_NOTIF_ID(convId)); } catch {}
+        };
+        if (action === 'reply') {
+          const text = String(detail?.input ?? '').trim();
+          if (text) {
+            apiClient
+              .post('/crm/messages/send', { conversation_id: Number(convId), message: text })
+              .catch(() => {})
+              .finally(finish);
+          } else finish();
+        } else if (action === 'mark_read') {
+          apiClient
+            .get(`/crm/conversations/${convId}/messages`, { params: { limit: 1 } })
+            .catch(() => {})
+            .finally(finish);
+        } else if (action === 'mute') {
+          apiClient
+            .post(`/crm/conversations/${convId}/mute`, {
+              muted: true,
+              until: new Date(Date.now() + 8 * 3600 * 1000).toISOString(),
+            })
+            .catch(() => {})
+            .finally(() => {
+              try { chatPrefs.mute(Number(convId), 8 * 3600 * 1000, data?.chat_jid); } catch {}
+              finish();
+            });
+        }
+        return;
+      }
       if (type !== EventType?.PRESS) return;
-      if (data?.type === 'msg.incoming') {
-        requestOpenConversation(data?.conversation_id);
+      if (isMsg) {
+        if (data?.conversation_id) requestOpenConversation(data.conversation_id);
       } else if (data?.type === 'manager.alert' && data?.conversation_id) {
         requestOpenConversation(data?.conversation_id);
       }
@@ -442,8 +563,8 @@ export const handleInitialCallNotification = async () => {
     const data = initial?.notification?.data;
     // Cold-start tap on a message card → queue the open; cold-start tap on
     // a call card → hydrate the call UI.
-    if (data?.type === 'msg.incoming') {
-      requestOpenConversation(data?.conversation_id);
+    if (data?.type === 'msg.incoming' || data?.type === 'msg.reaction') {
+      if (data?.conversation_id) requestOpenConversation(data.conversation_id);
       return;
     }
     if (data?.type === 'manager.alert') {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChatDark } from '../constants/theme';
 import {
   View,
@@ -43,6 +43,8 @@ import { chatService } from '../services/chatService';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
 import { StatusViewersSheet } from './StatusViewersSheet';
 import { MessageText } from './MessageText';
+import { statusOutbox } from '../services/statusOutbox';
+import { realtime } from '../services/realtime';
 import { dirIcon, isRTL, t, tf, useDirStyles } from '../services/i18n';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
@@ -308,11 +310,23 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   // viewers sheet — freezes playback AND auto-advance, not just the long-press
   // pause. Without this a reshared video kept sounding and the ring kept
   // auto-advancing underneath the composer.
-  const playbackHalted = paused || suspended || viewersOpen;
   const [viewerCount, setViewerCount] = useState<number | null>(null);
 
   const current: StatusItem | undefined = items[index];
   const isMineRing = items[0]?.is_mine === true;
+
+  // A «حالتي» synthetic item still in the upload queue — WhatsApp keeps a
+  // sending story on screen with its live progress instead of auto-advancing
+  // past it. Live state resolves via the outbox subscription; when the job
+  // leaves the queue it means posted (or dropped) — the item then behaves
+  // like any posted story.
+  const outboxJobs = useSyncExternalStore(statusOutbox.subscribe, statusOutbox.get);
+  const pendingJob = current?.job_id ? outboxJobs.find((j) => j.id === current.job_id) : undefined;
+  const isPendingItem = !!current?.pending && !!pendingJob;
+
+  // Pending stories don't "watch" — they upload. Halting freezes both the
+  // media players and the auto-advance timing until the job resolves.
+  const playbackHalted = paused || suspended || viewersOpen || isPendingItem;
 
   const markViewed = useCallback(
     (item?: StatusItem) => {
@@ -424,6 +438,18 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
     };
   }, [current?.id, isMineRing, current?.is_mine]);
 
+  // The eye count ticks live — a status.viewer receipt while we're watching
+  // bumps it with the backend's exact count (repeat views never inflate).
+  useEffect(() => {
+    if (!isMineRing || !current?.is_mine) return;
+    const off = realtime.on((ev) => {
+      if (ev.type !== 'status.viewer' || ev.data?.status_id !== current.id) return;
+      const c = ev.data?.viewers_count;
+      setViewerCount((n) => (typeof c === 'number' ? c : (n ?? 0) + 1));
+    });
+    return off;
+  }, [isMineRing, current?.is_mine, current?.id]);
+
   // Auto-advance for text/image items — videos/voice advance via playback.
   // The fill animates on the UI thread: pause freezes the shared value,
   // resume finishes the remaining time, ring/item changes reset it to 0.
@@ -450,6 +476,15 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   // Media progress lands on the shared value — zero React re-renders while
   // video/voice plays (the old setState-per-250ms was the "تقيلة" churn).
+  // While a pending story is on screen the top progress bar mirrors the
+  // UPLOAD percentage, not watch time — it fills as the story sends.
+  useEffect(() => {
+    if (isPendingItem && pendingJob) {
+      cancelAnimation(progressSV);
+      progressSV.value = Math.min(1, pendingJob.pct / 100);
+    }
+  }, [isPendingItem, pendingJob, progressSV]);
+
   const onMediaProgress = useCallback(
     (p: number) => {
       progressSV.value = p;
@@ -670,12 +705,17 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   // Swipe UP → focus the reply input (WhatsApp's quick-reply gesture). Only
   // upward drags arm it; dismissPan owns downward, navPan owns horizontal.
-  // The TextInput only mounts on others' rings, so a null ref no-ops on
-  // «حالتي» — no extra gating needed.
   const replyInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const focusReply = useCallback(() => {
+  // Swipe-up on «حالتي» opens the viewers sheet (WhatsApp parity); on
+  // others' rings it focuses the reply box. A still-uploading story has no
+  // viewers yet — the gesture stays a no-op there.
+  const onSwipeUp = useCallback(() => {
+    if (isMineRing && current?.is_mine && !isPendingItem) {
+      setViewersOpen(true);
+      return;
+    }
     replyInputRef.current?.focus();
-  }, []);
+  }, [isMineRing, isPendingItem, current?.is_mine]);
   /* eslint-disable react-hooks/refs -- worklet captures a stable callback */
   const replyPan = useMemo(
     () =>
@@ -685,9 +725,9 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
         .failOffsetX([-50, 50])
         .onEnd(() => {
           'worklet';
-          runOnJS(focusReply)();
+          runOnJS(onSwipeUp)();
         }),
-    [focusReply]
+    [onSwipeUp]
   );
   /* eslint-enable react-hooks/refs */
 
@@ -874,6 +914,44 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
           </View>
         ) : null}
 
+        {/* Sending-story overlay — WhatsApp keeps the uploading status on
+            screen with a live spinner/pct; a failed one offers retry. */}
+        {isPendingItem && pendingJob ? (
+          <View style={styles.pendingOverlay} pointerEvents="box-none">
+            <View style={styles.pendingPill}>
+              {pendingJob.state === 'failed' ? (
+                <>
+                  <Ionicons name="warning" size={16} color="#FFB020" />
+                  <Text style={styles.pendingText}>{t('فشل النشر')}</Text>
+                  <Pressable
+                    style={styles.pendingRetry}
+                    onPress={() => statusOutbox.retry(pendingJob.id)}
+                  >
+                    <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                    <Text style={styles.pendingRetryText}>{t('إعادة')}</Text>
+                  </Pressable>
+                </>
+              ) : pendingJob.state === 'uploading' ? (
+                <>
+                  {pendingJob.pct >= 100 ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : null}
+                  <Text style={styles.pendingText}>
+                    {pendingJob.pct >= 100
+                      ? t('جاري النشر…')
+                      : tf('جاري الرفع… {}%', Math.round(pendingJob.pct))}
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Ionicons name="cloud-upload-outline" size={16} color="#FFFFFF" />
+                  <Text style={styles.pendingText}>{t('في قائمة الإرسال…')}</Text>
+                </>
+              )}
+            </View>
+          </View>
+        ) : null}
+
         {/* Double-tap ❤️ burst — center-screen pop driven by heartSV. */}
         <ReAnimated.View pointerEvents="none" style={[styles.heartBurst, heartStyle]}>
           <Ionicons name="heart" size={110} color="#FFFFFF" />
@@ -918,7 +996,25 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
               <Text style={styles.time}>{fmtTime(current?.posted_at)}</Text>
             </View>
             {isMineRing ? (
-              <Pressable onPress={confirmDeleteOwn} hitSlop={10} style={styles.moreBtn}>
+              <Pressable
+                onPress={() => {
+                  if (isPendingItem && pendingJob) {
+                    // Deleting a sending story = cancelling the upload.
+                    Alert.alert(t('إلغاء نشر الحالة؟'), '', [
+                      { text: t('استمرار'), style: 'cancel' },
+                      {
+                        text: t('إلغاء النشر'),
+                        style: 'destructive',
+                        onPress: () => { statusOutbox.remove(pendingJob.id); goNext(); },
+                      },
+                    ]);
+                  } else {
+                    confirmDeleteOwn();
+                  }
+                }}
+                hitSlop={10}
+                style={styles.moreBtn}
+              >
                 <Ionicons name="ellipsis-vertical" size={18} color="#FFFFFF" />
               </Pressable>
             ) : onReshare ? (
@@ -951,17 +1047,38 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
         {/* Bottom: reply bar + emoji row (others' rings) or eye (own ring) */}
         {isMineRing ? (
           <View style={styles.bottomBar}>
-            <TouchableOpacity
-              style={styles.eyeBtn}
-              onPress={() => setViewersOpen(true)}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="eye" size={20} color="#FFFFFF" />
-              <Text style={styles.eyeText}>
-                {viewerCount === null ? '…' : `${viewerCount}`}
-              </Text>
-            </TouchableOpacity>
-            <Text style={styles.mineHint}>{t('حالتي')}</Text>
+            {isPendingItem && pendingJob ? (
+              <View style={styles.pendingBarRow}>
+                {pendingJob.state === 'failed' ? (
+                  <Ionicons name="warning" size={18} color="#FFB020" />
+                ) : (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                )}
+                <Text style={styles.pendingBarText}>
+                  {pendingJob.state === 'failed'
+                    ? t('فشل النشر — اضغط إعادة من الحلقة')
+                    : pendingJob.state === 'uploading' && pendingJob.pct >= 100
+                      ? t('جاري النشر على واتساب…')
+                      : pendingJob.state === 'uploading'
+                        ? tf('جاري الرفع… {}%', Math.round(pendingJob.pct))
+                        : t('في قائمة الإرسال…')}
+                </Text>
+              </View>
+            ) : (
+              <>
+                <TouchableOpacity
+                  style={styles.eyeBtn}
+                  onPress={() => setViewersOpen(true)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="eye" size={20} color="#FFFFFF" />
+                  <Text style={styles.eyeText}>
+                    {viewerCount === null ? '…' : `${viewerCount}`}
+                  </Text>
+                </TouchableOpacity>
+                <Text style={styles.mineHint}>{t('حالتي')}</Text>
+              </>
+            )}
           </View>
         ) : (
           <KeyboardAvoidingView
@@ -1097,6 +1214,43 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pendingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 200,
+  },
+  pendingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  pendingText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
+  pendingRetry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  pendingRetryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  pendingBarRow: {
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
+    gap: 8,
+    alignSelf: 'center',
+  },
+  pendingBarText: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '700' },
   voiceBars: {
     flexDirection: 'row',
     alignItems: 'center',

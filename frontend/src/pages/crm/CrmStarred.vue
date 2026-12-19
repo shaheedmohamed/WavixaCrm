@@ -1,40 +1,40 @@
 <template>
-  <div class="h-full flex flex-col bg-[#111b21] text-[#e9edef]" dir="rtl">
-    <header class="shrink-0 bg-[#202c33] border-b border-[#2a3942] px-4 py-3 flex items-center gap-3">
+  <div class="h-full flex flex-col bg-[var(--wa-bg)] text-[var(--wa-text)]">
+    <header class="shrink-0 bg-[var(--wa-elev)] border-b border-[var(--wa-hairline)] px-4 py-3 flex items-center gap-3">
       <div class="w-10 h-10 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center">
         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
       </div>
       <div class="flex-1">
-        <h1 class="font-bold text-lg">الرسائل المميزة بنجمة</h1>
-        <p class="text-xs text-[#8696a0]">كل الرسائل اللي مميزها بنجمة من كل المحادثات في مكان واحد</p>
+        <h1 class="font-bold text-lg">{{ $tl('الرسائل المميزة بنجمة') }}</h1>
+        <p class="text-xs text-[var(--wa-meta)]">{{ $tl('كل الرسائل اللي مميزها بنجمة من كل المحادثات في مكان واحد') }}</p>
       </div>
-      <button v-if="selected.size" @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:bg-[#2a3942]">إلغاء التحديد</button>
+      <button v-if="selected.size" @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[var(--wa-text-sub)] hover:bg-[var(--wa-hairline)]">{{ $tl('إلغاء التحديد') }}</button>
     </header>
 
     <div class="flex-1 overflow-y-auto">
-      <div v-if="loading" class="p-16 flex flex-col items-center gap-3 text-sm text-[#8696a0]">
+      <div v-if="loading" class="p-16 flex flex-col items-center gap-3 text-sm text-[var(--wa-meta)]">
         <span class="wx-spinner w-7 h-7"></span>
-        جاري التحميل…
+        {{ $tl('جاري التحميل…') }}
       </div>
 
       <div v-else-if="!items.length" class="p-16 flex flex-col items-center gap-2 text-center">
-        <div class="w-16 h-16 rounded-full bg-[#202c33] flex items-center justify-center text-2xl mb-1">⭐</div>
-        <p class="font-bold">لا توجد رسائل مميزة بنجمة</p>
-        <p class="text-xs text-[#8696a0] max-w-sm">اضغط على أي رسالة في المحادثة واختر «تمييز بنجمة» وهتظهر هنا — زي واتساب بالظبط.</p>
+        <div class="w-16 h-16 rounded-full bg-[var(--wa-elev)] flex items-center justify-center text-2xl mb-1">⭐</div>
+        <p class="font-bold">{{ $tl('لا توجد رسائل مميزة بنجمة') }}</p>
+        <p class="text-xs text-[var(--wa-meta)] max-w-sm">{{ $tl('اضغط على أي رسالة في المحادثة واختر «تمييز بنجمة» وهتظهر هنا — زي واتساب بالظبط.') }}</p>
       </div>
 
-      <div v-else class="divide-y divide-[#202c33]/70">
+      <div v-else class="divide-y divide-[rgb(var(--wa-elev-rgb)/0.7)]">
         <div
           v-for="m in items"
           :key="m.id"
-          class="flex items-center gap-3 px-4 py-3 hover:bg-[#18242b] cursor-pointer transition-colors"
+          class="flex items-center gap-3 px-4 py-3 hover:bg-[var(--wa-surface)] cursor-pointer transition-colors"
           :class="selected.has(m.id) ? 'bg-[#1f3d33]' : ''"
           @click="onRowClick(m)"
           @contextmenu.prevent="toggleSelect(m)"
         >
           <div v-if="selected.size" class="shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center"
-            :class="selected.has(m.id) ? 'bg-[#00a884] border-[#00a884]' : 'border-[#96a4ad]'">
-            <svg v-if="selected.has(m.id)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+            :class="selected.has(m.id) ? 'bg-[#00a884] border-[#00a884]' : 'border-[var(--wa-text-sub)]'">
+            <svg v-if="selected.has(m.id)" class="w-3 h-3 text-[var(--wa-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
           </div>
 
           <div class="flex-1 min-w-0">
@@ -43,25 +43,25 @@
               <button class="text-sm font-bold text-[#00a884] truncate hover:underline" @click.stop="openInChat(m)">
                 {{ convTitle(m.conversation) }}
               </button>
-              <span class="text-[10px] text-[#8696a0] shrink-0">{{ formatDayTime(m.starred_at || m.timestamp) }}</span>
+              <span class="text-[10px] text-[var(--wa-meta)] shrink-0">{{ formatDayTime(m.starred_at || m.timestamp) }}</span>
             </div>
             <!-- sender + starred-by -->
-            <p class="text-[11px] text-[#8696a0] mb-0.5">
+            <p class="text-[11px] text-[var(--wa-meta)] mb-0.5">
               {{ m.direction === 'outgoing' ? 'أنت' : (m.sender_name || convTitle(m.conversation)) }}
               <template v-if="m.starred_by?.name"> · نجّمها {{ m.starred_by.name }}</template>
             </p>
             <!-- preview -->
-            <p class="text-sm text-[#dfe5e8] truncate">
+            <p class="text-sm text-[var(--wa-text)] truncate">
               {{ previewText(m) }}
             </p>
           </div>
 
           <!-- thumbnail -->
-          <div v-if="thumbKind(m)" class="w-12 h-12 rounded-lg overflow-hidden shrink-0 relative bg-[#202c33]">
+          <div v-if="thumbKind(m)" class="w-12 h-12 rounded-lg overflow-hidden shrink-0 relative bg-[var(--wa-elev)]">
             <img v-if="thumbSrc(m)" :src="thumbSrc(m)" class="w-full h-full object-cover" loading="lazy" alt="" />
             <div v-else class="w-full h-full flex flex-col items-center justify-center" :style="docInfo(m).ext !== 'FILE' && thumbKind(m) === 'doc' ? { backgroundColor: docInfo(m).color } : {}">
               <span class="text-lg">{{ thumbKind(m) === 'audio' ? '🎤' : thumbKind(m) === 'doc' ? '📄' : thumbKind(m) === 'location' ? '📍' : '🖼️' }}</span>
-              <span v-if="thumbKind(m) === 'doc'" class="text-[7px] font-black text-white/90">{{ docInfo(m).ext }}</span>
+              <span v-if="thumbKind(m) === 'doc'" class="text-[7px] font-black text-[var(--wa-text)]/90">{{ docInfo(m).ext }}</span>
             </div>
             <span v-if="m.message_type === 'video'" class="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/65 text-white text-[9px]">
               🎥 {{ m.media_meta?.seconds ? formatAudioSeconds(m.media_meta.seconds) : '' }}
@@ -71,8 +71,8 @@
           <!-- unstar -->
           <button
             @click.stop="unstar(m)"
-            class="p-2 rounded-full text-[#8696a0] hover:text-amber-300 hover:bg-[#2a3942] shrink-0"
-            title="إزالة النجمة"
+            class="p-2 rounded-full text-[var(--wa-meta)] hover:text-amber-300 hover:bg-[var(--wa-hairline)] shrink-0"
+            :title="$tl('إزالة النجمة')"
           >
             <svg class="w-4.5 h-4.5 w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
           </button>
@@ -81,10 +81,10 @@
     </div>
 
     <!-- bulk action bar -->
-    <div v-if="selected.size" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-2xl bg-[#25343d] border border-[#30424c] shadow-2xl px-4 py-2.5">
+    <div v-if="selected.size" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-2xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl px-4 py-2.5">
       <span class="text-sm font-bold">{{ selected.size }} محدد</span>
-      <button @click="unstarSelected" :disabled="busy" class="px-3 py-1.5 rounded-lg bg-amber-500 text-[#111b21] text-sm font-bold disabled:opacity-50">إزالة النجمة عن الكل</button>
-      <button @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:text-white">إلغاء</button>
+      <button @click="unstarSelected" :disabled="busy" class="px-3 py-1.5 rounded-lg bg-amber-500 text-[var(--wa-bg)] text-sm font-bold disabled:opacity-50">{{ $tl('إزالة النجمة عن الكل') }}</button>
+      <button @click="clearSelection" class="px-3 py-1.5 rounded-lg text-sm text-[var(--wa-text-sub)] hover:text-[var(--wa-text)]">{{ $tl('إلغاء') }}</button>
     </div>
   </div>
 </template>

@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[135] bg-black/95 flex flex-col" dir="rtl" @click.self="$emit('close')">
+    <div class="fixed inset-0 z-[135] bg-black/95 flex flex-col" @click.self="$emit('close')">
       <div class="absolute top-0 inset-x-0 z-20 px-3 pt-3 flex gap-1" dir="ltr">
         <div v-for="(it, i) in items" :key="it.id" class="flex-1 h-[3px] rounded-full bg-white/25 overflow-hidden">
           <div class="h-full bg-white" :style="{ width: i < idx ? '100%' : i === idx ? '100%' : '0%', opacity: i === idx ? 0.95 : 1 }"></div>
@@ -8,25 +8,25 @@
       </div>
       <div class="absolute top-0 inset-x-0 z-20 pt-8 pb-10 bg-gradient-to-b from-black/75 to-transparent">
         <div class="flex items-center gap-3 px-4">
-          <div class="w-10 h-10 rounded-full overflow-hidden bg-[#374248] flex items-center justify-center font-bold text-[#aebac1] shrink-0">
+          <div class="w-10 h-10 rounded-full overflow-hidden bg-[var(--wa-hairline)] flex items-center justify-center font-bold text-[var(--wa-text-sub)] shrink-0">
             <img v-if="posterAvatar" :src="posterAvatar" class="w-full h-full object-cover" />
             <span v-else>{{ (posterName || '?')[0] }}</span>
           </div>
           <div class="flex-1 min-w-0">
-            <div class="font-bold text-[15px] text-white truncate">{{ posterName }}</div>
-            <div class="text-xs text-[#aebac1]">{{ relTime(current?.posted_at) }}</div>
+            <div class="font-bold text-[15px] text-[var(--wa-text)] truncate">{{ posterName }}</div>
+            <div class="text-xs text-[var(--wa-text-sub)]">{{ relTime(current?.posted_at) }}</div>
           </div>
-          <span v-if="current?.deleted_at" class="text-[11px] px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 font-bold shrink-0">محذوفة — محفوظة عندنا</span>
-          <button v-if="current?.is_mine" class="w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center shrink-0" title="من شاف الحالة" @click.stop="loadViewers">
+          <span v-if="current?.deleted_at" class="text-[11px] px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 font-bold shrink-0">{{ $tl('محذوفة — محفوظة عندنا') }}</span>
+          <button v-if="current?.is_mine" class="w-9 h-9 rounded-full hover:bg-white/10 text-[var(--wa-text)] flex items-center justify-center shrink-0" :title="$tl('من شاف الحالة')" @click.stop="loadViewers">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
           </button>
-          <button class="w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center shrink-0" title="إعادة توجيه" @click.stop="forwardOpen = true">
+          <button class="w-9 h-9 rounded-full hover:bg-white/10 text-[var(--wa-text)] flex items-center justify-center shrink-0" :title="$tl('إعادة توجيه')" @click.stop="forwardOpen = true">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
           </button>
-          <button v-if="current?.is_mine" class="w-9 h-9 rounded-full hover:bg-red-500/20 text-red-300 flex items-center justify-center shrink-0" title="حذف الحالة" @click.stop="deleteCurrent">
+          <button v-if="current?.is_mine" class="w-9 h-9 rounded-full hover:bg-red-500/20 text-red-300 flex items-center justify-center shrink-0" :title="$tl('حذف الحالة')" @click.stop="deleteCurrent">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
           </button>
-          <button @click="$emit('close')" class="w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center shrink-0">✕</button>
+          <button @click="$emit('close')" class="w-9 h-9 rounded-full hover:bg-white/10 text-[var(--wa-text)] flex items-center justify-center shrink-0">✕</button>
         </div>
       </div>
 
@@ -36,29 +36,29 @@
         <template v-if="current">
           <img v-if="current.type === 'image' && itemSrc(current)" :src="itemSrc(current)" class="max-h-[78vh] max-w-[92vw] object-contain rounded-lg" />
           <video v-else-if="current.type === 'video' && itemSrc(current)" :src="itemSrc(current)" class="max-h-[78vh] max-w-[92vw] rounded-lg" controls autoplay @ended="next"></video>
-          <div v-else-if="['audio','voice'].includes(current.type) && itemSrc(current)" class="bg-[#202c33] rounded-2xl p-6 flex flex-col items-center gap-4">
+          <div v-else-if="['audio','voice'].includes(current.type) && itemSrc(current)" class="bg-[var(--wa-elev)] rounded-2xl p-6 flex flex-col items-center gap-4">
             <div class="w-16 h-16 rounded-full bg-[#00a884] flex items-center justify-center text-3xl">🎤</div>
             <audio :src="itemSrc(current)" controls autoplay @ended="next"></audio>
           </div>
           <div v-else-if="current.type === 'text' || current.body" class="max-w-lg px-8 py-10 rounded-3xl bg-gradient-to-br from-[#0b5e4b] via-[#075e54] to-[#128c7e] text-center">
-            <p class="text-2xl leading-relaxed font-medium whitespace-pre-wrap text-white">{{ current.body }}</p>
+            <p class="text-2xl leading-relaxed font-medium whitespace-pre-wrap text-[var(--wa-text)]">{{ current.body }}</p>
           </div>
-          <div v-else class="text-center text-[#8696a0] text-sm">جارٍ تحميل الحالة…</div>
+          <div v-else class="text-center text-[var(--wa-meta)] text-sm">{{ $tl('جارٍ تحميل الحالة…') }}</div>
           <p v-if="current.body && current.type !== 'text' && !['audio','voice'].includes(current.type)" class="absolute bottom-24 inset-x-0 text-center text-white text-sm bg-black/40 backdrop-blur-sm py-2 px-4 mx-auto max-w-xl rounded-xl">{{ current.body }}</p>
         </template>
       </div>
 
       <div class="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/80 to-transparent px-4 pb-4 pt-12">
         <div class="max-w-2xl mx-auto">
-          <div v-if="current?.my_reaction" class="text-xs text-[#aebac1] mb-2 text-center">تفاعلك: {{ current.my_reaction }}</div>
+          <div v-if="current?.my_reaction" class="text-xs text-[var(--wa-text-sub)] mb-2 text-center">تفاعلك: {{ current.my_reaction }}</div>
           <div class="flex items-center gap-2">
             <div class="flex rounded-full bg-white/10 border border-white/10 px-2 py-1.5 gap-1 shrink-0">
               <button v-for="e in reactions" :key="e" class="text-xl hover:scale-125 transition-transform" @click="react(e)">{{ e }}</button>
             </div>
             <input
               v-model="replyText"
-              class="flex-1 rounded-full bg-white/10 border border-white/10 px-4 py-2.5 text-sm text-white placeholder-white/50 focus:outline-none focus:border-[#00a884]"
-              placeholder="رد على الحالة…"
+              class="flex-1 rounded-full bg-white/10 border border-white/10 px-4 py-2.5 text-sm text-[var(--wa-text)] placeholder-white/50 focus:outline-none focus:border-[#00a884]"
+              :placeholder="$tl('رد على الحالة…')"
               @keydown.enter.prevent="sendReply"
             />
             <button class="w-10 h-10 rounded-full bg-[#00a884] text-white flex items-center justify-center disabled:opacity-40" :disabled="!replyText.trim() || sendingReply" @click="sendReply">
@@ -69,23 +69,23 @@
       </div>
 
       <div v-if="viewersOpen" class="absolute inset-0 z-30 bg-black/70 flex items-end md:items-center justify-center" @click.self="viewersOpen = false">
-        <div class="w-full md:max-w-sm bg-[#202c33] rounded-t-2xl md:rounded-2xl border border-[#2a3942] p-4 max-h-[60vh] overflow-y-auto">
-          <h3 class="font-bold text-[#e9edef] mb-3">شاهد الحالة</h3>
-          <div v-if="loadingViewers" class="py-8 text-center text-sm text-[#8696a0]">جاري التحميل…</div>
-          <div v-else-if="!viewers.length" class="py-8 text-center text-sm text-[#8696a0]">لا توجد مشاهدات بعد</div>
-          <div v-for="v in viewers" :key="v.viewer_phone || v.viewer_jid" class="py-2 flex items-center justify-between border-b border-[#2a3942] last:border-b-0">
-            <span class="text-sm text-[#e9edef]">{{ v.viewer_name || v.viewer_phone || v.viewer_jid }}</span>
-            <span class="text-xs text-[#8696a0]">{{ relTime(v.viewed_at) }}</span>
+        <div class="w-full md:max-w-sm bg-[var(--wa-elev)] rounded-t-2xl md:rounded-2xl border border-[var(--wa-hairline)] p-4 max-h-[60vh] overflow-y-auto">
+          <h3 class="font-bold text-[var(--wa-text)] mb-3">{{ $tl('شاهد الحالة') }}</h3>
+          <div v-if="loadingViewers" class="py-8 text-center text-sm text-[var(--wa-meta)]">{{ $tl('جاري التحميل…') }}</div>
+          <div v-else-if="!viewers.length" class="py-8 text-center text-sm text-[var(--wa-meta)]">{{ $tl('لا توجد مشاهدات بعد') }}</div>
+          <div v-for="v in viewers" :key="v.viewer_phone || v.viewer_jid" class="py-2 flex items-center justify-between border-b border-[var(--wa-hairline)] last:border-b-0">
+            <span class="text-sm text-[var(--wa-text)]">{{ v.viewer_name || v.viewer_phone || v.viewer_jid }}</span>
+            <span class="text-xs text-[var(--wa-meta)]">{{ relTime(v.viewed_at) }}</span>
           </div>
         </div>
       </div>
 
       <div v-if="forwardOpen" class="absolute inset-0 z-30 bg-black/70 flex items-end md:items-center justify-center" @click.self="forwardOpen = false">
-        <div class="w-full md:max-w-md bg-[#202c33] rounded-t-2xl md:rounded-2xl border border-[#2a3942] p-4 max-h-[70vh] flex flex-col">
-          <h3 class="font-bold text-[#e9edef] mb-3">إعادة توجيه الحالة إلى محادثة</h3>
-          <input v-model="forwardSearch" class="rounded-xl bg-[#111b21] border border-[#2a3942] px-3 py-2 text-sm text-[#e9edef] focus:outline-none focus:border-[#00a884] mb-3" placeholder="ابحث عن محادثة…" />
+        <div class="w-full md:max-w-md bg-[var(--wa-elev)] rounded-t-2xl md:rounded-2xl border border-[var(--wa-hairline)] p-4 max-h-[70vh] flex flex-col">
+          <h3 class="font-bold text-[var(--wa-text)] mb-3">{{ $tl('إعادة توجيه الحالة إلى محادثة') }}</h3>
+          <input v-model="forwardSearch" class="rounded-xl bg-[var(--wa-bg)] border border-[var(--wa-hairline)] px-3 py-2 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] mb-3" :placeholder="$tl('ابحث عن محادثة…')" />
           <div class="flex-1 overflow-y-auto space-y-1">
-            <button v-for="c in filteredForwardConvs" :key="c.id" class="w-full text-right px-3 py-2.5 rounded-xl hover:bg-[#374248] text-sm text-[#e9edef]" @click="forwardTo(c)">
+            <button v-for="c in filteredForwardConvs" :key="c.id" class="w-full text-right px-3 py-2.5 rounded-xl hover:bg-[var(--wa-hairline)] text-sm text-[var(--wa-text)]" @click="forwardTo(c)">
               {{ c.contact_name || c.contact_username || c.contact_phone || c.contact_jid }}
             </button>
           </div>

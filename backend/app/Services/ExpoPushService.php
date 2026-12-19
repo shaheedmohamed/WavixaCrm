@@ -137,36 +137,52 @@ class ExpoPushService
             foreach ($tokenRows as $row) {
                 $token = $row['token'];
 
-                // Hybrid `notification` + `data` for every build:
-                // - killed app / OEM killer → the OS posts the tray entry
-                //   itself (notification payload), no JS needed.
-                // - alive → data lands in the headless task which cancels the
-                //   OS copy by tag and swaps in the rich Notifee card
-                //   (رد/مقروء). Foreground swallows the banner via the
-                //   expo-notifications handler — never a duplicate.
+                // Rich-render builds (vc >= 52) get DATA-ONLY pushes. This is
+                // THE linchpin of actionable notifications: a hybrid
+                // `notification`+`data` message is delivered by FCM straight
+                // to the tray when the app is backgrounded/killed and the
+                // data half only arrives on tap — the headless task NEVER
+                // runs, so the rich card (avatar/رد/مقروء/كتم) can never
+                // render. High-priority data-only wakes the process even
+                // when killed — same pipeline WhatsApp itself uses, and the
+                // same one already proven here by incoming calls. Older
+                // builds keep the hybrid: a plain OS card beats silence.
+                $vc = (int) ($row['version_code'] ?? 0);
+                $richCapable = $vc >= 52;
                 $msg = [
                     'token' => $token,
-                    'notification' => [
+                ];
+                if (!$richCapable) {
+                    $msg['notification'] = [
                         'title' => $title,
                         'body' => mb_substr($body, 0, 500),
-                    ],
-                    'android' => array_filter([
-                        'collapse_key' => $tag,
-                        'priority' => 'HIGH',
-                        'direct_boot_ok' => true,
-                        'notification' => array_filter([
-                            'tag' => $tag,
-                            // Channel sound is immutable once created —
-                            // v4 carries no custom sound (system default
-                            // tone). Must match CHANNEL_ID in the app's
-                            // services/notifications.ts.
-                            'channel_id' => 'wavixa_messages_v4',
-                            'notification_priority' => 'PRIORITY_HIGH',
-                            'notification_count' => $count,
-                            'default_vibrate_timings' => true,
-                            'default_light_settings' => true,
-                        ], fn ($v) => $v !== null),
-                    ], fn ($v) => $v !== null),
+                    ];
+                }
+                // android.notification is the android-specific notification
+                // payload — its presence alone makes FCM treat the push as a
+                // notification message (tray-direct, headless never runs),
+                // so rich-capable builds must not carry it either.
+                $androidBlock = [
+                    'collapse_key' => $tag,
+                    'priority' => 'HIGH',
+                    'direct_boot_ok' => true,
+                ];
+                if (!$richCapable) {
+                    $androidBlock['notification'] = array_filter([
+                        'tag' => $tag,
+                        // Channel sound is immutable once created —
+                        // v4 carries no custom sound (system default
+                        // tone). Must match CHANNEL_ID in the app's
+                        // services/notifications.ts.
+                        'channel_id' => 'wavixa_messages_v4',
+                        'notification_priority' => 'PRIORITY_HIGH',
+                        'notification_count' => $count,
+                        'default_vibrate_timings' => true,
+                        'default_light_settings' => true,
+                    ], fn ($v) => $v !== null);
+                }
+                $msg = array_merge($msg, [
+                    'android' => array_filter($androidBlock, fn ($v) => $v !== null),
                     'apns' => [
                         'payload' => [
                             'aps' => ['sound' => 'default'],
@@ -175,12 +191,13 @@ class ExpoPushService
                     'data' => array_map('strval', array_merge([
                         'type' => 'msg.incoming',
                         'conversation_id' => (string) ($data['conversation_id'] ?? ''),
+                        'user_id' => (string) $userId,
                         'title' => $title,
                         'body' => $body,
                         'tag' => (string) ($tag ?? ''),
                         'count' => (string) $count,
                     ], $data)),
-                ];
+                ]);
 
                 try {
                     $res = Http::timeout(10)

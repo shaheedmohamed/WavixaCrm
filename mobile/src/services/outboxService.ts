@@ -11,6 +11,7 @@
  * plus the room injects persisted rows back as queued bubbles so pending
  * sends survive app restarts.
  */
+import * as FileSystemLegacy from 'expo-file-system/legacy';
 import { chatService } from './chatService';
 import { localDb } from './localDb';
 import { chatCache } from './chatCache';
@@ -20,11 +21,19 @@ import { Message } from '../types/crm';
 import { t } from './i18n';
 
 export interface OutboxPayload {
-  kind: 'text';
-  text: string;
+  kind: 'text' | 'media';
+  text?: string;
   replyToId?: string | null;
   mentions?: string[] | null;
   sessionId?: number | null;
+  // media rows — the file ALWAYS points at the staged copy under
+  // documentDirectory (picker/compressor cache files can be reaped by the
+  // OS within hours, which is exactly why media was never queued before).
+  mediaType?: 'image' | 'video' | 'audio' | 'voice' | 'document';
+  file?: { uri: string; name?: string; mimeType?: string; size?: number };
+  caption?: string;
+  editSpec?: unknown;
+  mediaMeta?: { fileName?: string; seconds?: number };
 }
 
 export interface OutboxEvent {
@@ -36,6 +45,13 @@ export interface OutboxEvent {
 }
 
 const listeners = new Set<(ev: OutboxEvent) => void>();
+// client_refs whose upload is IN FLIGHT in this process right now. Without
+// this guard the 60s flush tick would start a SECOND upload of the same big
+// file while the first is still mid-transmission — and because PHP only
+// sees a multipart request after its body fully arrives, NEITHER side can
+// dedupe two concurrent in-transit uploads. The server-side cref idempotency
+// covers every OTHER ordering; this set covers the only window it can't.
+const inFlight = new Set<string>();
 let flushing = false;
 let initialized = false;
 
@@ -57,6 +73,81 @@ const patchConvPreview = (convId: number, text: string) => {
   });
 };
 
+// ---------- media staging (documentDirectory — survives OS cache sweeps) ----------
+
+const STAGE_DIR = `${FileSystemLegacy.documentDirectory}outbox_media/`;
+
+const ensureStageDir = async () => {
+  try {
+    const info = await FileSystemLegacy.getInfoAsync(STAGE_DIR);
+    if (!info.exists) {
+      await FileSystemLegacy.makeDirectoryAsync(STAGE_DIR, { intermediates: true });
+    }
+  } catch {}
+};
+
+const extOf = (name?: string, mime?: string): string => {
+  const fromName = name?.split('.').pop();
+  if (fromName && fromName.length <= 5 && fromName !== name) return `.${fromName.toLowerCase()}`;
+  const base = (mime || '').split(';')[0].split('/')[1] || '';
+  if (base) return `.${base.replace('jpeg', 'jpg').replace('mp4a', 'm4a')}`;
+  return '.bin';
+};
+
+/**
+ * Copy the picker/compressor cache file into the app's own documents dir so
+ * the queued send survives cache sweeps, restarts and reinstalls-adjacent
+ * cleanups. Returns the staged file:// uri, or null when the source is
+ * already gone (nothing to queue then).
+ */
+const stageMediaFile = async (
+  clientRef: string,
+  file: { uri: string; name?: string; mimeType?: string }
+): Promise<string | null> => {
+  try {
+    await ensureStageDir();
+    const ext = extOf(file.name, file.mimeType);
+    const dest = `${STAGE_DIR}${clientRef}${ext}`;
+    if (file.uri.startsWith(STAGE_DIR)) return file.uri; // already staged
+    await FileSystemLegacy.copyAsync({ from: file.uri, to: dest });
+    return dest;
+  } catch {
+    return null;
+  }
+};
+
+const deleteStagedFile = (uri?: string) => {
+  if (!uri || !uri.startsWith(STAGE_DIR)) return;
+  FileSystemLegacy.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+};
+
+/** Reap staged files whose outbox row vanished (dismissed bubbles, crashes
+ *  mid-write) plus anything older than 7 days — the queue never legitimately
+ *  holds a file that long. */
+const reapOrphanStagedFiles = async () => {
+  try {
+    const info = await FileSystemLegacy.getInfoAsync(STAGE_DIR);
+    if (!info.exists) return;
+    const live = new Set(localDb.listOutbox().map((r) => r.client_ref));
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const names = await FileSystemLegacy.readDirectoryAsync(STAGE_DIR);
+    for (const name of names) {
+      const ref = name.replace(/\.[^.]+$/, '');
+      if (live.has(ref)) continue;
+      try {
+        const full = `${STAGE_DIR}${name}`;
+        const stat = await FileSystemLegacy.getInfoAsync(full);
+        const mtime = (stat as any).modificationTime
+          ? (stat as any).modificationTime * 1000
+          : 0;
+        if (!live.has(ref) || mtime < cutoff) {
+          FileSystemLegacy.deleteAsync(full, { idempotent: true }).catch(() => undefined);
+        }
+      } catch {}
+    }
+  } catch {}
+};
+
 export const outboxService = {
   init() {
     if (initialized) return;
@@ -67,6 +158,24 @@ export const outboxService = {
     appEvents.onForeground(() => void this.flush());
     // Backstop — covers "API reachable, socket dead" windows.
     setInterval(() => void this.flush(), 60_000);
+    void reapOrphanStagedFiles();
+  },
+
+  /** Mark a queued send as actively uploading in this process. */
+  markInFlight(clientRef: string) {
+    inFlight.add(clientRef);
+  },
+
+  unmarkInFlight(clientRef: string) {
+    inFlight.delete(clientRef);
+  },
+
+  /** Stage a media file into the durable outbox dir (see stageMediaFile). */
+  async stageMedia(
+    clientRef: string,
+    file: { uri: string; name?: string; mimeType?: string }
+  ): Promise<string | null> {
+    return stageMediaFile(clientRef, file);
   },
 
   on(fn: (ev: OutboxEvent) => void): () => void {
@@ -80,6 +189,11 @@ export const outboxService = {
   },
 
   remove(clientRef: string) {
+    try {
+      const row = localDb.listOutbox().find((r) => r.client_ref === clientRef);
+      const uri = (row?.payload as OutboxPayload | undefined)?.file?.uri;
+      deleteStagedFile(uri);
+    } catch {}
     localDb.removeOutbox(clientRef);
   },
 
@@ -95,6 +209,12 @@ export const outboxService = {
       const rows = localDb.listOutbox();
       for (const row of rows) {
         const p = row.payload as OutboxPayload;
+        if (p?.kind === 'media') {
+          if (inFlight.has(row.client_ref)) continue; // live upload owns this row
+          const outcome = await this.flushMediaRow(row, p);
+          if (outcome === 'offline') return; // keep FIFO order — retry next trigger
+          continue;
+        }
         if (p?.kind !== 'text' || !p.text) {
           localDb.removeOutbox(row.client_ref);
           continue;
@@ -148,5 +268,107 @@ export const outboxService = {
     } finally {
       flushing = false;
     }
+  },
+
+  /**
+   * Replay one queued media send. The backend dedupes on the same cref_*
+   * idempotency key, so re-uploading after a kill mid-upload can never
+   * duplicate the message — worst case it adopts the already-sent row.
+   * Returns 'offline' when the network never answered (row kept, FIFO halt).
+   */
+  async flushMediaRow(
+    row: { client_ref: string; conv_id: number },
+    p: OutboxPayload
+  ): Promise<'done' | 'offline'> {
+    if (!p.file?.uri || !p.mediaType) {
+      this.remove(row.client_ref);
+      return 'done';
+    }
+    // A staged file that got reaped externally (cleaner apps, manual wipe)
+    // can never send — surface the failure instead of retrying forever.
+    try {
+      const info = await FileSystemLegacy.getInfoAsync(p.file.uri);
+      if (!info.exists || (info as any).size === 0) {
+        this.remove(row.client_ref);
+        emit({
+          type: 'failed',
+          clientRef: row.client_ref,
+          convId: row.conv_id,
+          error: t('الملف لم يعد متاحًا على الجهاز'),
+        });
+        return 'done';
+      }
+    } catch {}
+    inFlight.add(row.client_ref);
+    let res: any;
+    try {
+      res = await chatService.sendMedia(
+        row.conv_id,
+        p.file,
+        p.mediaType,
+        {
+          caption: p.caption || undefined,
+          sessionId: p.sessionId ?? undefined,
+          replyToId: p.replyToId ?? null,
+          editSpec: (p.editSpec as any) ?? null,
+          clientRef: row.client_ref,
+        }
+      );
+      if (res && res.success !== false) {
+        this.remove(row.client_ref);
+        const label =
+          p.caption ||
+          (p.mediaType === 'image'
+            ? t('📷 صورة')
+            : p.mediaType === 'video'
+              ? t('🎥 فيديو')
+              : p.mediaType === 'document'
+                ? t('📄 مستند')
+                : t('🎤 تسجيل صوتي'));
+        chatCache.patchConversationEverywhere(row.conv_id, {
+          last_message: label,
+          last_message_type: p.mediaType,
+          last_message_direction: 'outgoing',
+          last_message_status: 'sent',
+          last_message_at: new Date().toISOString(),
+        });
+        emit({
+          type: 'sent',
+          clientRef: row.client_ref,
+          convId: row.conv_id,
+          message: res.message,
+        });
+      } else if (res?.code === 'DUPLICATE_IN_FLIGHT') {
+        this.remove(row.client_ref);
+        emit({ type: 'sent', clientRef: row.client_ref, convId: row.conv_id });
+      } else {
+        this.remove(row.client_ref);
+        emit({
+          type: 'failed',
+          clientRef: row.client_ref,
+          convId: row.conv_id,
+          error: res?.message || t('فشل الإرسال'),
+        });
+      }
+    } catch (err: any) {
+      if (!err?.response) {
+        return 'offline';
+      }
+      // Timeouts are ambiguous — the server may hold the row in flight;
+      // keep queueing rather than risk a parallel duplicate upload.
+      if (err?.response?.status === 504 || err?.code === 'ECONNABORTED') {
+        return 'offline';
+      }
+      this.remove(row.client_ref);
+      emit({
+        type: 'failed',
+        clientRef: row.client_ref,
+        convId: row.conv_id,
+        error: err?.response?.data?.message || t('فشل الإرسال'),
+      });
+    } finally {
+      inFlight.delete(row.client_ref);
+    }
+    return 'done';
   },
 };

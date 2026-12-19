@@ -114,6 +114,9 @@ const runJob = async (job: StatusOutboxJob) => {
         privacy: job.privacy ?? undefined,
         mentions: job.mentions,
         music,
+        // The job id doubles as the idempotency key — stable across every
+        // retry, so a timed-out post that actually landed can't duplicate.
+        postRef: job.id,
         onUploadProgress: (p) => patch(job.id, { pct: p }),
       });
       if (res?.success) {

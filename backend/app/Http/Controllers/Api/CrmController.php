@@ -6678,12 +6678,30 @@ class CrmController extends Controller
             'edit_spec' => 'nullable|string|max:200000',
             'mentions' => 'nullable|array|max:5',
             'mentions.*' => 'string|max:60',
+            'post_ref' => 'nullable|string|max:64',
         ]);
 
         $allowed = $this->getAllowedSessionIds();
         $session = $this->pickStatusSession($request, $allowed);
         if (!$session) {
             return response()->json(['success' => false, 'message' => 'لا يوجد جهاز واتساب متصل حالياً'], 400);
+        }
+
+        // Idempotent retry: the mobile outbox reuses one post_ref across
+        // every attempt of the same story. If an earlier attempt reached the
+        // engine but the response died in flight (the old 60s fastcgi window
+        // or a client timeout), the retry returns the created row instead of
+        // fanning out a duplicate story — same cref_* semantics as chat.
+        $postRef = trim((string) $request->input('post_ref', ''));
+        if ($postRef !== '') {
+            $dupe = \App\Models\WhatsAppStatus::where('user_id', $session->user_id)
+                ->where('post_ref', $postRef)
+                ->where('created_at', '>=', now()->subHours(6))
+                ->latest('id')
+                ->first();
+            if ($dupe) {
+                return response()->json(['success' => true, 'status' => $dupe, 'deduped' => true]);
+            }
         }
 
         $owner = $this->resolveOwner();
@@ -6955,6 +6973,7 @@ class CrmController extends Controller
                 'expires_at' => now()->addHours(24),
                 'audience' => $audience,
                 'mentions' => $mentionJids ?: null,
+                'post_ref' => $postRef !== '' ? $postRef : null,
             ]);
 
             try {
@@ -7044,16 +7063,24 @@ class CrmController extends Controller
         $contacts = WhatsAppConversation::where('user_id', $status->user_id)
             ->whereIn('contact_phone', $viewers->pluck('viewer_phone')->all())
             ->get()->keyBy('contact_phone');
+        // Unsaved viewers still have a name in WhatsApp's sheet — their
+        // pushname (~notify name) collected from incoming stanzas.
+        $pushnames = DB::table('whatsapp_pushnames')
+            ->whereIn('jid', $viewers->map(fn ($v) => $v->viewer_phone . '@s.whatsapp.net')->all())
+            ->pluck('pushname', 'jid');
 
         return response()->json([
             'success' => true,
             'count' => $viewers->count(),
-            'viewers' => $viewers->map(function ($v) use ($contacts) {
+            'viewers' => $viewers->map(function ($v) use ($contacts, $pushnames) {
                 $c = $contacts->get($v->viewer_phone);
+                $saved = ($c && $c->contact_name && !preg_match('/^\+?\d+$/', trim($c->contact_name)))
+                    ? $c->contact_name : null;
                 return [
                     'viewer_phone' => $v->viewer_phone,
-                    'name' => ($c && $c->contact_name && !preg_match('/^\+?\d+$/', trim($c->contact_name)))
-                        ? $c->contact_name : ('+' . $v->viewer_phone),
+                    'name' => $saved
+                        ?? ($pushnames[$v->viewer_phone . '@s.whatsapp.net'] ?? null)
+                        ?? ('+' . $v->viewer_phone),
                     'avatar' => $c?->contact_avatar,
                     'viewed_at' => $v->viewed_at?->toIso8601String(),
                     'liked_at' => $v->liked_at?->toIso8601String(),

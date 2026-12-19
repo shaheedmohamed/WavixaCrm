@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build --outDir dist.new --emptyOutDir && rm -rf dist.old && ([ -d dist ] && mv dist dist.old || true) && mv dist.new dist && rm -rf dist.old",
     "preview": "vite preview"
   },
   "dependencies": {

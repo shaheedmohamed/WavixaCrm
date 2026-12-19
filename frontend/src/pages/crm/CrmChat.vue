@@ -1,40 +1,40 @@
 <template>
-  <div class="h-full flex overflow-hidden bg-[#18242b] text-[#f0f2f5] font-sans antialiased relative" dir="rtl">
+  <div class="h-full flex overflow-hidden bg-[var(--wa-surface)] text-[var(--wa-text)] font-sans antialiased relative">
     <!-- Boot splash — stays up until devices + conversations resolve once -->
     <Transition name="wx-fade">
-      <div v-if="initialLoading" class="absolute inset-0 z-50 bg-[#18242b] flex flex-col items-center justify-center">
+      <div v-if="initialLoading" class="absolute inset-0 z-50 bg-[var(--wa-surface)] flex flex-col items-center justify-center">
         <img src="/logo.png" alt="Wavixa" class="w-20 h-20 object-contain" />
-        <div class="text-3xl font-light text-[#f0f2f5] mt-3 tracking-wide">Wavixa</div>
-        <div class="w-56 h-[3px] rounded-full bg-[#96a4ad]/20 overflow-hidden mt-14">
+        <div class="text-3xl font-light text-[var(--wa-text)] mt-3 tracking-wide">Wavixa</div>
+        <div class="w-56 h-[3px] rounded-full bg-[rgb(var(--wa-meta-rgb)/0.2)] overflow-hidden mt-14">
           <span class="wx-progress"></span>
         </div>
-        <div class="flex items-center gap-1.5 text-[#96a4ad] text-xs mt-5">
+        <div class="flex items-center gap-1.5 text-[var(--wa-text-sub)] text-xs mt-5">
           <svg width="12" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3H9z"/></svg>
-          مشفرة تمامًا بين الطرفين
+          {{ $tl('مشفرة تمامًا بين الطرفين') }}
         </div>
       </div>
     </Transition>
 
     <!-- LEFT PANEL: Conversation List -->
     <aside
-      class="w-full md:w-[380px] lg:w-[420px] bg-[#18242b] border-l border-[#2c3c45] flex flex-col shrink-0 z-10 transition-all duration-200"
+      class="w-full md:w-[380px] lg:w-[420px] bg-[var(--wa-surface)] border-l border-[var(--wa-hairline)] flex flex-col shrink-0 z-10 transition-all duration-200"
       :class="{ 'max-md:hidden': activeConv && !showListOnMobile }"
     >
       <!-- WhatsApp List Header -->
-      <div class="h-16 bg-[#25343d] px-4 flex items-center justify-between border-b border-[#2c3c45] shrink-0">
+      <div class="h-16 bg-[var(--wa-surface-alt)] px-4 flex items-center justify-between border-b border-[var(--wa-hairline)] shrink-0">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-sm shadow">
             {{ userInitial }}
           </div>
           <div>
-            <h2 class="text-sm font-bold text-[#f0f2f5] leading-tight">{{ user?.name || 'مستخدم CRM' }}</h2>
-            <p class="text-[11px] text-[#96a4ad]">
+            <h2 class="text-sm font-bold text-[var(--wa-text)] leading-tight">{{ user?.name || 'مستخدم CRM' }}</h2>
+            <p class="text-[11px] text-[var(--wa-text-sub)]">
               {{ isOwner ? 'مسؤول النظام' : (user?.group_name || 'خدمة العملاء') }}
               <span
                 v-if="isAgent"
                 class="font-bold"
                 :class="isAtCapacity ? 'text-rose-400' : 'text-[#00a884]'"
-                title="عدد المحادثات المفتوحة اللي معاك دلوقتي"
+                :title="$tl('عدد المحادثات المفتوحة اللي معاك دلوقتي')"
               > · شواغلي {{ user?.active_chats ?? 0 }}/{{ user?.max_active_chats || 5 }}</span>
             </p>
           </div>
@@ -45,9 +45,9 @@
           <div class="relative">
             <button
               @click="showPlusMenu = !showPlusMenu"
-              class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-              :class="{ 'bg-[#3d505c] text-[#00a884]': showPlusMenu }"
-              title="محادثة جديدة"
+              class="p-2 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors"
+              :class="{ 'bg-[var(--wa-hairline)] text-[#00a884]': showPlusMenu }"
+              :title="$tl('محادثة جديدة')"
             >
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
@@ -62,21 +62,21 @@
             ></div>
             <div
               v-if="showPlusMenu"
-              class="absolute left-0 top-11 z-50 w-48 bg-[#2a3a44] border border-[#3d505c] rounded-xl shadow-2xl overflow-hidden py-1"
+              class="absolute left-0 top-11 z-50 w-48 bg-[var(--wa-hairline)] border border-[var(--wa-hairline)] rounded-xl shadow-2xl overflow-hidden py-1"
             >
               <button
                 @click="showPlusMenu = false; showNewChatModal = true"
-                class="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-semibold text-[#dfe5e8] hover:bg-[#3d505c] transition-colors text-right"
+                class="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-semibold text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors text-right"
               >
                 <svg class="w-4 h-4 text-[#00a884]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                محادثة جديدة
+                {{ $tl('محادثة جديدة') }}
               </button>
               <button
                 @click="openNewGroup"
-                class="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-semibold text-[#dfe5e8] hover:bg-[#3d505c] transition-colors text-right"
+                class="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-semibold text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors text-right"
               >
                 <svg class="w-4 h-4 text-[#00a884]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87M16 3.13a4 4 0 010 7.75M12 11a4 4 0 100-8 4 4 0 000 8z"/></svg>
-                جروب جديد
+                {{ $tl('جروب جديد') }}
               </button>
             </div>
           </div>
@@ -84,9 +84,9 @@
           <!-- Refresh button -->
           <button
             @click="loadConversations"
-            class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
+            class="p-2 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors"
             :class="{ 'animate-spin': loadingConvs }"
-            title="تحديث المحادثات"
+            :title="$tl('تحديث المحادثات')"
           >
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
@@ -96,17 +96,17 @@
       </div>
 
       <!-- Search & Filters -->
-      <div class="p-2.5 bg-[#18242b] border-b border-[#2c3c45] space-y-2 shrink-0">
+      <div class="p-2.5 bg-[var(--wa-surface)] border-b border-[var(--wa-hairline)] space-y-2 shrink-0">
         <!-- Search Input -->
         <div class="relative">
           <input
             v-model="searchQuery"
             @input="debouncedSearch"
             type="text"
-            placeholder="بحث في المحادثات أو الأرقام..."
-            class="w-full bg-[#25343d] text-[#dfe5e8] placeholder-[#96a4ad] text-xs rounded-lg pl-3 pr-9 py-2 focus:outline-none focus:ring-1 focus:ring-[#00a884]"
+            :placeholder="$tl('بحث في المحادثات أو الأرقام...')"
+            class="w-full bg-[var(--wa-surface-alt)] text-[var(--wa-text)] placeholder-[var(--wa-text-sub)] text-xs rounded-lg pl-3 pr-9 py-2 focus:outline-none focus:ring-1 focus:ring-[#00a884]"
           />
-          <div class="absolute inset-y-0 right-3 flex items-center pointer-events-none text-[#96a4ad]">
+          <div class="absolute inset-y-0 right-3 flex items-center pointer-events-none text-[var(--wa-text-sub)]">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
           </div>
         </div>
@@ -116,45 +116,45 @@
           <!-- Agents work a clean queue: unread unclaimed + chats they hold -->
           <template v-if="isAgent">
             <button @click="setFilter('available')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('available')">
-              الكل
+              {{ $tl('الكل') }}
             </button>
             <button @click="setFilter('mine')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('mine')">
-              محادثاتي
+              {{ $tl('محادثاتي') }}
             </button>
             <button @click="setFilter('unread')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('unread')">
-              غير مقروءة
+              {{ $tl('غير مقروءة') }}
             </button>
             <button @click="setFilter('groups')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('groups')">
-              جروبات
+              {{ $tl('جروبات') }}
             </button>
             <button @click="setFilter('waiting')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('waiting')">
-              بانتظار الرد
+              {{ $tl('بانتظار الرد') }}
             </button>
             <button @click="setFilter('snoozed')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('snoozed')">
-              مؤجلة
+              {{ $tl('مؤجلة') }}
             </button>
           </template>
           <template v-else>
             <button @click="setFilter('all')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('all')">
-              الكل
+              {{ $tl('الكل') }}
             </button>
             <button @click="setFilter('unread')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('unread')">
-              غير مقروءة
+              {{ $tl('غير مقروءة') }}
             </button>
             <button @click="setFilter('groups')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('groups')">
-              جروبات
+              {{ $tl('جروبات') }}
             </button>
             <button @click="setFilter('available')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('available')">
-              بدون موظف
+              {{ $tl('بدون موظف') }}
             </button>
             <button @click="setFilter('resolved')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('resolved')">
-              مكتملة
+              {{ $tl('مكتملة') }}
             </button>
             <button @click="setFilter('waiting')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('waiting')">
-              بانتظار الرد
+              {{ $tl('بانتظار الرد') }}
             </button>
             <button @click="setFilter('snoozed')" class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors" :class="chipClass('snoozed')">
-              مؤجلة
+              {{ $tl('مؤجلة') }}
             </button>
 
             <!-- Custom lists (agent view) -->
@@ -162,11 +162,11 @@
               @contextmenu.prevent="listCtx = { show: true, x: $event.clientX, y: $event.clientY, list: l }"
               class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors"
               :class="chipClass('list:'+l.id)">{{ l.name }}</button>
-            <button @click="setFilter('archived')" title="الأرشيف"
+            <button @click="setFilter('archived')" :title="$tl('الأرشيف')"
               class="px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors"
-              :class="chipClass('archived')">📥 أرشيف</button>
-            <button @click="enterConvSelectMode" title="إنشاء قائمة جديدة"
-              class="px-2 py-1 rounded-full text-xs whitespace-nowrap transition-colors bg-[#25343d] text-[#96a4ad] hover:text-[#00a884]">+</button>
+              :class="chipClass('archived')">{{ $tl('📥 أرشيف') }}</button>
+            <button @click="enterConvSelectMode" :title="$tl('إنشاء قائمة جديدة')"
+              class="px-2 py-1 rounded-full text-xs whitespace-nowrap transition-colors bg-[var(--wa-surface-alt)] text-[var(--wa-text-sub)] hover:text-[#00a884]">+</button>
           </template>
 
           <!-- Devices Filter Dropdown -->
@@ -174,9 +174,9 @@
             <select
               v-model="filterSessionId"
               @change="loadConversations"
-              class="bg-[#25343d] text-xs text-[#aebac1] font-semibold rounded-full px-3 py-1 pr-6 border-0 focus:outline-none focus:ring-1 focus:ring-[#00a884] cursor-pointer"
+              class="bg-[var(--wa-surface-alt)] text-xs text-[var(--wa-text-sub)] font-semibold rounded-full px-3 py-1 pr-6 border-0 focus:outline-none focus:ring-1 focus:ring-[#00a884] cursor-pointer"
             >
-              <option :value="null">كل الأجهزة</option>
+              <option :value="null">{{ $tl('كل الأجهزة') }}</option>
               <option v-for="d in devices" :key="d.id" :value="d.id">
                 {{ d.device_name }}
               </option>
@@ -186,7 +186,7 @@
       </div>
 
       <!-- History sync progress — chats being pulled from WhatsApp -->
-      <div v-if="syncingDevices.length" class="px-3 py-2.5 border-b border-[#25343d] bg-[#18242b] space-y-2.5 shrink-0">
+      <div v-if="syncingDevices.length" class="px-3 py-2.5 border-b border-[var(--wa-surface-alt)] bg-[var(--wa-surface)] space-y-2.5 shrink-0">
         <div v-for="d in syncingDevices" :key="d.id">
           <div class="flex items-center justify-between text-[11px] mb-1.5">
             <span class="text-[#00a884] font-bold flex items-center gap-1.5">
@@ -195,12 +195,12 @@
             </span>
             <!-- WhatsApp sends no % on full/recent sync chunks — show the
                  real imported counts instead of a bar frozen at 1%. -->
-            <span class="text-[#96a4ad] font-bold">
+            <span class="text-[var(--wa-text-sub)] font-bold">
               <template v-if="d.progress > 1"><span dir="ltr">{{ d.progress }}% · </span></template>
-              <span dir="ltr">{{ d.synced_conversations || 0 }}</span> محادثة<template v-if="d.synced_messages"> · <span dir="ltr">{{ d.synced_messages }}</span> رسالة</template>
+              <span dir="ltr">{{ d.synced_conversations || 0 }}</span> {{ $tl('محادثة') }}<template v-if="d.synced_messages"> · <span dir="ltr">{{ d.synced_messages }}</span> {{ $tl('رسالة') }}</template>
             </span>
           </div>
-          <div class="h-1.5 rounded-full bg-[#25343d] overflow-hidden">
+          <div class="h-1.5 rounded-full bg-[var(--wa-surface-alt)] overflow-hidden">
             <div v-if="d.progress > 1" class="h-full bg-[#00a884] rounded-full transition-all duration-700" :style="{ width: Math.min(d.progress, 100) + '%' }"></div>
             <span v-else class="wx-progress"></span>
           </div>
@@ -208,14 +208,14 @@
       </div>
 
       <!-- Conversations Scroll List -->
-      <div class="flex-1 overflow-y-auto divide-y divide-[#25343d]/40">
-        <div v-if="loadingConvs && !conversations.length" class="p-8 flex flex-col items-center gap-3 text-xs text-[#96a4ad]">
+      <div class="flex-1 overflow-y-auto divide-y divide-[rgb(var(--wa-hairline-rgb)/0.4)]">
+        <div v-if="loadingConvs && !conversations.length" class="p-8 flex flex-col items-center gap-3 text-xs text-[var(--wa-text-sub)]">
           <span class="wx-spinner w-6 h-6"></span>
-          جاري تحميل المحادثات...
+          {{ $tl('جاري تحميل المحادثات...') }}
         </div>
 
-        <div v-else-if="!conversations.length" class="p-8 text-center text-xs text-[#96a4ad]">
-          لا توجد محادثات تطابق بحثك.
+        <div v-else-if="!conversations.length" class="p-8 text-center text-xs text-[var(--wa-text-sub)]">
+          {{ $tl('لا توجد محادثات تطابق بحثك.') }}
         </div>
 
         <button
@@ -224,15 +224,15 @@
           @click="convSelectMode ? toggleConvSelect(c) : selectConversation(c)"
           @contextmenu.prevent="onConvContextMenu(c, $event)"
           class="w-full text-right p-3 transition-colors flex items-center gap-3 relative group"
-          :class="[activeConv?.id === c.id ? 'bg-[#30424c]' : 'hover:bg-[#25343d]/70', selectedConvIds.has(c.id) ? 'bg-[#1f3d33]' : '']"
+          :class="[activeConv?.id === c.id ? 'bg-[var(--wa-hairline)]' : 'hover:bg-[rgb(var(--wa-surface-alt-rgb)/0.7)]', selectedConvIds.has(c.id) ? 'bg-[#1f3d33]' : '']"
         >
           <!-- multi-select checkbox -->
           <div v-if="convSelectMode" class="shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center"
-            :class="selectedConvIds.has(c.id) ? 'bg-[#00a884] border-[#00a884]' : 'border-[#96a4ad]'">
-            <svg v-if="selectedConvIds.has(c.id)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+            :class="selectedConvIds.has(c.id) ? 'bg-[#00a884] border-[#00a884]' : 'border-[var(--wa-text-sub)]'">
+            <svg v-if="selectedConvIds.has(c.id)" class="w-3 h-3 text-[var(--wa-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
           </div>
           <!-- Contact Avatar -->
-          <div class="w-12 h-12 rounded-full bg-gradient-to-br from-slate-600 to-slate-800 text-white font-bold flex items-center justify-center shrink-0 shadow-inner relative overflow-hidden">
+          <div class="w-12 h-12 rounded-full bg-gradient-to-br from-[var(--wa-hairline)] to-[var(--wa-surface)] text-white font-bold flex items-center justify-center shrink-0 shadow-inner relative overflow-hidden">
             <img
               v-if="avatarSrc(c)"
               :src="avatarSrc(c)"
@@ -242,7 +242,7 @@
             />
             <span v-else class="text-base">{{ convInitial(c) }}</span>
             <!-- Pinned-chat pin badge -->
-            <span v-if="c.is_pinned" class="absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-[#25343d] border border-[#30424c] flex items-center justify-center">
+            <span v-if="c.is_pinned" class="absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] flex items-center justify-center">
               <svg class="w-2.5 h-2.5 text-[#00a884] rotate-45" fill="currentColor" viewBox="0 0 24 24"><path d="M9.828 9.828a4 4 0 015.657 0l2.828 2.829a2 2 0 010 2.828l-1.415 1.414-5.656-5.656L9.828 9.83zM4 15.657V20h4.343l5.829-5.828"/></svg>
             </span>
             <!-- Custom-list membership badges -->
@@ -252,7 +252,7 @@
             <!-- Online / connected indicator dot if recent -->
             <span
               v-if="c.unread_count > 0"
-              class="absolute bottom-0 right-0 w-3 h-3 bg-[#00a884] rounded-full ring-2 ring-[#18242b]"
+              class="absolute bottom-0 right-0 w-3 h-3 bg-[#00a884] rounded-full ring-2 ring-[var(--wa-hairline)]"
             ></span>
           </div>
 
@@ -261,7 +261,7 @@
             <!-- Row 1: Contact Name + Time -->
             <div class="flex items-center justify-between mb-1">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="font-bold text-sm text-[#f0f2f5] truncate">
+                <span class="font-bold text-sm text-[var(--wa-text)] truncate">
                   {{ convTitle(c) || 'مستخدم' }}
                 </span>
                 <!-- Customer star rating, set when a chat is resolved -->
@@ -282,37 +282,37 @@
                   v-if="isGroupJid(c.contact_jid)"
                   class="px-1.5 py-0.5 rounded text-[10px] font-black tracking-wide shrink-0 bg-violet-500/20 text-violet-300"
                 >
-                  جروب
+                  {{ $tl('جروب') }}
                 </span>
               </div>
 
-              <span class="flex items-center gap-1 text-[11px] text-[#96a4ad] shrink-0 font-medium">
-                <svg v-if="c.is_muted" class="w-3.5 h-3.5 text-[#8696a0]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707A1 1 0 0112 5v14a1 1 0 01-1.707.707L5.586 15z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" /></svg>
+              <span class="flex items-center gap-1 text-[11px] text-[var(--wa-text-sub)] shrink-0 font-medium">
+                <svg v-if="c.is_muted" class="w-3.5 h-3.5 text-[var(--wa-meta)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707A1 1 0 0112 5v14a1 1 0 01-1.707.707L5.586 15z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" /></svg>
                 <span>{{ formatChatTime(c.last_message_at) }}</span>
               </span>
             </div>
 
             <!-- Row 2: Last message + unread pill -->
-            <div class="flex items-center justify-between text-xs text-[#96a4ad]">
+            <div class="flex items-center justify-between text-xs text-[var(--wa-text-sub)]">
               <div class="flex items-center gap-1 truncate max-w-[240px]">
                 <span v-if="typingConvs[c.id]" class="text-[#00a884] font-semibold animate-pulse">
-                  يكتب الآن…
+                  {{ $tl('يكتب الآن…') }}
                 </span>
                 <template v-else>
                 <!-- Outgoing ticks — same states as the in-chat bubble ticks -->
                 <span v-if="c.last_message_direction === 'outgoing'" class="text-xs">
                   <span v-if="c.last_message_status === 'failed'" class="text-[#f15c6d] font-bold">✗</span>
-                  <span v-else-if="c.last_message_status === 'ambiguous'" class="text-amber-400" title="جاري التأكد من الإرسال">⏳</span>
-                  <span v-else-if="c.last_message_status === 'read'" class="text-[#53bdeb] font-bold">✓✓</span>
-                  <span v-else-if="c.last_message_status === 'delivered'" class="text-[#96a4ad]">✓✓</span>
-                  <span v-else-if="c.last_message_status === 'sent'" class="text-[#96a4ad]">✓</span>
-                  <span v-else class="text-[#96a4ad]">🕐</span>
+                  <span v-else-if="c.last_message_status === 'ambiguous'" class="text-amber-400" :title="$tl('جاري التأكد من الإرسال')">⏳</span>
+                  <span v-else-if="c.last_message_status === 'read'" class="text-[var(--wa-link)] font-bold">✓✓</span>
+                  <span v-else-if="c.last_message_status === 'delivered'" class="text-[var(--wa-text-sub)]">✓✓</span>
+                  <span v-else-if="c.last_message_status === 'sent'" class="text-[var(--wa-text-sub)]">✓</span>
+                  <span v-else class="text-[var(--wa-text-sub)]">🕐</span>
                 </span>
                 <!-- Media icons -->
-                <span v-if="c.last_message_type === 'image'" class="text-[#aebac1]">📷 صورة</span>
-                <span v-else-if="c.last_message_type === 'video'" class="text-[#aebac1]">🎥 فيديو</span>
-                <span v-else-if="c.last_message_type === 'voice' || c.last_message_type === 'audio'" class="text-[#aebac1]">🎤 مقطع صوتي</span>
-                <span v-else-if="c.last_message_type === 'call'" class="text-[#aebac1]">📞 مكالمة صوتية</span>
+                <span v-if="c.last_message_type === 'image'" class="text-[var(--wa-text-sub)]">{{ $tl('📷 صورة') }}</span>
+                <span v-else-if="c.last_message_type === 'video'" class="text-[var(--wa-text-sub)]">{{ $tl('🎥 فيديو') }}</span>
+                <span v-else-if="c.last_message_type === 'voice' || c.last_message_type === 'audio'" class="text-[var(--wa-text-sub)]">{{ $tl('🎤 مقطع صوتي') }}</span>
+                <span v-else-if="c.last_message_type === 'call'" class="text-[var(--wa-text-sub)]">{{ $tl('📞 مكالمة صوتية') }}</span>
                 <span v-else class="truncate">{{ c.last_message || 'محادثة نشطة' }}</span>
                 </template>
               </div>
@@ -337,10 +337,10 @@
                 <span
                   v-else-if="c.resolved_at"
                   class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 whitespace-nowrap"
-                >✓ مكتمل</span>
+                >{{ $tl('✓ مكتمل') }}</span>
                 <span
                   v-if="c.unread_count > 0 || c.marked_unread"
-                  class="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-[#18242b] font-black text-[11px] flex items-center justify-center shadow-sm"
+                  class="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-[var(--wa-surface)] font-black text-[11px] flex items-center justify-center shadow-sm"
                 >
                   {{ c.unread_count > 0 ? c.unread_count : 1 }}
                 </span>
@@ -352,37 +352,37 @@
     </aside>
 
     <!-- RIGHT PANEL: Active WhatsApp Chat Area -->
-    <main class="flex-1 flex flex-col min-w-0 bg-[#131f26] relative">
+    <main class="flex-1 flex flex-col min-w-0 bg-[var(--wa-bg-deep)] relative">
       <!-- Empty State when no conversation selected -->
-      <div v-if="!activeConv" class="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#2c3c45]/30">
-        <div class="w-20 h-20 rounded-3xl bg-[#25343d] text-[#00a884] flex items-center justify-center mb-6 shadow-xl shadow-black/30">
+      <div v-if="!activeConv" class="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[rgb(var(--wa-hairline-rgb)/0.3)]">
+        <div class="w-20 h-20 rounded-3xl bg-[var(--wa-surface-alt)] text-[#00a884] flex items-center justify-center mb-6 shadow-xl shadow-black/30">
           <svg class="w-10 h-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
           </svg>
         </div>
-        <h2 class="text-2xl font-bold text-[#f0f2f5] mb-2">Wavixa WhatsApp CRM</h2>
-        <p class="text-sm text-[#96a4ad] max-w-md mb-6 leading-relaxed">
-          نظام محادثات احترافي متعدد الأجهزة. اختر محادثة من القائمة للبدء في الرد أو ابدأ محادثة جديدة مع عميل.
+        <h2 class="text-2xl font-bold text-[var(--wa-text)] mb-2">Wavixa WhatsApp CRM</h2>
+        <p class="text-sm text-[var(--wa-text-sub)] max-w-md mb-6 leading-relaxed">
+          {{ $tl('نظام محادثات احترافي متعدد الأجهزة. اختر محادثة من القائمة للبدء في الرد أو ابدأ محادثة جديدة مع عميل.') }}
         </p>
         <button
           @click="showNewChatModal = true"
-          class="px-5 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#02906f] text-[#18242b] font-bold text-sm transition-all shadow-lg shadow-[#00a884]/20"
+          class="px-5 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] font-bold text-sm transition-all shadow-lg shadow-[#00a884]/20"
         >
-          بدء محادثة جديدة
+          {{ $tl('بدء محادثة جديدة') }}
         </button>
       </div>
 
       <!-- Active Chat Window -->
       <template v-else>
         <!-- Chat Header -->
-        <header class="h-16 bg-[#25343d] px-4 border-b border-[#2c3c45] flex items-center justify-between shrink-0 z-20">
+        <header class="h-16 bg-[var(--wa-surface-alt)] px-4 border-b border-[var(--wa-hairline)] flex items-center justify-between shrink-0 z-20">
           <!-- Multi-select action bar — replaces the normal header -->
           <template v-if="selectMode">
             <div class="flex items-center gap-3 w-full">
-              <button @click="exitSelectMode" class="p-1.5 text-[#aebac1] hover:text-white rounded-full hover:bg-[#3d505c] transition-colors">
+              <button @click="exitSelectMode" class="p-1.5 text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] rounded-full hover:bg-[var(--wa-hairline)] transition-colors">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
               </button>
-              <span class="text-sm font-bold text-[#f0f2f5]">{{ selectedIds.length }} محددة</span>
+              <span class="text-sm font-bold text-[var(--wa-text)]">{{ selectedIds.length }} محددة</span>
               <div class="flex-1"></div>
               <button
                 :disabled="!selectedIds.length"
@@ -390,7 +390,7 @@
                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600/20 text-sky-300 hover:bg-sky-600/40 text-xs font-bold transition-colors disabled:opacity-40"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/></svg>
-                مشاركة
+                {{ $tl('مشاركة') }}
               </button>
               <button
                 :disabled="!selectedIds.length"
@@ -398,7 +398,7 @@
                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/40 text-xs font-bold transition-colors disabled:opacity-40"
               >
                 <svg class="w-4 h-4 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-                تحويل
+                {{ $tl('تحويل') }}
               </button>
               <button
                 :disabled="!selectedIds.length"
@@ -406,19 +406,16 @@
                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f15c6d]/15 text-[#f15c6d] hover:bg-[#f15c6d]/30 text-xs font-bold transition-colors disabled:opacity-40"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                حذف
+                {{ $tl('حذف') }}
               </button>
             </div>
           </template>
           <template v-else>
           <div class="flex items-center gap-3 min-w-0">
             <!-- Back button for mobile -->
-            <button @click="openStarredPanel" title="الرسائل المميزة" class="p-2 text-[#96a4ad] hover:text-[#ffd279] rounded-full hover:bg-[#3d505c] transition-colors">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-            </button>
             <button
               @click="backToList"
-              class="md:hidden text-[#aebac1] hover:text-white p-1 rounded-full"
+              class="md:hidden text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1 rounded-full"
             >
               <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
             </button>
@@ -427,7 +424,7 @@
             <div
               class="flex items-center gap-3 cursor-pointer group/header min-w-0"
               @click="openContactInfo"
-              title="معلومات جهة الاتصال"
+              :title="$tl('معلومات جهة الاتصال')"
             >
             <div class="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center shrink-0 text-sm shadow overflow-hidden relative">
               <img
@@ -443,7 +440,7 @@
             <!-- Contact details & device indicator -->
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <h3 class="text-sm font-bold text-[#f0f2f5] truncate">
+                <h3 class="text-sm font-bold text-[var(--wa-text)] truncate">
                   {{ convTitle(activeConv) }}
                 </h3>
                 <!-- Device badge in header -->
@@ -457,45 +454,46 @@
                   v-if="isGroupConv"
                   class="px-2 py-0.5 rounded text-[10px] font-black bg-violet-500/20 text-violet-300"
                 >
-                  جروب
+                  {{ $tl('جروب') }}
                 </span>
               </div>
               <p v-if="typingConvs[activeConv.id]" class="text-[11px] text-[#00a884] font-semibold animate-pulse">
-                يكتب الآن…
+                {{ $tl('يكتب الآن…') }}
               </p>
-              <p v-else class="text-[11px] text-[#96a4ad] font-mono" dir="ltr">
-                +{{ activeConv.contact_phone }}<template v-if="activeConv.contact_username && convTitle(activeConv) !== '@' + activeConv.contact_username"> · @{{ activeConv.contact_username }}</template>
-              </p>
+              <div v-else class="flex items-center gap-1 text-[11px] text-[var(--wa-text-sub)] whitespace-nowrap overflow-hidden">
+                <span class="font-mono shrink-0" dir="ltr">+{{ activeConv.contact_phone }}</span>
+                <span v-if="activeConv.contact_username && convTitle(activeConv) !== '@' + uname(activeConv)" class="font-mono shrink-0" dir="ltr">· @{{ uname(activeConv) }}</span>
+                <span
+                  v-if="activeConv.transferred_by && activeConv.assigned_agent_id === user?.id && transferredName(activeConv)"
+                  class="text-violet-400 font-bold truncate"
+                >· {{ $tl('حوّلها لك') }} {{ transferredName(activeConv) }}</span>
+                <span
+                  v-else-if="activeConv.assigned_agent_id && assignedName(activeConv)"
+                  class="text-amber-400 font-bold truncate"
+                >· {{ $tl('مع') }} {{ assignedName(activeConv) }}</span>
+                <span
+                  v-else-if="activeConv.last_outgoing_user_id && lastSenderName(activeConv)"
+                  class="text-sky-400 font-bold truncate"
+                  :title="$tl('آخر موظف رد على هذه المحادثة')"
+                >· {{ $tl('آخر رد:') }} {{ lastSenderName(activeConv) }}</span>
+                <span v-if="activeConv.resolved_at" class="text-emerald-400 font-bold shrink-0">· {{ $tl('✓ مكتمل') }}</span>
+              </div>
               <p v-if="activeConv.rating" class="text-[11px] text-amber-400 leading-tight">
-                {{ '★'.repeat(activeConv.rating) }}<span v-if="activeConv.rating_note" class="text-[#96a4ad]"> — {{ activeConv.rating_note }}</span>
+                {{ '★'.repeat(activeConv.rating) }}<span v-if="activeConv.rating_note" class="text-[var(--wa-text-sub)]"> — {{ activeConv.rating_note }}</span>
               </p>
             </div>
             </div>
           </div>
 
-          <!-- Header Right Actions -->
-          <div class="flex items-center gap-2">
+          <!-- Header Right Actions — uniform round icons, overflow in ⋮ like the mobile app -->
+          <div class="flex items-center gap-1">
+            <!-- Search in conversation -->
             <button
               @click="convSearch.show ? closeConvSearch() : (convSearch.show = true)"
-              class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-              title="بحث في المحادثة"
+              class="p-2 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors"
+              :title="$tl('بحث في المحادثة')"
             >
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"/></svg>
-            </button>
-            <button
-              @click="notesVisible = true"
-              class="relative p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-              title="ملاحظات داخلية"
-            >
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-              <span v-if="notesCount > 0" class="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-400"></span>
-            </button>
-            <button
-              @click="scheduleVisible = true"
-              class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-              title="رسالة مجدولة"
-            >
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </button>
             <!-- Voice call -->
             <button
@@ -503,8 +501,8 @@
               @click="startCall(false)"
               :disabled="callBusy"
               class="p-2 rounded-full transition-colors"
-              :class="callState !== 'idle' ? 'text-[#00a884] bg-[#00a884]/15' : 'text-[#aebac1] hover:text-[#00a884] hover:bg-[#3d505c] disabled:opacity-40'"
-              title="مكالمة صوتية واتساب"
+              :class="callState !== 'idle' ? 'text-[#00a884] bg-[#00a884]/15' : 'text-[var(--wa-text-sub)] hover:text-[#00a884] hover:bg-[var(--wa-hairline)] disabled:opacity-40'"
+              :title="$tl('مكالمة صوتية واتساب')"
             >
               <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"/>
@@ -516,130 +514,147 @@
               @click="startCall(true)"
               :disabled="callBusy"
               class="p-2 rounded-full transition-colors"
-              :class="callState !== 'idle' ? 'text-[#00a884] bg-[#00a884]/15' : 'text-[#aebac1] hover:text-[#00a884] hover:bg-[#3d505c] disabled:opacity-40'"
-              title="مكالمة فيديو واتساب"
+              :class="callState !== 'idle' ? 'text-[#00a884] bg-[#00a884]/15' : 'text-[var(--wa-text-sub)] hover:text-[#00a884] hover:bg-[var(--wa-hairline)] disabled:opacity-40'"
+              :title="$tl('مكالمة فيديو واتساب')"
             >
               <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M17 10.5V7a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h12a1 1 0 001-1v-3.5l4 4v-11l-4 4z"/>
               </svg>
             </button>
-            <!-- Who's holding this chat -->
-            <span
-              v-if="activeConv.transferred_by && activeConv.assigned_agent_id === user?.id && transferredName(activeConv)"
-              class="px-2 py-1 rounded-lg bg-violet-500/15 text-violet-300 text-[11px] font-bold whitespace-nowrap"
-            >حوّلها لك {{ transferredName(activeConv) }}</span>
-            <span
-              v-else-if="activeConv.assigned_agent_id && assignedName(activeConv)"
-              class="px-2 py-1 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-bold whitespace-nowrap"
-            >مع {{ assignedName(activeConv) }}</span>
-            <span
-              v-else-if="activeConv.last_outgoing_user_id && lastSenderName(activeConv)"
-              class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-300 text-[11px] font-bold whitespace-nowrap"
-              :title="'آخر موظف رد على هذه المحادثة'"
-            >آخر رد: {{ lastSenderName(activeConv) }}</span>
-            <span
-              v-if="activeConv.resolved_at"
-              class="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] font-bold whitespace-nowrap"
-            >✓ مكتمل</span>
-
-            <!-- Reopen: owner, or the agent who closed it -->
+            <!-- Internal notes -->
             <button
-              v-if="canReopen"
-              @click="submitReopen"
-              class="px-3 py-1.5 rounded-lg bg-sky-600/20 text-sky-300 hover:bg-sky-600/40 text-[11px] font-bold transition-colors whitespace-nowrap"
-              title="إرجاع المحادثة لقائمة الشاتات المتاحة"
+              @click="notesVisible = true"
+              class="relative p-2 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors"
+              :title="$tl('ملاحظات داخلية')"
             >
-              إعادة فتح
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              <span v-if="notesCount > 0" class="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-400"></span>
             </button>
-
-            <!-- Transfer chat to another agent -->
-            <button
-              v-if="canTransfer"
-              @click="openTransferModal"
-              class="px-3 py-1.5 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 text-[11px] font-bold transition-colors whitespace-nowrap"
-              title="تحويل المحادثة لموظف تاني"
-            >
-              تحويل
-            </button>
-
-            <!-- End chat: assigned agent or owner -->
+            <!-- Resolve — the primary agent action -->
             <button
               v-if="!lockedByOther && !activeConv.resolved_at"
               @click="openResolveModal"
-              class="px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/40 text-[11px] font-bold transition-colors whitespace-nowrap"
-              title="إنهاء المحادثة (مكتمل)"
+              class="p-2 rounded-full text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors"
+              :title="$tl('إنهاء المحادثة (مكتمل)')"
             >
-              ✓ مكتمل
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </button>
 
-            <!-- Jump to date (WhatsApp calendar search) -->
-            <div class="relative">
-              <button
-                @click="showDateJump = !showDateJump"
-                class="p-2 text-[#aebac1] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-                title="الذهاب إلى تاريخ"
-              >
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                  <rect x="3" y="4" width="18" height="18" rx="3"/>
-                  <path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/>
-                </svg>
-              </button>
-              <div
-                v-if="showDateJump"
-                class="absolute top-11 left-0 z-40 bg-[#2c3b44] border border-[#30424c] rounded-xl shadow-2xl p-3 w-56"
-              >
-                <p class="text-[11px] text-[#96a4ad] mb-2 font-semibold">اذهب إلى يوم معين</p>
-                <input
-                  type="date"
-                  v-model="jumpDate"
-                  :max="todayStr"
-                  dir="ltr"
-                  class="w-full bg-[#18242b] border border-[#30424c] rounded-lg px-2.5 py-1.5 text-sm text-[#f0f2f5] focus:outline-none focus:border-[#00a884] [color-scheme:dark]"
-                />
-                <button
-                  @click="jumpToDate"
-                  :disabled="!jumpDate"
-                  class="mt-2 w-full py-1.5 rounded-lg bg-[#00a884] hover:bg-[#02906f] text-[#18242b] text-xs font-bold disabled:opacity-40 transition-colors"
-                >
-                  اذهب
-                </button>
-              </div>
-            </div>
-
             <!-- Outgoing device selector (which phone sends) -->
-            <div class="hidden sm:flex items-center gap-1.5 bg-[#18242b] px-2.5 py-1 rounded-lg border border-[#30424c]">
-              <span class="text-[11px] text-[#96a4ad]">الإرسال من:</span>
+            <div
+              class="hidden sm:flex items-center gap-1 bg-[var(--wa-surface)] ps-1.5 pe-2 py-1.5 rounded-lg border border-[var(--wa-hairline)] ms-1"
+              :title="$tl('الإرسال من:')"
+            >
+              <svg class="w-4 h-4 text-[var(--wa-text-sub)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
               <select
                 v-model="sendSessionId"
-                class="bg-transparent text-xs text-[#00a884] font-bold focus:outline-none cursor-pointer"
+                class="bg-transparent text-xs text-[#00a884] font-bold focus:outline-none cursor-pointer max-w-[92px]"
               >
-                <option v-for="d in connectedDevices" :key="d.id" :value="d.id" class="bg-[#18242b] text-white">
+                <option v-for="d in connectedDevices" :key="d.id" :value="d.id" class="bg-[var(--wa-surface)] text-[var(--wa-text)]">
                   {{ d.device_name }}
                 </option>
               </select>
+            </div>
+
+            <!-- ⋮ overflow menu — everything that used to crowd the bar -->
+            <div class="relative">
+              <button
+                @click="showHeaderMenu = !showHeaderMenu"
+                class="p-2 rounded-full transition-colors"
+                :class="showHeaderMenu ? 'text-[#00a884] bg-[var(--wa-hairline)]' : 'text-[var(--wa-text-sub)] hover:text-[#00a884] hover:bg-[var(--wa-hairline)]'"
+                :title="$tl('خيارات إضافية')"
+              >
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+              </button>
+              <template v-if="showHeaderMenu">
+                <div class="fixed inset-0 z-30 cursor-default" @click="showHeaderMenu = false; showDateJump = false"></div>
+                <div class="absolute top-11 end-0 z-40 w-64 bg-[var(--wa-elev)] border border-[var(--wa-hairline)] rounded-xl shadow-2xl py-1.5">
+                  <button
+                    @click="showHeaderMenu = false; openStarredPanel()"
+                    class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors"
+                  >
+                    <svg class="w-5 h-5 text-[var(--wa-text-sub)] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+                    {{ $tl('الرسائل المميزة') }}
+                  </button>
+                  <button
+                    @click="showHeaderMenu = false; openContactInfo()"
+                    class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors"
+                  >
+                    <svg class="w-5 h-5 text-[var(--wa-text-sub)] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    {{ isGroupConv ? $tl('معلومات الجروب') : $tl('معلومات جهة الاتصال') }}
+                  </button>
+                  <button
+                    @click="showHeaderMenu = false; scheduleVisible = true"
+                    class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors"
+                  >
+                    <svg class="w-5 h-5 text-[var(--wa-text-sub)] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    {{ $tl('رسالة مجدولة') }}
+                  </button>
+                  <button
+                    @click="showDateJump = !showDateJump"
+                    class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors"
+                  >
+                    <svg class="w-5 h-5 text-[var(--wa-text-sub)] shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="3"/><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg>
+                    <span class="flex-1 text-start">{{ $tl('الذهاب إلى تاريخ') }}</span>
+                    <svg class="w-4 h-4 text-[var(--wa-meta)] transition-transform" :class="showDateJump ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  </button>
+                  <div v-if="showDateJump" class="px-4 pb-2">
+                    <input
+                      type="date"
+                      v-model="jumpDate"
+                      :max="todayStr"
+                      dir="ltr"
+                      class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-lg px-2.5 py-1.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
+                    />
+                    <button
+                      @click="showHeaderMenu = false; jumpToDate()"
+                      :disabled="!jumpDate"
+                      class="mt-2 w-full py-1.5 rounded-lg bg-[#00a884] hover:bg-[#02906f] text-white text-xs font-bold disabled:opacity-40 transition-colors"
+                    >
+                      {{ $tl('اذهب') }}
+                    </button>
+                  </div>
+                  <button
+                    v-if="canTransfer"
+                    @click="showHeaderMenu = false; openTransferModal()"
+                    class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors"
+                  >
+                    <svg class="w-5 h-5 text-violet-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+                    {{ $tl('تحويل المحادثة') }}
+                  </button>
+                  <button
+                    v-if="canReopen"
+                    @click="showHeaderMenu = false; submitReopen()"
+                    class="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors"
+                  >
+                    <svg class="w-5 h-5 text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    {{ $tl('إعادة فتح') }}
+                  </button>
+                </div>
+              </template>
             </div>
           </div>
           </template>
         </header>
 
-        <div v-if="convSearch.show" class="shrink-0 px-3 py-2 bg-[#202c33] border-b border-[#2c3c45] flex items-center gap-2 z-20">
+        <div v-if="convSearch.show" class="shrink-0 px-3 py-2 bg-[var(--wa-elev)] border-b border-[var(--wa-hairline)] flex items-center gap-2 z-20">
           <input
             v-model="convSearch.q"
             @input="onConvSearchInput"
-            class="flex-1 rounded-lg bg-[#111b21] border border-[#30424c] px-3 py-1.5 text-sm text-[#e9edef] placeholder-[#667781] focus:outline-none focus:border-[#00a884]"
-            placeholder="ابحث في المحادثة..."
+            class="flex-1 rounded-lg bg-[var(--wa-bg)] border border-[var(--wa-hairline)] px-3 py-1.5 text-sm text-[var(--wa-text)] placeholder-[var(--wa-meta)] focus:outline-none focus:border-[#00a884]"
+            :placeholder="$tl('ابحث في المحادثة...')"
             autofocus
           />
-          <span class="text-xs text-[#8696a0] min-w-[42px] text-center" dir="ltr">
+          <span class="text-xs text-[var(--wa-meta)] min-w-[42px] text-center" dir="ltr">
             {{ convSearch.busy ? '…' : (convSearch.q.trim() ? `${convSearch.matches.length ? convSearch.idx + 1 : 0}/${convSearch.matches.length}` : '') }}
           </span>
-          <button class="p-1.5 text-[#8696a0] hover:text-white disabled:opacity-30" :disabled="!convSearch.matches.length" @click="stepConvSearch(1)" title="التالي">
+          <button class="p-1.5 text-[var(--wa-meta)] hover:text-[var(--wa-text)] disabled:opacity-30" :disabled="!convSearch.matches.length" @click="stepConvSearch(1)" :title="$tl('التالي')">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
           </button>
-          <button class="p-1.5 text-[#8696a0] hover:text-white disabled:opacity-30" :disabled="!convSearch.matches.length" @click="stepConvSearch(-1)" title="السابق">
+          <button class="p-1.5 text-[var(--wa-meta)] hover:text-[var(--wa-text)] disabled:opacity-30" :disabled="!convSearch.matches.length" @click="stepConvSearch(-1)" :title="$tl('السابق')">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
           </button>
-          <button class="p-1.5 text-[#8696a0] hover:text-white" @click="closeConvSearch" title="إغلاق">✕</button>
+          <button class="p-1.5 text-[var(--wa-meta)] hover:text-[var(--wa-text)]" @click="closeConvSearch" :title="$tl('إغلاق')">✕</button>
         </div>
 
         <!-- Messages Area with WhatsApp Doodle Wallpaper -->
@@ -649,20 +664,20 @@
           class="flex-1 overflow-y-auto p-4 space-y-2 relative z-10 bg-transparent"
         >
           <!-- Pinned message banner -->
-          <div v-if="pinnedMsg" class="sticky top-0 z-20 mx-1 mb-1 flex items-center gap-3 rounded-xl bg-[#202d35]/95 border-r-4 border-[#00a884] px-3 py-2 shadow-lg backdrop-blur-sm cursor-pointer" @click="jumpToPinned">
+          <div v-if="pinnedMsg" class="sticky top-0 z-20 mx-1 mb-1 flex items-center gap-3 rounded-xl bg-[rgb(var(--wa-elev-rgb)/0.95)] border-r-4 border-[#00a884] px-3 py-2 shadow-lg backdrop-blur-sm cursor-pointer" @click="jumpToPinned">
             <svg class="w-4 h-4 text-[#00a884] rotate-45 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M9.828 9.828a4 4 0 015.657 0l2.828 2.829a2 2 0 010 2.828l-1.415 1.414-5.656-5.656L9.828 9.83zM4 15.657V20h4.343l5.829-5.828"/></svg>
             <div class="flex-1 min-w-0">
-              <div class="text-[11px] font-bold text-[#00a884]">رسالة مثبتة</div>
-              <p class="text-[12px] text-[#dfe5e8] truncate">{{ pinnedMsg.message || (pinnedMsg.message_type === 'image' ? '📷 صورة' : (pinnedMsg.message_type === 'video' ? '🎥 فيديو' : (['audio','voice'].includes(pinnedMsg.message_type) ? '🎵 صوت' : '📎 ' + pinnedMsg.message_type))) }}</p>
+              <div class="text-[11px] font-bold text-[#00a884]">{{ $tl('رسالة مثبتة') }}</div>
+              <p class="text-[12px] text-[var(--wa-text)] truncate">{{ pinnedMsg.message || (pinnedMsg.message_type === 'image' ? '📷 صورة' : (pinnedMsg.message_type === 'video' ? '🎥 فيديو' : (['audio','voice'].includes(pinnedMsg.message_type) ? '🎵 صوت' : '📎 ' + pinnedMsg.message_type))) }}</p>
             </div>
-            <button @click.stop="doUnpin" class="p-1 text-[#8696a0] hover:text-[#f15c6d]" title="إلغاء التثبيت">
+            <button @click.stop="doUnpin" class="p-1 text-[var(--wa-meta)] hover:text-[#f15c6d]" :title="$tl('إلغاء التثبيت')">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
           </div>
           <!-- Loading spinner while the page of messages resolves -->
-          <div v-if="loadingMessages" class="flex flex-col items-center justify-center gap-3 p-12 text-xs text-[#96a4ad]">
+          <div v-if="loadingMessages" class="flex flex-col items-center justify-center gap-3 p-12 text-xs text-[var(--wa-text-sub)]">
             <span class="wx-spinner w-7 h-7"></span>
-            جاري تحميل الرسائل...
+            {{ $tl('جاري تحميل الرسائل...') }}
           </div>
 
           <template v-else>
@@ -671,16 +686,16 @@
               <span class="wx-spinner w-5 h-5"></span>
             </div>
             <div v-else-if="!hasMoreMessages && messages.length" class="text-center pb-2">
-              <span class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#202d35] text-[#ffd279] text-[11px] shadow">
+              <span class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[var(--wa-hover)] text-[#ffd279] text-[11px] shadow">
                 <svg width="11" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3H9z"/></svg>
-                الرسائل مشفرة تمامًا بين الطرفين
+                {{ $tl('الرسائل مشفرة تمامًا بين الطرفين') }}
               </span>
             </div>
           </template>
 
           <div v-if="!loadingMessages && !messages.length" class="text-center py-12">
-            <span class="px-4 py-1.5 rounded-lg bg-[#202d35] text-[#96a4ad] text-xs shadow">
-              لا توجد رسائل سابقة. ابدأ المحادثة الآن!
+            <span class="px-4 py-1.5 rounded-lg bg-[var(--wa-hover)] text-[var(--wa-text-sub)] text-xs shadow">
+              {{ $tl('لا توجد رسائل سابقة. ابدأ المحادثة الآن!') }}
             </span>
           </div>
 
@@ -688,7 +703,7 @@
           <template v-for="(m, i) in messages" :key="m.id">
             <!-- Day separator pill -->
             <div v-if="isNewDay(i)" class="flex justify-center py-1 sticky top-0 z-10">
-              <span class="px-4 py-1.5 rounded-lg bg-[#202d35] text-[#96a4ad] text-[11px] shadow">
+              <span class="px-4 py-1.5 rounded-lg bg-[var(--wa-hover)] text-[var(--wa-text-sub)] text-[11px] shadow">
                 {{ dayLabel(m.timestamp || m.created_at) }}
               </span>
             </div>
@@ -708,8 +723,8 @@
             <div
               class="max-w-[85%] md:max-w-[70%] lg:max-w-[65%] rounded-lg p-1.5 px-2.5 shadow-sm relative transition-all"
               :class="[
-                m.direction === 'outgoing' ? 'bg-[#006d5b] text-[#f0f2f5] rounded-tr-none ml-2' : 'bg-[#25343d] text-[#f0f2f5] rounded-tl-none mr-2',
-                selectedIds.includes(m.id) ? 'ring-2 ring-[#00a884] ring-offset-1 ring-offset-[#131f26]' : '',
+                m.direction === 'outgoing' ? 'bg-[var(--wa-bubble-out)] text-[var(--wa-text)] rounded-tr-none ml-2' : 'bg-[var(--wa-elev)] text-[var(--wa-text)] rounded-tl-none mr-2',
+                selectedIds.includes(m.id) ? 'ring-2 ring-[#00a884] ring-offset-1 ring-offset-[var(--wa-bg-deep)]' : '',
               ]"
             >
               <!-- WhatsApp Bubble Corner Tails -->
@@ -718,7 +733,7 @@
                 viewBox="0 0 8 13"
                 height="13"
                 width="8"
-                class="absolute top-0 -right-2 text-[#006d5b] fill-current pointer-events-none"
+                class="absolute top-0 -right-2 text-[var(--wa-bubble-out)] fill-current pointer-events-none"
               >
                 <path d="M5.188 0H0v12.19l6.467-8.622C7.526 1.156 6.958 0 5.188 0z"/>
               </svg>
@@ -727,7 +742,7 @@
                 viewBox="0 0 8 13"
                 height="13"
                 width="8"
-                class="absolute top-0 -left-2 text-[#25343d] fill-current pointer-events-none"
+                class="absolute top-0 -left-2 text-[var(--wa-surface-alt)] fill-current pointer-events-none"
               >
                 <path d="M1.533 3.568L8 12.19V0H2.812C1.042 0 .474 1.156 1.533 3.568z"/>
               </svg>
@@ -736,9 +751,9 @@
               <span
                 v-if="selectMode"
                 class="absolute top-1/2 -translate-y-1/2 z-40 w-5 h-5 rounded-full border-2 flex items-center justify-center pointer-events-none"
-                :class="[selectedIds.includes(m.id) ? 'bg-[#00a884] border-[#00a884]' : 'border-[#96a4ad]', m.direction === 'outgoing' ? '-left-8' : '-right-8']"
+                :class="[selectedIds.includes(m.id) ? 'bg-[#00a884] border-[#00a884]' : 'border-[var(--wa-text-sub)]', m.direction === 'outgoing' ? '-left-8' : '-right-8']"
               >
-                <svg v-if="selectedIds.includes(m.id)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                <svg v-if="selectedIds.includes(m.id)" class="w-3 h-3 text-[var(--wa-text)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
               </span>
 
               <!-- Group sender — which participant sent this message -->
@@ -752,26 +767,26 @@
               </div>
 
               <!-- Forwarded label — like WhatsApp's "Forwarded" tag -->
-              <div v-if="m.is_forwarded" class="mb-1 flex items-center gap-1 text-[10px] italic text-[#96a4ad] select-none">
+              <div v-if="m.is_forwarded" class="mb-1 flex items-center gap-1 text-[10px] italic text-[var(--wa-text-sub)] select-none">
                 <svg class="w-3.5 h-3.5 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7"/></svg>
-                <span>مُعاد توجيهها</span>
+                <span>{{ $tl('مُعاد توجيهها') }}</span>
               </div>
 
               <!-- Quoted / Reply To Message if any -->
               <div
                 v-if="m.reply_to_id"
-                class="mb-1 p-1.5 rounded-md bg-black/20 border-r-4 border-[#00a884] text-[11px] text-[#96a4ad] cursor-pointer"
+                class="mb-1 p-1.5 rounded-md bg-[var(--wa-inset)] border-r-4 border-[#00a884] text-[11px] text-[var(--wa-text-sub)] cursor-pointer"
                 @click="scrollToMessage(m.reply_to_id)"
               >
                 <template v-if="quotedPreview(m.reply_to_id)">
                   <p class="font-bold text-[#00a884] text-[10px] mb-0.5">
                     {{ quotedPreview(m.reply_to_id).direction === 'outgoing' ? 'أنت' : convTitle(activeConv) }}
                   </p>
-                  <p class="truncate max-w-[220px] text-[#dfe5e8]">
+                  <p class="truncate max-w-[220px] text-[var(--wa-text)]">
                     {{ quotedPreview(m.reply_to_id).message || `[${quotedPreview(m.reply_to_id).message_type}]` }}
                   </p>
                 </template>
-                <span v-else>رد على رسالة</span>
+                <span v-else>{{ $tl('رد على رسالة') }}</span>
               </div>
 
               <!-- Anti-delete badge — the row is kept, only flagged -->
@@ -815,7 +830,7 @@
                 ></video>
                 <div class="absolute inset-0 flex items-center justify-center">
                   <span class="w-12 h-12 rounded-full bg-black/55 flex items-center justify-center transition-transform group-hover/vid:scale-110">
-                    <svg class="w-6 h-6 text-white mr-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    <svg class="w-6 h-6 text-[var(--wa-text)] mr-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                   </span>
                 </div>
               </div>
@@ -828,7 +843,7 @@
                     type="button"
                     @click.stop="togglePlayAudio(m)"
                     class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95"
-                    :class="m.direction === 'outgoing' ? 'text-white hover:text-white/80' : 'text-[#00a884] hover:text-[#00a884]/80'"
+                    :class="m.direction === 'outgoing' ? 'text-[var(--wa-text)] hover:text-[var(--wa-text)]/80' : 'text-[#00a884] hover:text-[#00a884]/80'"
                     :title="activeAudioId === m.id && audioPlaying ? 'إيقاف مؤقت' : 'تشغيل'"
                   >
                     <!-- Pause Icon -->
@@ -852,18 +867,18 @@
                         :key="bi"
                         class="w-[2.5px] rounded-full transition-colors"
                         :style="{ height: bh + 'px' }"
-                        :class="activeAudioId === m.id && ((audioCurrentTime / (audioDurations[m.id] || m.media?.seconds || 1)) >= (bi / 28)) ? (m.direction === 'outgoing' ? 'bg-[#53bdeb]' : 'bg-[#00a884]') : 'bg-[#96a4ad]/40'"
+                        :class="activeAudioId === m.id && ((audioCurrentTime / (audioDurations[m.id] || m.media?.seconds || 1)) >= (bi / 28)) ? (m.direction === 'outgoing' ? 'bg-[var(--wa-link)]' : 'bg-[#00a884]') : 'bg-[rgb(var(--wa-meta-rgb)/0.4)]'"
                       ></span>
                     </div>
                     <!-- Duration -->
-                    <div class="flex items-center justify-between text-[11px] text-[#96a4ad] -mt-0.5">
+                    <div class="flex items-center justify-between text-[11px] text-[var(--wa-text-sub)] -mt-0.5">
                       <span>{{ activeAudioId === m.id && audioPlaying ? formatAudioSeconds(audioCurrentTime) : getAudioDuration(m) }}</span>
                     </div>
                   </div>
 
                   <!-- Profile Avatar with Mic Badge -->
                   <div class="relative shrink-0">
-                    <div class="w-10 h-10 rounded-full overflow-hidden bg-[#30424c] flex items-center justify-center text-xs font-bold text-[#f0f2f5]">
+                    <div class="w-10 h-10 rounded-full overflow-hidden bg-[var(--wa-hairline)] flex items-center justify-center text-xs font-bold text-[var(--wa-text)]">
                       <img
                         v-if="m.direction === 'outgoing' ? user?.avatar : avatarSrc(activeConv)"
                         :src="m.direction === 'outgoing' ? user?.avatar : avatarSrc(activeConv)"
@@ -873,8 +888,8 @@
                       <span v-else>{{ m.direction === 'outgoing' ? 'U' : convInitial(activeConv) }}</span>
                     </div>
                     <!-- Cyan mic badge -->
-                    <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#131f26] flex items-center justify-center shadow-sm">
-                      <svg class="w-2.5 h-2.5 text-[#53bdeb]" fill="currentColor" viewBox="0 0 24 24">
+                    <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--wa-bg-deep)] flex items-center justify-center shadow-sm">
+                      <svg class="w-2.5 h-2.5 text-[var(--wa-link)]" fill="currentColor" viewBox="0 0 24 24">
                         <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
                       </svg>
                     </span>
@@ -889,79 +904,79 @@
                   :href="mediaSrc(m) || undefined"
                   target="_blank"
                   :download="docInfo(m).fileName"
-                  class="flex items-center gap-3 p-2 bg-black/20 rounded-lg min-w-[230px] max-w-[320px] hover:bg-black/30 transition-colors"
+                  class="flex items-center gap-3 p-2 bg-[var(--wa-inset)] rounded-lg min-w-[230px] max-w-[320px] hover:bg-[var(--wa-surface-alt)] transition-colors"
                 >
                   <!-- File icon colored by extension -->
                   <div class="w-11 h-12 rounded-lg flex flex-col items-center justify-center shrink-0 relative overflow-hidden"
                     :style="{ backgroundColor: docInfo(m).color }">
-                    <svg class="w-6 h-6 text-white/95" viewBox="0 0 24 24" fill="currentColor">
+                    <svg class="w-6 h-6 text-[var(--wa-text)]/95" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6zm7 1.5L18.5 9H13V3.5zM8 13h8v1.5H8V13zm0 3h8v1.5H8V16z"/>
                     </svg>
-                    <span class="text-[7px] font-black text-white leading-none mt-0.5 px-0.5 truncate w-full text-center">{{ docInfo(m).ext }}</span>
+                    <span class="text-[7px] font-black text-[var(--wa-text)] leading-none mt-0.5 px-0.5 truncate w-full text-center">{{ docInfo(m).ext }}</span>
                   </div>
                   <div class="flex-1 min-w-0" dir="ltr" style="text-align:left">
-                    <p class="text-xs font-bold text-[#f0f2f5] truncate">{{ docInfo(m).fileName }}</p>
-                    <p class="text-[10px] text-[#96a4ad] mt-0.5">{{ docInfo(m).sub }}</p>
+                    <p class="text-xs font-bold text-[var(--wa-text)] truncate">{{ docInfo(m).fileName }}</p>
+                    <p class="text-[10px] text-[var(--wa-text-sub)] mt-0.5">{{ docInfo(m).sub }}</p>
                   </div>
                 </component>
               </div>
 
               <!-- Media Content: Location / Contact -->
               <div v-else-if="m.message_type === 'location'" class="mb-1">
-                <div class="flex items-center gap-2 p-2 bg-black/20 rounded-lg text-xs text-[#dfe5e8]">
+                <div class="flex items-center gap-2 p-2 bg-[var(--wa-inset)] rounded-lg text-xs text-[var(--wa-text)]">
                   <span class="text-base">📍</span>
                   <span>{{ m.message || 'موقع' }}</span>
                 </div>
               </div>
               <div v-else-if="m.message_type === 'contact'" class="mb-1">
-                <div class="flex items-center gap-2 p-2 bg-black/20 rounded-lg text-xs text-[#dfe5e8]">
+                <div class="flex items-center gap-2 p-2 bg-[var(--wa-inset)] rounded-lg text-xs text-[var(--wa-text)]">
                   <span class="text-base">👤</span>
                   <span>{{ m.message || 'جهة اتصال' }}</span>
                 </div>
               </div>
               <div v-else-if="m.message_type === 'call'" class="mb-1">
-                <div class="flex items-center gap-2 p-2 bg-black/20 rounded-lg text-xs text-[#dfe5e8]">
+                <div class="flex items-center gap-2 p-2 bg-[var(--wa-inset)] rounded-lg text-xs text-[var(--wa-text)]">
                   <span class="text-base">{{ m.direction === 'incoming' ? '📲' : '📞' }}</span>
                   <span>{{ m.message || 'مكالمة صوتية' }}</span>
                 </div>
               </div>
 
               <!-- Text Message Content (caption or plain text; hides [placeholder] labels on media) -->
-              <p v-if="m.message && !['location', 'contact', 'call', 'poll', 'event', 'invite'].includes(m.message_type) && !isPlaceholderText(m)" class="text-[14.2px] whitespace-pre-wrap leading-[19px] break-words px-0.5 text-[#f0f2f5]">
+              <p v-if="m.message && !['location', 'contact', 'call', 'poll', 'event', 'invite'].includes(m.message_type) && !isPlaceholderText(m)" class="text-[14.2px] whitespace-pre-wrap leading-[19px] break-words px-0.5 text-[var(--wa-text)]">
                 <template v-for="(part, pi) in msgParts(m)" :key="pi"><a
                     v-if="part.t === 'link'"
                     :href="part.href"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="text-[#53bdeb] hover:underline"
+                    class="text-[var(--wa-link)] hover:underline"
                     dir="ltr"
                     @click.stop
                   >{{ part.v }}</a><span
                     v-else-if="part.t === 'mention'"
-                    class="text-[#53bdeb] font-semibold"
+                    class="text-[var(--wa-link)] font-semibold"
                   >{{ part.v }}</span><template v-else>{{ part.v }}</template></template>
               </p>
 
               <!-- Footer: Time + Status Ticks -->
-              <div class="flex items-center justify-end gap-1 text-[11px] text-[#96a4ad] mt-0.5 select-none pl-1" dir="ltr">
-                <svg v-if="m.starred_at" class="w-3 h-3 inline-block ml-0.5" fill="#8696a0" viewBox="0 0 24 24"><path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-                <span v-if="m.edited_at" class="italic text-[#8696a0]">معدّلة</span>
+              <div class="flex items-center justify-end gap-1 text-[11px] text-[var(--wa-text-sub)] mt-0.5 select-none pl-1" dir="ltr">
+                <svg v-if="m.starred_at" class="w-3 h-3 inline-block ml-0.5" fill="var(--wa-meta)" viewBox="0 0 24 24"><path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+                <span v-if="m.edited_at" class="italic text-[var(--wa-meta)]">{{ $tl('معدّلة') }}</span>
                 <span>{{ formatTime(m.timestamp || m.created_at) }}</span>
                 <span v-if="m.direction === 'outgoing'">
-                  <span v-if="['sending', 'pending', 'queued', 'processing', 'retrying'].includes(m.status)" class="text-[#96a4ad]">🕐</span>
-                  <span v-else-if="m.status === 'ambiguous'" class="text-amber-400 cursor-pointer" title="جاري التأكد — اضغط للتحقق" @click.stop="retryStoredMessage(m)">⏳</span>
+                  <span v-if="['sending', 'pending', 'queued', 'processing', 'retrying'].includes(m.status)" class="text-[var(--wa-text-sub)]">🕐</span>
+                  <span v-else-if="m.status === 'ambiguous'" class="text-amber-400 cursor-pointer" :title="$tl('جاري التأكد — اضغط للتحقق')" @click.stop="retryStoredMessage(m)">⏳</span>
                   <span v-else-if="m.status === 'failed'" class="text-[#f15c6d] font-bold cursor-pointer" :title="(m.error_message || 'فشل الإرسال') + ' — اضغط لإعادة المحاولة'" @click.stop="retryStoredMessage(m)">✗</span>
-                  <span v-else-if="m.status === 'read'" class="text-[#53bdeb] font-bold">✓✓</span>
-                  <span v-else-if="m.status === 'delivered'" class="text-[#96a4ad]">✓✓</span>
-                  <span v-else-if="m.status === 'sent'" class="text-[#96a4ad]">✓</span>
-                  <span v-else class="text-[#96a4ad]">🕐</span>
+                  <span v-else-if="m.status === 'read'" class="text-[var(--wa-link)] font-bold">✓✓</span>
+                  <span v-else-if="m.status === 'delivered'" class="text-[var(--wa-text-sub)]">✓✓</span>
+                  <span v-else-if="m.status === 'sent'" class="text-[var(--wa-text-sub)]">✓</span>
+                  <span v-else class="text-[var(--wa-text-sub)]">🕐</span>
                 </span>
               </div>
 
               <!-- Reactions Display Pills (e.g. ❤️ 1, 👍 2) -->
               <div
                 v-if="m.reactions && m.reactions.length > 0"
-                class="absolute -bottom-2.5 right-2 flex items-center gap-1 bg-[#202d35] border border-[#30424c] rounded-full px-1.5 py-0.5 shadow-md z-10"
+                class="absolute -bottom-2.5 right-2 flex items-center gap-1 bg-[var(--wa-hover)] border border-[var(--wa-hairline)] rounded-full px-1.5 py-0.5 shadow-md z-10"
               >
                 <span
                   v-for="(r, idx) in m.reactions"
@@ -981,8 +996,8 @@
               >
                 <button
                   @click="toggleReactionPicker(m.id)"
-                  class="w-6 h-6 rounded-full bg-[#25343d] text-[#aebac1] hover:text-white flex items-center justify-center text-xs shadow"
-                  title="إضافة تفاعل"
+                  class="w-6 h-6 rounded-full bg-[var(--wa-surface-alt)] text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] flex items-center justify-center text-xs shadow"
+                  :title="$tl('إضافة تفاعل')"
                 >
                   😀
                 </button>
@@ -991,7 +1006,7 @@
               <!-- Reaction Picker Popover -->
               <div
                 v-if="activeReactionMessageId === m.id"
-                class="absolute -top-10 z-30 bg-[#25343d] border border-[#30424c] rounded-full px-2 py-1 shadow-2xl flex items-center gap-1.5"
+                class="absolute -top-10 z-30 bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-full px-2 py-1 shadow-2xl flex items-center gap-1.5"
                 :class="m.direction === 'outgoing' ? 'left-0' : 'right-0'"
               >
                 <button
@@ -1004,7 +1019,7 @@
                 </button>
                 <button
                   @click="activeReactionMessageId = null"
-                  class="text-xs text-[#96a4ad] hover:text-white px-1"
+                  class="text-xs text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] px-1"
                 >
                   ✕
                 </button>
@@ -1040,9 +1055,9 @@
         <button
           v-if="hasNewerMessages"
           @click="loadMessages(activeConv.id)"
-          class="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-4 py-2 rounded-full bg-[#00a884] text-[#18242b] text-xs font-bold shadow-lg hover:bg-[#02906f] transition-colors"
+          class="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-4 py-2 rounded-full bg-[#00a884] text-[var(--wa-surface)] text-xs font-bold shadow-lg hover:bg-[#02906f] transition-colors"
         >
-          ↓ الرجوع لأحدث الرسائل
+          {{ $tl('↓ الرجوع لأحدث الرسائل') }}
         </button>
 
         <!-- Floating scroll-to-bottom arrow (WhatsApp style) — appears when
@@ -1050,18 +1065,18 @@
         <button
           v-if="showScrollDown"
           @click="onScrollDownClick"
-          class="absolute bottom-24 left-5 z-20 w-11 h-11 rounded-full bg-[#2c3b44] border border-[#30424c] shadow-xl flex items-center justify-center text-[#aebac1] hover:text-white hover:bg-[#30424c] transition-all"
-          title="الذهاب لآخر رسالة"
+          class="absolute bottom-24 left-5 z-20 w-11 h-11 rounded-full bg-[var(--wa-hairline)] border border-[var(--wa-hairline)] shadow-xl flex items-center justify-center text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-all"
+          :title="$tl('الذهاب لآخر رسالة')"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
           <span
             v-if="scrollDownCount"
-            class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-[#18242b] text-[10px] font-black flex items-center justify-center"
+            class="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-[var(--wa-surface)] text-[10px] font-black flex items-center justify-center"
           >{{ scrollDownCount }}</span>
         </button>
 
         <!-- Chat Input Area -->
-        <footer class="bg-[#25343d] p-3 border-t border-[#2c3c45] shrink-0 z-20">
+        <footer class="bg-[var(--wa-surface-alt)] p-3 border-t border-[var(--wa-hairline)] shrink-0 z-20">
           <!-- Locked by another agent — read-only for everyone else -->
           <div
             v-if="lockedByOther"
@@ -1072,50 +1087,50 @@
           </div>
 
           <template v-else>
-          <div v-if="editingMsg" class="mb-2 flex items-center gap-2 bg-[#18242b] border-r-2 border-amber-400 rounded-xl px-3 py-2">
+          <div v-if="editingMsg" class="mb-2 flex items-center gap-2 bg-[var(--wa-surface)] border-r-2 border-amber-400 rounded-xl px-3 py-2">
             <div class="w-8 h-8 rounded-lg bg-amber-400/10 text-amber-300 flex items-center justify-center shrink-0">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
             </div>
             <div class="flex-1 min-w-0">
-              <p class="text-[11px] font-bold text-amber-300">تعديل الرسالة</p>
-              <p class="text-xs text-[#96a4ad] truncate">{{ editingMsg.message }}</p>
+              <p class="text-[11px] font-bold text-amber-300">{{ $tl('تعديل الرسالة') }}</p>
+              <p class="text-xs text-[var(--wa-text-sub)] truncate">{{ editingMsg.message }}</p>
             </div>
-            <button @click="cancelEditMessage" class="text-[#96a4ad] hover:text-white p-1 shrink-0">✕</button>
+            <button @click="cancelEditMessage" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1 shrink-0">✕</button>
           </div>
           <!-- Reply preview bar -->
-          <div v-if="replyTarget" class="mb-2 flex items-center gap-2 bg-[#18242b] border-r-2 border-[#00a884] rounded-xl px-3 py-2">
+          <div v-if="replyTarget" class="mb-2 flex items-center gap-2 bg-[var(--wa-surface)] border-r-2 border-[#00a884] rounded-xl px-3 py-2">
             <div class="flex-1 min-w-0">
               <p class="text-[11px] font-bold text-[#00a884]">
                 رد على {{ replyTarget.direction === 'outgoing' ? 'نفسك' : convTitle(activeConv) }}
               </p>
-              <p class="text-xs text-[#96a4ad] truncate">
+              <p class="text-xs text-[var(--wa-text-sub)] truncate">
                 {{ replyTarget.message || `[${replyTarget.message_type}]` }}
               </p>
             </div>
-            <button @click="replyTarget = null" class="text-[#96a4ad] hover:text-white p-1 shrink-0">
+            <button @click="replyTarget = null" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1 shrink-0">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
           </div>
 
           <!-- Voice Recording Bar Mode -->
-          <div v-if="isRecording" class="flex items-center justify-between bg-[#18242b] p-3 rounded-2xl border border-rose-500/30">
+          <div v-if="isRecording" class="flex items-center justify-between bg-[var(--wa-surface)] p-3 rounded-2xl border border-rose-500/30">
             <div class="flex items-center gap-3">
               <span class="w-3 h-3 rounded-full bg-rose-500 animate-ping"></span>
-              <span class="text-rose-400 font-bold text-sm">جاري تسجيل مقطع صوتي...</span>
-              <span class="font-mono text-xs text-white">{{ formatRecordingTime(recordingSeconds) }}</span>
+              <span class="text-rose-400 font-bold text-sm">{{ $tl('جاري تسجيل مقطع صوتي...') }}</span>
+              <span class="font-mono text-xs text-[var(--wa-text)]">{{ formatRecordingTime(recordingSeconds) }}</span>
             </div>
             <div class="flex items-center gap-2">
               <button
                 @click="cancelRecording"
-                class="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:text-rose-400 text-xs font-bold transition-colors"
+                class="px-3 py-1.5 rounded-xl bg-[var(--wa-surface)] text-[var(--wa-text-sub)] hover:text-rose-400 text-xs font-bold transition-colors"
               >
-                إلغاء
+                {{ $tl('إلغاء') }}
               </button>
               <button
                 @click="stopAndSendRecording"
-                class="px-4 py-1.5 rounded-xl bg-[#00a884] text-[#18242b] font-black text-xs hover:bg-[#02906f] transition-colors"
+                class="px-4 py-1.5 rounded-xl bg-[#00a884] text-[var(--wa-surface)] font-black text-xs hover:bg-[#02906f] transition-colors"
               >
-                إرسال الصوت
+                {{ $tl('إرسال الصوت') }}
               </button>
             </div>
           </div>
@@ -1124,13 +1139,13 @@
           <div v-else class="flex items-end gap-2">
             <!-- Unified composer: the bordered box IS the input — attach/emoji
                  live inside it so the typing area runs edge to edge -->
-            <div class="flex-1 flex items-end gap-1 bg-[#30424c] rounded-lg px-2 border border-transparent focus-within:border-[#00a884]/40">
+            <div class="flex-1 flex items-end gap-1 bg-[var(--wa-hairline)] rounded-lg px-2 border border-transparent focus-within:border-[#00a884]/40">
             <!-- Attachment Button & Popup -->
             <div class="relative">
               <button
                 @click="showAttachMenu = !showAttachMenu"
-                class="p-2.5 text-[#96a4ad] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-                title="إرفاق ملف أو وسائط"
+                class="p-2.5 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors"
+                :title="$tl('إرفاق ملف أو وسائط')"
               >
                 <svg class="w-6 h-6 rotate-45" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
               </button>
@@ -1138,39 +1153,39 @@
               <!-- Attachment Popup -->
               <div
                 v-if="showAttachMenu"
-                class="absolute bottom-14 right-0 w-48 bg-[#25343d] border border-[#30424c] rounded-2xl p-2 shadow-2xl z-40 space-y-1 text-xs"
+                class="absolute bottom-14 right-0 w-48 bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-2xl p-2 shadow-2xl z-40 space-y-1 text-xs"
               >
                 <!-- Image attachment -->
                 <button
                   @click="triggerFileInput('image')"
-                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#3d505c] text-[#dfe5e8] transition-colors"
+                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--wa-hairline)] text-[var(--wa-text)] transition-colors"
                 >
                   <span class="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-400 flex items-center justify-center font-bold">📷</span>
-                  <span class="font-bold">صور (Image)</span>
+                  <span class="font-bold">{{ $tl('صور (Image)') }}</span>
                 </button>
                 <!-- Video attachment -->
                 <button
                   @click="triggerFileInput('video')"
-                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#3d505c] text-[#dfe5e8] transition-colors"
+                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--wa-hairline)] text-[var(--wa-text)] transition-colors"
                 >
                   <span class="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold">🎥</span>
-                  <span class="font-bold">فيديو (Video)</span>
+                  <span class="font-bold">{{ $tl('فيديو (Video)') }}</span>
                 </button>
                 <!-- Audio attachment -->
                 <button
                   @click="triggerFileInput('audio')"
-                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#3d505c] text-[#dfe5e8] transition-colors"
+                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--wa-hairline)] text-[var(--wa-text)] transition-colors"
                 >
                   <span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">🎵</span>
-                  <span class="font-bold">ملف صوتي (Audio)</span>
+                  <span class="font-bold">{{ $tl('ملف صوتي (Audio)') }}</span>
                 </button>
                 <!-- Document attachment -->
                 <button
                   @click="triggerFileInput('document')"
-                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[#3d505c] text-[#dfe5e8] transition-colors"
+                  class="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--wa-hairline)] text-[var(--wa-text)] transition-colors"
                 >
                   <span class="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center font-bold">📄</span>
-                  <span class="font-bold">مستند (Document)</span>
+                  <span class="font-bold">{{ $tl('مستند (Document)') }}</span>
                 </button>
               </div>
 
@@ -1182,29 +1197,42 @@
             </div>
 
             <!-- Emoji Picker Trigger -->
-            <button @click="qrPanel.show = !qrPanel.show" title="الردود السريعة" class="p-2 text-[#96a4ad] hover:text-[#ffd279] rounded-full hover:bg-[#3d505c] transition-colors shrink-0">
+            <button @click="qrPanel.show = !qrPanel.show" :title="$tl('الردود السريعة')" class="p-2 text-[var(--wa-text-sub)] hover:text-[#ffd279] rounded-full hover:bg-[var(--wa-hairline)] transition-colors shrink-0">
               <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
             </button>
             <button
               @click="showEmojiMenu = !showEmojiMenu"
-              class="p-2.5 text-[#96a4ad] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors"
-              title="إيموجي"
+              class="p-2.5 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors"
+              :title="$tl('إيموجي')"
             >
               <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
             </button>
 
+            <!-- «/» quick-reply inline picker -->
+            <div v-if="qrInline.show" class="absolute bottom-full left-0 mb-1 w-80 max-h-64 overflow-y-auto rounded-xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl z-30">
+              <button
+                v-for="r in qrInline.items"
+                :key="r.id"
+                @mousedown.prevent="pickInlineQr(r)"
+                class="w-full text-right px-3 py-2.5 hover:bg-[var(--wa-hairline)] transition-colors border-b border-[rgb(var(--wa-hairline-rgb)/0.5)] last:border-0"
+              >
+                <div v-if="r.shortcut" class="text-[11px] font-bold text-[var(--wa-link)] mb-0.5">/{{ r.shortcut }}</div>
+                <p class="text-xs text-[var(--wa-text)] whitespace-pre-wrap line-clamp-2">{{ r.body }}</p>
+              </button>
+            </div>
+
             <!-- @mention member picker (groups only) -->
-            <div v-if="mentionMenu.show" class="absolute bottom-full left-0 mb-1 w-72 max-h-64 overflow-y-auto rounded-xl bg-[#25343d] border border-[#30424c] shadow-2xl z-30">
+            <div v-if="mentionMenu.show" class="absolute bottom-full left-0 mb-1 w-72 max-h-64 overflow-y-auto rounded-xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl z-30">
               <button
                 v-for="m in mentionMenu.items"
                 :key="m.jid"
                 @mousedown.prevent="pickMention(m)"
-                class="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-[#30424c] text-right transition-colors"
+                class="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-[var(--wa-hairline)] text-right transition-colors"
               >
                 <div class="w-7 h-7 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">{{ memberLabel(m)[0] }}</div>
                 <div class="min-w-0">
-                  <div class="text-xs text-[#dfe5e8] truncate">{{ m.name || '—' }}</div>
-                  <div class="text-[10px] text-[#96a4ad] font-mono" dir="ltr">{{ m.phone ? '+' + m.phone : (m.lid ? 'LID ' + m.lid : m.jid) }}</div>
+                  <div class="text-xs text-[var(--wa-text)] truncate">{{ m.name || '—' }}</div>
+                  <div class="text-[10px] text-[var(--wa-text-sub)] font-mono" dir="ltr">{{ m.phone ? '+' + m.phone : (m.lid ? 'LID ' + m.lid : m.jid) }}</div>
                 </div>
               </button>
             </div>
@@ -1213,11 +1241,11 @@
             <textarea
               v-model="messageText"
               @input="onTypingInput"
-              @keydown.enter.exact.prevent="sendTextMessage"
+              @keydown.enter.exact.prevent="onComposerEnter"
               @paste="handlePaste"
-              placeholder="اكتب رسالة... (Enter للإرسال)"
+              :placeholder="$tl('اكتب رسالة... (Enter للإرسال)')"
               rows="1"
-              class="flex-1 min-w-0 bg-transparent py-2.5 px-1 text-sm text-[#dfe5e8] placeholder-[#96a4ad] focus:outline-none resize-none max-h-32"
+              class="flex-1 min-w-0 bg-transparent py-2.5 px-1 text-sm text-[var(--wa-text)] placeholder-[var(--wa-text-sub)] focus:outline-none resize-none max-h-32"
             ></textarea>
             </div>
 
@@ -1225,8 +1253,8 @@
             <button
               v-if="!messageText.trim()"
               @click="startVoiceRecording"
-              class="p-2.5 text-[#96a4ad] hover:text-[#00a884] rounded-full hover:bg-[#3d505c] transition-colors shrink-0"
-              title="تسجيل رسالة صوتية"
+              class="p-2.5 text-[var(--wa-text-sub)] hover:text-[#00a884] rounded-full hover:bg-[var(--wa-hairline)] transition-colors shrink-0"
+              :title="$tl('تسجيل رسالة صوتية')"
             >
               <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
             </button>
@@ -1235,28 +1263,21 @@
             <button
               v-else
               @click="sendTextMessage"
-              class="p-2.5 bg-[#00a884] hover:bg-[#02906f] text-[#18242b] rounded-full transition-all shadow-md shrink-0 disabled:opacity-50"
-              title="إرسال"
+              class="p-2.5 bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] rounded-full transition-all shadow-md shrink-0 disabled:opacity-50"
+              :title="$tl('إرسال')"
             >
               <span v-if="sending" class="wx-spinner w-5 h-5 block" style="border-top-color:#18242b;border-color:rgba(17,27,33,0.3);border-top-color:#18242b"></span>
               <svg v-else class="w-5 h-5 rotate-180" fill="currentColor" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
             </button>
           </div>
 
-          <!-- Emoji Menu Drawer -->
-          <div
+          <!-- Emoji + sticker dock (WhatsApp-style tabs) -->
+          <EmojiStickerDock
             v-if="showEmojiMenu"
-            class="mt-2 p-3 bg-[#18242b] border border-[#30424c] rounded-2xl grid grid-cols-8 gap-2 text-xl max-h-40 overflow-y-auto"
-          >
-            <button
-              v-for="e in commonEmojis"
-              :key="e"
-              @click="appendEmoji(e)"
-              class="hover:scale-125 transition-transform"
-            >
-              {{ e }}
-            </button>
-          </div>
+            class="mt-2"
+            @pick-emoji="appendEmoji"
+            @pick-sticker="sendStickerFromPanel"
+          />
           </template>
         </footer>
       </template>
@@ -1268,47 +1289,47 @@
       class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
       @click.self="showResolveModal = false"
     >
-      <div class="bg-[#25343d] border border-[#30424c] rounded-3xl w-full max-w-md p-6 shadow-2xl text-right relative">
+      <div class="bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-3xl w-full max-w-md p-6 shadow-2xl text-right relative">
         <button
           @click="showResolveModal = false"
-          class="absolute top-5 left-5 text-[#96a4ad] hover:text-white p-1"
+          class="absolute top-5 left-5 text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1"
         >✕</button>
-        <h3 class="text-lg font-bold text-white mb-1">إنهاء المحادثة</h3>
-        <p class="text-xs text-[#96a4ad] mb-4">
-          الشات هيتقفل ببادج «مكتمل» وهيتاح لأي موظف يرد عليه تاني. لو العميل بعت رسالة جديدة الشات هيتفتح تلقائياً.
+        <h3 class="text-lg font-bold text-[var(--wa-text)] mb-1">{{ $tl('إنهاء المحادثة') }}</h3>
+        <p class="text-xs text-[var(--wa-text-sub)] mb-4">
+          {{ $tl('الشات هيتقفل ببادج «مكتمل» وهيتاح لأي موظف يرد عليه تاني. لو العميل بعت رسالة جديدة الشات هيتفتح تلقائياً.') }}
         </p>
 
-        <p class="text-xs font-semibold text-[#dfe5e8] mb-2">تقييم العميل (اختياري)</p>
+        <p class="text-xs font-semibold text-[var(--wa-text)] mb-2">{{ $tl('تقييم العميل (اختياري)') }}</p>
         <div class="flex justify-center gap-1 mb-3" dir="ltr">
           <button
             v-for="s in 5"
             :key="s"
             @click="resolveRating = s"
             class="text-3xl transition-colors"
-            :class="s <= resolveRating ? 'text-amber-400' : 'text-[#3b4a54] hover:text-amber-400/60'"
+            :class="s <= resolveRating ? 'text-amber-400' : 'text-[var(--wa-hairline)] hover:text-amber-400/60'"
           >★</button>
         </div>
 
         <textarea
           v-model="resolveNote"
           rows="3"
-          placeholder="ملاحظة عن العميل — هتظهر جنب رقمه دايماً (اختياري)…"
-          class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884] resize-none"
+          :placeholder="$tl('ملاحظة عن العميل — هتظهر جنب رقمه دايماً (اختياري)…')"
+          class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] resize-none"
         ></textarea>
 
         <div class="flex gap-2 mt-4">
           <button
             @click="submitResolve"
             :disabled="resolving"
-            class="flex-1 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#02906f] text-[#18242b] font-black text-sm disabled:opacity-50 transition-colors"
+            class="flex-1 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] font-black text-sm disabled:opacity-50 transition-colors"
           >
             {{ resolving ? 'جاري الإنهاء…' : 'إنهاء الشات' }}
           </button>
           <button
             @click="showResolveModal = false"
-            class="px-5 py-2.5 rounded-xl bg-[#30424c] text-[#dfe5e8] text-sm font-bold hover:bg-[#3d505c] transition-colors"
+            class="px-5 py-2.5 rounded-xl bg-[var(--wa-hairline)] text-[var(--wa-text)] text-sm font-bold hover:bg-[var(--wa-hairline)] transition-colors"
           >
-            إلغاء
+            {{ $tl('إلغاء') }}
           </button>
         </div>
       </div>
@@ -1320,14 +1341,14 @@
       class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
       @click.self="showTransferModal = false"
     >
-      <div class="bg-[#25343d] border border-[#30424c] rounded-3xl w-full max-w-md p-6 shadow-2xl text-right relative">
+      <div class="bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-3xl w-full max-w-md p-6 shadow-2xl text-right relative">
         <button
           @click="showTransferModal = false"
-          class="absolute top-5 left-5 text-[#96a4ad] hover:text-white p-1"
+          class="absolute top-5 left-5 text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1"
         >✕</button>
-        <h3 class="text-lg font-bold text-white mb-1">تحويل المحادثة</h3>
-        <p class="text-xs text-[#96a4ad] mb-4">
-          اختار الموظف اللي هيستلم الشات — هيظهرله إشعار إنك حولتهاله وهيتحط في أول قايمته.
+        <h3 class="text-lg font-bold text-[var(--wa-text)] mb-1">{{ $tl('تحويل المحادثة') }}</h3>
+        <p class="text-xs text-[var(--wa-text-sub)] mb-4">
+          {{ $tl('اختار الموظف اللي هيستلم الشات — هيظهرله إشعار إنك حولتهاله وهيتحط في أول قايمته.') }}
         </p>
 
         <div class="max-h-72 overflow-y-auto space-y-1.5">
@@ -1336,31 +1357,31 @@
             :key="a.id"
             @click="submitTransfer(a)"
             :disabled="transferring || (a.is_full && !isOwner)"
-            class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#18242b] border border-[#30424c] hover:border-[#00a884] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[var(--wa-surface)] border border-[var(--wa-hairline)] hover:border-[#00a884] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <span class="flex items-center gap-2.5 min-w-0">
               <span class="w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-xs shrink-0">
                 {{ (a.name || '?').charAt(0) }}
               </span>
               <span class="text-right min-w-0">
-                <p class="text-sm font-bold text-[#f0f2f5] truncate">{{ a.name }}</p>
-                <p class="text-[10px] text-[#96a4ad] truncate">{{ a.group_name || 'خدمة العملاء' }}</p>
+                <p class="text-sm font-bold text-[var(--wa-text)] truncate">{{ a.name }}</p>
+                <p class="text-[10px] text-[var(--wa-text-sub)] truncate">{{ a.group_name || 'خدمة العملاء' }}</p>
               </span>
             </span>
             <span class="text-[11px] font-bold whitespace-nowrap" :class="a.is_full ? 'text-rose-400' : 'text-[#00a884]'">
-              {{ a.active_chats }}/{{ a.max_active_chats || 5 }}<template v-if="a.is_full"> · ممتلئ</template>
+              {{ a.active_chats }}/{{ a.max_active_chats || 5 }}<template v-if="a.is_full"> {{ $tl('· ممتلئ') }}</template>
             </span>
           </button>
-          <div v-if="!transferTargets.length" class="text-center text-xs text-[#96a4ad] py-6">
+          <div v-if="!transferTargets.length" class="text-center text-xs text-[var(--wa-text-sub)] py-6">
             {{ loadingTransferTargets ? 'جاري تحميل الموظفين…' : 'مفيش موظفين متاحين للتحويل' }}
           </div>
         </div>
 
         <button
           @click="showTransferModal = false"
-          class="mt-4 w-full py-2.5 rounded-xl bg-[#30424c] text-[#dfe5e8] text-sm font-bold hover:bg-[#3d505c] transition-colors"
+          class="mt-4 w-full py-2.5 rounded-xl bg-[var(--wa-hairline)] text-[var(--wa-text)] text-sm font-bold hover:bg-[var(--wa-hairline)] transition-colors"
         >
-          إلغاء
+          {{ $tl('إلغاء') }}
         </button>
       </div>
     </div>
@@ -1369,16 +1390,16 @@
     <Transition name="wx-fade">
       <div
         v-if="transferToast"
-        class="fixed bottom-6 left-6 z-[60] bg-[#2c3b44] border border-violet-500/50 rounded-2xl px-4 py-3 shadow-2xl flex items-center gap-3 max-w-sm"
+        class="fixed bottom-6 left-6 z-[60] bg-[var(--wa-hairline)] border border-violet-500/50 rounded-2xl px-4 py-3 shadow-2xl flex items-center gap-3 max-w-sm"
       >
         <span class="w-9 h-9 rounded-full bg-violet-500/20 text-violet-300 flex items-center justify-center shrink-0">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16l-4-4m0 0l4-4m-4 4h18M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
         </span>
         <div class="min-w-0">
-          <p class="text-sm font-bold text-white">محادثة محولة إليك</p>
-          <p class="text-xs text-[#aebac1]">قام {{ transferToast.from }} بتحويل محادثة إليك — هتلاقيها في «محادثاتي»</p>
+          <p class="text-sm font-bold text-[var(--wa-text)]">{{ $tl('محادثة محولة إليك') }}</p>
+          <p class="text-xs text-[var(--wa-text-sub)]">قام {{ transferToast.from }} بتحويل محادثة إليك — هتلاقيها في «محادثاتي»</p>
         </div>
-        <button @click="transferToast = null" class="text-[#96a4ad] hover:text-white p-1 shrink-0">✕</button>
+        <button @click="transferToast = null" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1 shrink-0">✕</button>
       </div>
     </Transition>
 
@@ -1386,14 +1407,14 @@
     <Transition name="wx-fade">
       <div
         v-if="forwardToast"
-        class="fixed bottom-6 left-6 z-[60] bg-[#2c3b44] border border-[#00a884]/50 rounded-2xl px-4 py-3 shadow-2xl flex items-center gap-3 max-w-sm"
+        class="fixed bottom-6 left-6 z-[60] bg-[var(--wa-hairline)] border border-[#00a884]/50 rounded-2xl px-4 py-3 shadow-2xl flex items-center gap-3 max-w-sm"
       >
         <span class="w-9 h-9 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center shrink-0 font-bold">✓</span>
         <div class="min-w-0">
-          <p class="text-sm font-bold text-white">تم التحويل</p>
-          <p class="text-xs text-[#aebac1]">{{ forwardToast }}</p>
+          <p class="text-sm font-bold text-[var(--wa-text)]">{{ $tl('تم التحويل') }}</p>
+          <p class="text-xs text-[var(--wa-text-sub)]">{{ forwardToast }}</p>
         </div>
-        <button @click="forwardToast = null" class="text-[#96a4ad] hover:text-white p-1 shrink-0">✕</button>
+        <button @click="forwardToast = null" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1 shrink-0">✕</button>
       </div>
     </Transition>
 
@@ -1402,71 +1423,71 @@
       v-if="showNewChatModal"
       class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-[#25343d] border border-[#30424c] rounded-3xl w-full max-w-md p-6 shadow-2xl relative text-right">
+      <div class="bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-3xl w-full max-w-md p-6 shadow-2xl relative text-right">
         <button
           @click="showNewChatModal = false"
-          class="absolute top-5 left-5 text-[#96a4ad] hover:text-white p-1"
+          class="absolute top-5 left-5 text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1"
         >
           ✕
         </button>
-        <h3 class="text-lg font-bold text-white mb-1">بدء محادثة واتساب جديدة</h3>
-        <p class="text-xs text-[#96a4ad] mb-4">أدخل رقم هاتف العميل بالصيغة الدولية</p>
+        <h3 class="text-lg font-bold text-[var(--wa-text)] mb-1">{{ $tl('بدء محادثة واتساب جديدة') }}</h3>
+        <p class="text-xs text-[var(--wa-text-sub)] mb-4">{{ $tl('أدخل رقم هاتف العميل بالصيغة الدولية') }}</p>
 
         <form @submit.prevent="handleStartChat" class="space-y-4">
           <div class="relative">
-            <label class="block text-xs font-semibold text-[#96a4ad] mb-1">رقم الهاتف أو اسم جهة الاتصال</label>
+            <label class="block text-xs font-semibold text-[var(--wa-text-sub)] mb-1">{{ $tl('رقم الهاتف أو اسم جهة الاتصال') }}</label>
             <input
               v-model="newChatPhone"
               type="text"
               required
-              placeholder="مثال: 201012345678 أو ابحث بالاسم"
+              :placeholder="$tl('مثال: 201012345678 أو ابحث بالاسم')"
               dir="ltr"
               autocomplete="off"
               @focus="newChatPickerOpen = true"
               @blur="newChatPickerOpen = false"
-              class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884] font-mono"
+              class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] font-mono"
             />
             <div
               v-if="newChatPickerOpen"
-              class="absolute z-20 top-full left-0 right-0 mt-1.5 max-h-56 overflow-y-auto bg-[#18242b] border border-[#30424c] rounded-xl shadow-2xl custom-scrollbar"
+              class="absolute z-20 top-full left-0 right-0 mt-1.5 max-h-56 overflow-y-auto bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl shadow-2xl custom-scrollbar"
             >
               <button
                 v-for="c in filteredNewChatContacts"
                 :key="c.jid"
                 type="button"
                 @mousedown.prevent="pickNewChatContact(c)"
-                class="w-full flex items-center gap-3 px-3 py-2 hover:bg-[#25343d] transition-colors text-right"
+                class="w-full flex items-center gap-3 px-3 py-2 hover:bg-[var(--wa-surface-alt)] transition-colors text-right"
               >
                 <img v-if="c.avatar" :src="c.avatar" class="w-8 h-8 rounded-full object-cover shrink-0" alt="" />
-                <div v-else class="w-8 h-8 rounded-full bg-[#30424c] flex items-center justify-center text-xs font-bold text-[#96a4ad] shrink-0">
+                <div v-else class="w-8 h-8 rounded-full bg-[var(--wa-hairline)] flex items-center justify-center text-xs font-bold text-[var(--wa-text-sub)] shrink-0">
                   {{ (c.name || '+').replace(/^\+/, '').charAt(0) }}
                 </div>
                 <div class="flex-1 min-w-0">
-                  <div class="text-sm text-white truncate">{{ c.name }}</div>
-                  <div class="text-[11px] text-[#96a4ad] font-mono" dir="ltr">+{{ c.phone || String(c.jid).split('@')[0] }}</div>
+                  <div class="text-sm text-[var(--wa-text)] truncate">{{ c.name }}</div>
+                  <div class="text-[11px] text-[var(--wa-text-sub)] font-mono" dir="ltr">+{{ c.phone || String(c.jid).split('@')[0] }}</div>
                 </div>
               </button>
-              <div v-if="!filteredNewChatContacts.length" class="px-3 py-2.5 text-xs text-[#96a4ad]">
-                لا توجد جهات مطابقة — سيُستخدم الرقم المكتوب
+              <div v-if="!filteredNewChatContacts.length" class="px-3 py-2.5 text-xs text-[var(--wa-text-sub)]">
+                {{ $tl('لا توجد جهات مطابقة — سيُستخدم الرقم المكتوب') }}
               </div>
             </div>
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-[#96a4ad] mb-1">اسم العميل (اختياري)</label>
+            <label class="block text-xs font-semibold text-[var(--wa-text-sub)] mb-1">{{ $tl('اسم العميل (اختياري)') }}</label>
             <input
               v-model="newChatName"
               type="text"
-              placeholder="اسم العميل أو النشاط"
-              class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884]"
+              :placeholder="$tl('اسم العميل أو النشاط')"
+              class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
             />
           </div>
 
           <div>
-            <label class="block text-xs font-semibold text-[#96a4ad] mb-1">إرسال عبر الجهاز</label>
+            <label class="block text-xs font-semibold text-[var(--wa-text-sub)] mb-1">{{ $tl('إرسال عبر الجهاز') }}</label>
             <select
               v-model="newChatSessionId"
-              class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884]"
+              class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
             >
               <option v-for="d in connectedDevices" :key="d.id" :value="d.id">
                 {{ d.device_name }} (+{{ d.phone_number }})
@@ -1477,7 +1498,7 @@
           <button
             type="submit"
             :disabled="creatingChat"
-            class="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-[#18242b] font-bold text-sm rounded-xl transition-all shadow-lg"
+            class="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] font-bold text-sm rounded-xl transition-all shadow-lg"
           >
             <span>{{ creatingChat ? 'جاري فتح المحادثة...' : 'فتح الشات' }}</span>
           </button>
@@ -1490,15 +1511,15 @@
       v-if="showNewGroupModal"
       class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
     >
-      <div class="bg-[#25343d] border border-[#30424c] rounded-3xl w-full max-w-md shadow-2xl relative text-right overflow-hidden">
+      <div class="bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-3xl w-full max-w-md shadow-2xl relative text-right overflow-hidden">
 
         <!-- ======= Step 1: pick members ======= -->
         <div v-if="newGroupStep === 1" class="flex flex-col max-h-[82vh]">
-          <div class="flex items-center gap-3 px-5 pt-5 pb-3 border-b border-[#30424c] shrink-0">
-            <button @click="resetNewGroup" class="text-[#96a4ad] hover:text-white p-1">✕</button>
+          <div class="flex items-center gap-3 px-5 pt-5 pb-3 border-b border-[var(--wa-hairline)] shrink-0">
+            <button @click="resetNewGroup" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1">✕</button>
             <div class="flex-1">
-              <h3 class="text-lg font-bold text-white leading-tight">جروب جديد</h3>
-              <p class="text-[11px] text-[#96a4ad]">إضافة أعضاء الجروب</p>
+              <h3 class="text-lg font-bold text-[var(--wa-text)] leading-tight">{{ $tl('جروب جديد') }}</h3>
+              <p class="text-[11px] text-[var(--wa-text-sub)]">{{ $tl('إضافة أعضاء الجروب') }}</p>
             </div>
             <span v-if="newGroupMembers.length" class="text-[11px] font-bold text-[#00a884]" dir="ltr">{{ newGroupMembers.length }}</span>
           </div>
@@ -1510,7 +1531,7 @@
               class="flex items-center gap-1.5 bg-[#00a884]/15 text-[#00a884] text-[11px] font-semibold rounded-full pr-2 pl-1.5 py-1"
             >
               {{ m.name || ('+' + m.phone) }}
-              <button @click="toggleGroupMember(m)" class="text-[#00a884]/70 hover:text-white leading-none">✕</button>
+              <button @click="toggleGroupMember(m)" class="text-[#00a884]/70 hover:text-[var(--wa-text)] leading-none">✕</button>
             </span>
           </div>
 
@@ -1518,8 +1539,8 @@
             <input
               v-model="groupSearch"
               type="text"
-              placeholder="ابحث بالاسم أو الرقم..."
-              class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-[#00a884]"
+              :placeholder="$tl('ابحث بالاسم أو الرقم...')"
+              class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
             />
             <!-- Manual number entry — same number WhatsApp would resolve -->
             <div class="flex gap-2">
@@ -1527,14 +1548,14 @@
                 v-model="manualPhone"
                 @keydown.enter.prevent="addManualMember"
                 type="text"
-                placeholder="أو اكتب رقم بالصيغة الدولية"
+                :placeholder="$tl('أو اكتب رقم بالصيغة الدولية')"
                 dir="ltr"
-                class="flex-1 bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-[#00a884] font-mono"
+                class="flex-1 bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2 text-xs text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] font-mono"
               />
               <button
                 @click="addManualMember"
                 :disabled="manualPhone.replace(/\D/g, '').length < 8"
-                class="px-3 bg-[#25343d] border border-[#30424c] hover:border-[#00a884] text-[#00a884] rounded-xl text-sm font-bold disabled:opacity-40 transition-colors"
+                class="px-3 bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] hover:border-[#00a884] text-[#00a884] rounded-xl text-sm font-bold disabled:opacity-40 transition-colors"
               >+</button>
             </div>
           </div>
@@ -1544,35 +1565,35 @@
             <button
               v-for="c in filteredGroupCandidates" :key="'gc-' + c.jid"
               @click="toggleGroupMember(c)"
-              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[#30424c]/60 transition-colors text-right"
+              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-[rgb(var(--wa-hairline-rgb)/0.6)] transition-colors text-right"
             >
-              <div class="w-10 h-10 rounded-full bg-[#3d505c] shrink-0 flex items-center justify-center overflow-hidden text-sm font-bold text-[#aebac1]">
+              <div class="w-10 h-10 rounded-full bg-[var(--wa-hairline)] shrink-0 flex items-center justify-center overflow-hidden text-sm font-bold text-[var(--wa-text-sub)]">
                 <img v-if="c.avatar" :src="c.avatar" class="w-full h-full object-cover" @error="c.avatar = null" />
                 <span v-else>{{ (c.name || c.phone || '؟').replace(/^\+/, '').charAt(0) }}</span>
               </div>
               <div class="flex-1 min-w-0">
-                <div class="text-sm font-semibold text-[#dfe5e8] truncate">{{ c.name || ('+' + c.phone) }}</div>
-                <div class="text-[11px] text-[#96a4ad] font-mono truncate" dir="ltr">+{{ c.phone || c.jid.split('@')[0] }}</div>
+                <div class="text-sm font-semibold text-[var(--wa-text)] truncate">{{ c.name || ('+' + c.phone) }}</div>
+                <div class="text-[11px] text-[var(--wa-text-sub)] font-mono truncate" dir="ltr">+{{ c.phone || c.jid.split('@')[0] }}</div>
               </div>
               <div
                 class="w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors"
-                :class="isGroupMemberSelected(c) ? 'bg-[#00a884] border-[#00a884]' : 'border-[#5b6c76]'"
+                :class="isGroupMemberSelected(c) ? 'bg-[#00a884] border-[#00a884]' : 'border-[var(--wa-meta)]'"
               >
-                <svg v-if="isGroupMemberSelected(c)" class="w-3 h-3 text-[#18242b]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+                <svg v-if="isGroupMemberSelected(c)" class="w-3 h-3 text-[var(--wa-surface)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
               </div>
             </button>
-            <div v-if="!filteredGroupCandidates.length" class="text-center text-xs text-[#96a4ad] py-8">
-              مفيش نتائج — جرب تكتب الرقم فوق واضغط +
+            <div v-if="!filteredGroupCandidates.length" class="text-center text-xs text-[var(--wa-text-sub)] py-8">
+              {{ $tl('مفيش نتائج — جرب تكتب الرقم فوق واضغط +') }}
             </div>
           </div>
 
-          <div class="px-5 pb-5 pt-2 border-t border-[#30424c] shrink-0 flex items-center justify-between">
-            <span class="text-[11px] text-[#96a4ad]">{{ newGroupMembers.length }} عضو مختار</span>
+          <div class="px-5 pb-5 pt-2 border-t border-[var(--wa-hairline)] shrink-0 flex items-center justify-between">
+            <span class="text-[11px] text-[var(--wa-text-sub)]">{{ newGroupMembers.length }} عضو مختار</span>
             <button
               @click="newGroupStep = 2"
               :disabled="!newGroupMembers.length"
-              class="w-11 h-11 rounded-full bg-[#00a884] hover:bg-[#02906f] text-[#18242b] flex items-center justify-center disabled:opacity-40 transition-all shadow-lg"
-              title="التالي"
+              class="w-11 h-11 rounded-full bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] flex items-center justify-center disabled:opacity-40 transition-all shadow-lg"
+              :title="$tl('التالي')"
             >
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 12H5m0 0l6-6m-6 6l6 6"/></svg>
             </button>
@@ -1582,22 +1603,22 @@
         <!-- ======= Step 2: group info ======= -->
         <div v-else class="p-6 max-h-[85vh] overflow-y-auto">
           <div class="flex items-center gap-3 mb-5">
-            <button @click="newGroupStep = 1" class="text-[#96a4ad] hover:text-white p-1" title="رجوع">
+            <button @click="newGroupStep = 1" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1" :title="$tl('رجوع')">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
             </button>
             <div class="flex-1">
-              <h3 class="text-lg font-bold text-white leading-tight">بيانات الجروب</h3>
-              <p class="text-[11px] text-[#96a4ad]">{{ newGroupMembers.length }} عضو</p>
+              <h3 class="text-lg font-bold text-[var(--wa-text)] leading-tight">{{ $tl('بيانات الجروب') }}</h3>
+              <p class="text-[11px] text-[var(--wa-text-sub)]">{{ newGroupMembers.length }} عضو</p>
             </div>
-            <button @click="resetNewGroup" class="text-[#96a4ad] hover:text-white p-1">✕</button>
+            <button @click="resetNewGroup" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1">✕</button>
           </div>
 
           <!-- Avatar + subject — the WhatsApp Web group-info row -->
           <div class="flex items-center gap-4 mb-5">
             <button
               @click="$refs.groupPhotoInput?.click()"
-              class="relative w-16 h-16 rounded-full bg-[#18242b] border border-[#30424c] shrink-0 overflow-hidden flex items-center justify-center text-[#5b6c76] hover:text-[#00a884] transition-colors group"
-              title="صورة الجروب"
+              class="relative w-16 h-16 rounded-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] shrink-0 overflow-hidden flex items-center justify-center text-[var(--wa-meta)] hover:text-[#00a884] transition-colors group"
+              :title="$tl('صورة الجروب')"
             >
               <img v-if="groupPhotoPreview" :src="groupPhotoPreview" class="absolute inset-0 w-full h-full object-cover" />
               <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3.2" stroke-width="1.8"/></svg>
@@ -1608,18 +1629,18 @@
                 v-model="groupSubject"
                 type="text"
                 maxlength="128"
-                placeholder="اسم الجروب"
-                class="w-full bg-transparent border-b-2 border-[#30424c] focus:border-[#00a884] py-2 text-base text-white placeholder-[#5b6c76] focus:outline-none transition-colors"
+                :placeholder="$tl('اسم الجروب')"
+                class="w-full bg-transparent border-b-2 border-[var(--wa-hairline)] focus:border-[#00a884] py-2 text-base text-[var(--wa-text)] placeholder-[var(--wa-meta)] focus:outline-none transition-colors"
               />
             </div>
           </div>
 
           <div class="space-y-4">
             <div>
-              <label class="block text-[11px] font-semibold text-[#96a4ad] mb-1.5">إنشاء عبر الجهاز</label>
+              <label class="block text-[11px] font-semibold text-[var(--wa-text-sub)] mb-1.5">{{ $tl('إنشاء عبر الجهاز') }}</label>
               <select
                 v-model="newGroupSessionId"
-                class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884]"
+                class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
               >
                 <option v-for="d in connectedDevices" :key="d.id" :value="d.id">
                   {{ d.device_name }} (+{{ d.phone_number }})
@@ -1628,58 +1649,58 @@
             </div>
 
             <div>
-              <label class="block text-[11px] font-semibold text-[#96a4ad] mb-1.5">الرسائل ذاتية الاختفاء</label>
+              <label class="block text-[11px] font-semibold text-[var(--wa-text-sub)] mb-1.5">{{ $tl('الرسائل ذاتية الاختفاء') }}</label>
               <select
                 v-model="groupEphemeral"
-                class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884]"
+                class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
               >
-                <option :value="0">إيقاف</option>
-                <option :value="86400">24 ساعة</option>
-                <option :value="604800">7 أيام</option>
-                <option :value="7776000">90 يوم</option>
+                <option :value="0">{{ $tl('إيقاف') }}</option>
+                <option :value="86400">{{ $tl('24 ساعة') }}</option>
+                <option :value="604800">{{ $tl('7 أيام') }}</option>
+                <option :value="7776000">{{ $tl('90 يوم') }}</option>
               </select>
             </div>
 
             <!-- Group permissions — WhatsApp's "Group permissions" toggles -->
-            <div class="bg-[#18242b] border border-[#30424c] rounded-2xl divide-y divide-[#25343d] overflow-hidden">
+            <div class="bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-2xl divide-y divide-[var(--wa-hairline)] overflow-hidden">
               <label class="flex items-center justify-between px-4 py-3 cursor-pointer">
                 <div>
-                  <div class="text-sm font-semibold text-[#dfe5e8]">إرسال الرسائل</div>
-                  <div class="text-[10px] text-[#96a4ad]">{{ groupAnnounceOnly ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
+                  <div class="text-sm font-semibold text-[var(--wa-text)]">{{ $tl('إرسال الرسائل') }}</div>
+                  <div class="text-[10px] text-[var(--wa-text-sub)]">{{ groupAnnounceOnly ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
                 </div>
                 <button
                   type="button"
                   @click="groupAnnounceOnly = !groupAnnounceOnly"
                   class="w-10 h-6 rounded-full relative transition-colors shrink-0"
-                  :class="groupAnnounceOnly ? 'bg-[#00a884]' : 'bg-[#3d505c]'"
+                  :class="groupAnnounceOnly ? 'bg-[#00a884]' : 'bg-[var(--wa-hairline)]'"
                 >
                   <span class="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all" :class="groupAnnounceOnly ? 'left-0.5' : 'left-[18px]'"></span>
                 </button>
               </label>
               <label class="flex items-center justify-between px-4 py-3 cursor-pointer">
                 <div>
-                  <div class="text-sm font-semibold text-[#dfe5e8]">تعديل بيانات الجروب</div>
-                  <div class="text-[10px] text-[#96a4ad]">{{ groupInfoAdminsOnly ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
+                  <div class="text-sm font-semibold text-[var(--wa-text)]">{{ $tl('تعديل بيانات الجروب') }}</div>
+                  <div class="text-[10px] text-[var(--wa-text-sub)]">{{ groupInfoAdminsOnly ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
                 </div>
                 <button
                   type="button"
                   @click="groupInfoAdminsOnly = !groupInfoAdminsOnly"
                   class="w-10 h-6 rounded-full relative transition-colors shrink-0"
-                  :class="groupInfoAdminsOnly ? 'bg-[#00a884]' : 'bg-[#3d505c]'"
+                  :class="groupInfoAdminsOnly ? 'bg-[#00a884]' : 'bg-[var(--wa-hairline)]'"
                 >
                   <span class="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all" :class="groupInfoAdminsOnly ? 'left-0.5' : 'left-[18px]'"></span>
                 </button>
               </label>
               <label class="flex items-center justify-between px-4 py-3 cursor-pointer">
                 <div>
-                  <div class="text-sm font-semibold text-[#dfe5e8]">الموافقة على الأعضاء الجدد</div>
-                  <div class="text-[10px] text-[#96a4ad]">المشرف يوافق على طلبات الانضمام باللينك</div>
+                  <div class="text-sm font-semibold text-[var(--wa-text)]">{{ $tl('الموافقة على الأعضاء الجدد') }}</div>
+                  <div class="text-[10px] text-[var(--wa-text-sub)]">{{ $tl('المشرف يوافق على طلبات الانضمام باللينك') }}</div>
                 </div>
                 <button
                   type="button"
                   @click="groupApprovalMode = !groupApprovalMode"
                   class="w-10 h-6 rounded-full relative transition-colors shrink-0"
-                  :class="groupApprovalMode ? 'bg-[#00a884]' : 'bg-[#3d505c]'"
+                  :class="groupApprovalMode ? 'bg-[#00a884]' : 'bg-[var(--wa-hairline)]'"
                 >
                   <span class="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all" :class="groupApprovalMode ? 'left-0.5' : 'left-[18px]'"></span>
                 </button>
@@ -1689,7 +1710,7 @@
             <button
               @click="handleCreateGroup"
               :disabled="creatingGroup || !groupSubject.trim() || !newGroupMembers.length || !newGroupSessionId"
-              class="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-[#18242b] font-bold text-sm rounded-xl transition-all shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
+              class="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] font-bold text-sm rounded-xl transition-all shadow-lg disabled:opacity-50 flex items-center justify-center gap-2"
             >
               <svg v-if="!creatingGroup" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
               <span v-else class="wx-spinner w-4 h-4"></span>
@@ -1709,24 +1730,24 @@
       <!-- Top bar: sender + time + download + close -->
       <div class="flex items-center justify-between gap-3 px-4 py-3 shrink-0" @click.stop>
         <div class="min-w-0">
-          <div class="text-sm font-bold text-[#dfe5e8] truncate">{{ viewerItem.sender }}</div>
-          <div class="text-[11px] text-[#96a4ad]">{{ formatChatTime(viewerItem.timestamp) }}</div>
+          <div class="text-sm font-bold text-[var(--wa-text)] truncate">{{ viewerItem.sender }}</div>
+          <div class="text-[11px] text-[var(--wa-text-sub)]">{{ formatChatTime(viewerItem.timestamp) }}</div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <a
             :href="viewerItem.src"
             target="_blank"
             download
-            class="p-2 rounded-lg text-[#96a4ad] hover:text-white hover:bg-white/10 transition-colors"
-            title="تحميل"
+            class="p-2 rounded-lg text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] hover:bg-white/10 transition-colors"
+            :title="$tl('تحميل')"
             @click.stop
           >
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
           </a>
           <button
             @click="closeViewer"
-            class="p-2 rounded-lg text-[#96a4ad] hover:text-white hover:bg-white/10 transition-colors"
-            title="إغلاق"
+            class="p-2 rounded-lg text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] hover:bg-white/10 transition-colors"
+            :title="$tl('إغلاق')"
           >
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
@@ -1738,8 +1759,8 @@
         <button
           v-if="viewerIndex > 0"
           @click.stop="viewerPrev"
-          class="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-[#dfe5e8] flex items-center justify-center transition-colors"
-          title="السابق"
+          class="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-[var(--wa-text)] flex items-center justify-center transition-colors"
+          :title="$tl('السابق')"
         >
           <svg class="w-6 h-6 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
         </button>
@@ -1765,8 +1786,8 @@
         <button
           v-if="viewerIndex < viewer.items.length - 1"
           @click.stop="viewerNext"
-          class="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-[#dfe5e8] flex items-center justify-center transition-colors"
-          title="التالي"
+          class="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 text-[var(--wa-text)] flex items-center justify-center transition-colors"
+          :title="$tl('التالي')"
         >
           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
         </button>
@@ -1775,7 +1796,7 @@
       <!-- Caption -->
       <div
         v-if="viewerItem.caption"
-        class="shrink-0 text-center text-sm text-[#dfe5e8] px-8 pb-1.5 whitespace-pre-wrap break-words"
+        class="shrink-0 text-center text-sm text-[var(--wa-text)] px-8 pb-1.5 whitespace-pre-wrap break-words"
         @click.stop
       >{{ viewerItem.caption }}</div>
 
@@ -1807,7 +1828,7 @@
             v-if="it.type === 'video'"
             class="absolute inset-0 flex items-center justify-center bg-black/25"
           >
-            <svg class="w-5 h-5 text-white drop-shadow" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="w-5 h-5 text-[var(--wa-text)] drop-shadow" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           </span>
         </button>
       </div>
@@ -1822,12 +1843,12 @@
     >
       <div
         ref="ctxMenuEl"
-        class="absolute bg-[#2c3b44] border border-[#30424c] rounded-xl shadow-2xl py-1.5 w-52 text-sm max-h-[calc(100vh-16px)] overflow-y-auto"
+        class="absolute bg-[var(--wa-hairline)] border border-[var(--wa-hairline)] rounded-xl shadow-2xl py-1.5 w-52 text-sm max-h-[calc(100vh-16px)] overflow-y-auto"
         :style="{ top: ctxMenu.y + 'px', left: ctxMenu.x + 'px' }"
         @click.stop
       >
         <!-- Emoji reaction row -->
-        <div class="flex items-center justify-around px-2 py-1.5 border-b border-[#30424c]">
+        <div class="flex items-center justify-around px-2 py-1.5 border-b border-[var(--wa-hairline)]">
           <button
             v-for="emoji in popularEmojis"
             :key="emoji"
@@ -1836,21 +1857,21 @@
           >{{ emoji }}</button>
           <button
             @click="activeReactionMessageId = ctxMenu.msg.id; ctxMenu.show = false"
-            class="text-[#96a4ad] hover:text-white text-xs p-1"
-            title="المزيد"
+            class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] text-xs p-1"
+            :title="$tl('المزيد')"
           >+</button>
         </div>
 
         <button
           @click="setReplyTarget(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a5 5 0 015 5v1M3 10l6-6m-6 6l6 6"/></svg>
-          رد
+          {{ $tl('رد') }}
         </button>
         <button
           @click="toggleStarMsg(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" :fill="ctxMenu.msg?.starred_at ? '#ffd279' : 'none'" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
           {{ ctxMenu.msg?.starred_at ? 'إلغاء التمييز' : 'تمييز' }}
@@ -1858,45 +1879,53 @@
         <button
           v-if="!ctxMenu.msg?.revoked_at"
           @click="pinDlg = { show: true, msg: ctxMenu.msg }; ctxMenu.show = false"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.828 9.828a4 4 0 015.657 0l2.828 2.829a2 2 0 010 2.828l-1.415 1.414-5.656-5.656L9.828 9.83zm0 0L4 15.657V20h4.343l5.829-5.828M9.828 9.828L13 13"/></svg>
-          تثبيت
+          {{ $tl('تثبيت') }}
         </button>
         <button
           @click="openForwardModal(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-          تحويل
+          {{ $tl('تحويل') }}
+        </button>
+        <button
+          v-if="ctxMenu.msg?.message_type === 'sticker'"
+          @click="saveStickerToLibrary(ctxMenu.msg); ctxMenu.show = false"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
+          {{ $tl('حفظ في الملصقات') }}
         </button>
         <button
           v-if="ctxMenu.msg?.message"
           @click="copyMessageText(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-          نسخ النص
+          {{ $tl('نسخ النص') }}
         </button>
         <button
           v-if="isGroupConv && ctxMenu.msg?.direction === 'incoming' && ctxMenu.msg?.from"
           @click="replyPrivately(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-          رد خاص
+          {{ $tl('رد خاص') }}
         </button>
         <button
           v-if="ctxMenu.msg?.message"
           @click="translateMessage(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"/></svg>
-          ترجم
+          {{ $tl('ترجم') }}
         </button>
         <button
           @click="openInternalNote(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
           {{ ctxMenu.msg?.internal_note ? 'تعديل الملاحظة الداخلية' : 'ملاحظة داخلية' }}
@@ -1904,48 +1933,48 @@
         <button
           v-if="canEditMessage(ctxMenu.msg)"
           @click="startEditMessage(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-          تعديل الرسالة
+          {{ $tl('تعديل الرسالة') }}
         </button>
         <button
           v-if="ctxMenu.msg?.direction === 'outgoing'"
           @click="openMessageInfo(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          معلومات الرسالة
+          {{ $tl('معلومات الرسالة') }}
         </button>
         <button
           @click="enterSelectMode(ctxMenu.msg)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#dfe5e8] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          تحديد
+          {{ $tl('تحديد') }}
         </button>
-        <div class="border-t border-[#30424c] my-1"></div>
+        <div class="border-t border-[var(--wa-hairline)] my-1"></div>
         <button
           @click="deleteMsg(ctxMenu.msg, false)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#f15c6d] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#f15c6d] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-          حذف عندي
+          {{ $tl('حذف عندي') }}
         </button>
         <button
           v-if="ctxMenu.msg?.direction === 'outgoing' && !ctxMenu.msg?.revoked_at"
           @click="deleteMsg(ctxMenu.msg, true)"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#f15c6d] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#f15c6d] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-          حذف عند الجميع
+          {{ $tl('حذف عند الجميع') }}
         </button>
         <button
           @click="ctxMenu.show = false"
-          class="w-full flex items-center gap-3 px-4 py-2.5 text-[#96a4ad] hover:bg-[#202d35] transition-colors"
+          class="w-full flex items-center gap-3 px-4 py-2.5 text-[var(--wa-text-sub)] hover:bg-[var(--wa-hover)] transition-colors"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-          إغلاق
+          {{ $tl('إغلاق') }}
         </button>
       </div>
     </div>
@@ -1953,47 +1982,47 @@
 
     <!-- List-chip right-click menu -->
     <div v-if="listCtx.show" class="fixed inset-0 z-40" @click="listCtx.show = false" @contextmenu.prevent="listCtx.show = false"></div>
-    <div v-if="listCtx.show" class="fixed z-50 w-52 rounded-xl bg-[#25343d] border border-[#30424c] shadow-2xl py-1"
+    <div v-if="listCtx.show" class="fixed z-50 w-52 rounded-xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl py-1"
       :style="{ top: listCtx.y + 'px', left: listCtx.x + 'px' }">
-      <div class="px-4 py-2 text-[10px] font-bold text-[#96a4ad] border-b border-[#30424c]">{{ listCtx.list?.name }}</div>
-      <button @click="deleteCtxList" class="w-full text-right px-4 py-2.5 text-sm text-red-400 hover:bg-[#30424c]">حذف القائمة</button>
-      <div class="px-4 py-1.5 text-[10px] text-[#96a4ad]">نقل الأعضاء إلى:</div>
+      <div class="px-4 py-2 text-[10px] font-bold text-[var(--wa-text-sub)] border-b border-[var(--wa-hairline)]">{{ listCtx.list?.name }}</div>
+      <button @click="deleteCtxList" class="w-full text-right px-4 py-2.5 text-sm text-red-400 hover:bg-[var(--wa-hairline)]">{{ $tl('حذف القائمة') }}</button>
+      <div class="px-4 py-1.5 text-[10px] text-[var(--wa-text-sub)]">{{ $tl('نقل الأعضاء إلى:') }}</div>
       <button v-for="t in chatLists.filter(x => x.id !== listCtx.list?.id)" :key="'mv-'+t.id"
         @click="moveListMembers(t)"
-        class="w-full text-right px-4 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c] truncate">{{ t.name }}</button>
-      <div v-if="chatLists.length < 2" class="px-4 py-2 text-[11px] text-[#96a4ad]">لا توجد قوائم أخرى</div>
+        class="w-full text-right px-4 py-2 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] truncate">{{ t.name }}</button>
+      <div v-if="chatLists.length < 2" class="px-4 py-2 text-[11px] text-[var(--wa-text-sub)]">{{ $tl('لا توجد قوائم أخرى') }}</div>
     </div>
 
     <!-- Quick-replies panel -->
     <div v-if="qrPanel.show" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" @click.self="qrPanel.show = false">
-      <div class="w-[26rem] max-h-[75vh] rounded-2xl bg-[#111b21] border border-[#30424c] shadow-2xl flex flex-col overflow-hidden">
-        <div class="px-5 py-4 border-b border-[#30424c] flex items-center justify-between">
-          <h3 class="text-[#dfe5e8] font-bold flex items-center gap-2">
+      <div class="w-[26rem] max-h-[75vh] rounded-2xl bg-[var(--wa-bg)] border border-[var(--wa-hairline)] shadow-2xl flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-[var(--wa-hairline)] flex items-center justify-between">
+          <h3 class="text-[var(--wa-text)] font-bold flex items-center gap-2">
             <svg class="w-5 h-5 text-[#ffd279]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-            الردود السريعة
+            {{ $tl('الردود السريعة') }}
           </h3>
-          <button @click="qrForm = { show: true, id: null, shortcut: '', body: '' }" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-bold">+ رد جديد</button>
+          <button @click="qrForm = { show: true, id: null, shortcut: '', body: '' }" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-bold">{{ $tl('+ رد جديد') }}</button>
         </div>
-        <div v-if="qrForm.show" class="p-4 border-b border-[#30424c] space-y-2">
-          <input v-model="qrForm.shortcut" placeholder="اختصار (اختياري) — مثال: ترحيب" class="w-full rounded-lg bg-[#1c2b33] border border-[#30424c] px-3 py-2 text-sm text-[#dfe5e8] focus:outline-none focus:border-[#00a884]" />
-          <textarea v-model="qrForm.body" rows="3" placeholder="نص الرد…" class="w-full rounded-lg bg-[#1c2b33] border border-[#30424c] px-3 py-2 text-sm text-[#dfe5e8] focus:outline-none focus:border-[#00a884] resize-none"></textarea>
+        <div v-if="qrForm.show" class="p-4 border-b border-[var(--wa-hairline)] space-y-2">
+          <input v-model="qrForm.shortcut" :placeholder="$tl('اختصار (اختياري) — مثال: ترحيب')" class="w-full rounded-lg bg-[var(--wa-inset)] border border-[var(--wa-hairline)] px-3 py-2 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]" />
+          <textarea v-model="qrForm.body" rows="3" :placeholder="$tl('نص الرد…')" class="w-full rounded-lg bg-[var(--wa-inset)] border border-[var(--wa-hairline)] px-3 py-2 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] resize-none"></textarea>
           <div class="flex gap-2 justify-end">
-            <button @click="qrForm.show = false" class="px-3 py-1.5 text-xs text-[#96a4ad]">إلغاء</button>
-            <button @click="saveQr" :disabled="!qrForm.body.trim()" class="px-4 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-bold disabled:opacity-40">حفظ</button>
+            <button @click="qrForm.show = false" class="px-3 py-1.5 text-xs text-[var(--wa-text-sub)]">{{ $tl('إلغاء') }}</button>
+            <button @click="saveQr" :disabled="!qrForm.body.trim()" class="px-4 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-bold disabled:opacity-40">{{ $tl('حفظ') }}</button>
           </div>
         </div>
         <div class="flex-1 overflow-y-auto p-2">
-          <div v-if="!quickReplies.length" class="p-8 text-center text-[#96a4ad] text-sm">لا توجد ردود — أضف أول رد</div>
-          <div v-for="r in quickReplies" :key="r.id" class="group flex items-start gap-2 p-3 rounded-xl hover:bg-[#25343d] transition-colors mb-1">
+          <div v-if="!quickReplies.length" class="p-8 text-center text-[var(--wa-text-sub)] text-sm">{{ $tl('لا توجد ردود — أضف أول رد') }}</div>
+          <div v-for="r in quickReplies" :key="r.id" class="group flex items-start gap-2 p-3 rounded-xl hover:bg-[var(--wa-surface-alt)] transition-colors mb-1">
             <button @click="qrConfirm = r" class="flex-1 text-right min-w-0">
-              <div v-if="r.shortcut" class="text-[11px] font-bold text-[#53bdeb] mb-0.5">/{{ r.shortcut }}</div>
-              <p class="text-[13px] text-[#dfe5e8] whitespace-pre-wrap break-words">{{ r.body }}</p>
+              <div v-if="r.shortcut" class="text-[11px] font-bold text-[var(--wa-link)] mb-0.5">/{{ r.shortcut }}</div>
+              <p class="text-[13px] text-[var(--wa-text)] whitespace-pre-wrap break-words">{{ r.body }}</p>
             </button>
             <div class="flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-              <button @click="qrForm = { show: true, id: r.id, shortcut: r.shortcut || '', body: r.body }" class="p-1 text-[#96a4ad] hover:text-[#53bdeb]" title="تعديل">
+              <button @click="qrForm = { show: true, id: r.id, shortcut: r.shortcut || '', body: r.body }" class="p-1 text-[var(--wa-text-sub)] hover:text-[var(--wa-link)]" :title="$tl('تعديل')">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
               </button>
-              <button @click="deleteQr(r)" class="p-1 text-[#96a4ad] hover:text-[#f15c6d]" title="حذف">
+              <button @click="deleteQr(r)" class="p-1 text-[var(--wa-text-sub)] hover:text-[#f15c6d]" :title="$tl('حذف')">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
               </button>
             </div>
@@ -2004,52 +2033,52 @@
 
     <!-- Send-confirmation for a picked quick reply -->
     <div v-if="qrConfirm" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/60" @click.self="qrConfirm = null">
-      <div class="w-80 rounded-2xl bg-[#25343d] border border-[#30424c] p-5 shadow-2xl">
-        <h4 class="text-[#dfe5e8] font-bold mb-2">إرسال الرد؟</h4>
-        <p class="text-[13px] text-[#96a4ad] whitespace-pre-wrap break-words max-h-40 overflow-y-auto mb-4">{{ qrConfirm.body }}</p>
+      <div class="w-80 rounded-2xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] p-5 shadow-2xl">
+        <h4 class="text-[var(--wa-text)] font-bold mb-2">{{ $tl('إرسال الرد؟') }}</h4>
+        <p class="text-[13px] text-[var(--wa-text-sub)] whitespace-pre-wrap break-words max-h-40 overflow-y-auto mb-4">{{ qrConfirm.body }}</p>
         <div class="flex gap-2 justify-end">
-          <button @click="qrConfirm = null" class="px-4 py-2 text-sm text-[#96a4ad]">إلغاء</button>
-          <button @click="confirmSendQr" class="px-5 py-2 rounded-lg bg-[#00a884] text-white text-sm font-semibold">إرسال</button>
+          <button @click="qrConfirm = null" class="px-4 py-2 text-sm text-[var(--wa-text-sub)]">{{ $tl('إلغاء') }}</button>
+          <button @click="confirmSendQr" class="px-5 py-2 rounded-lg bg-[#00a884] text-white text-sm font-semibold">{{ $tl('إرسال') }}</button>
         </div>
       </div>
     </div>
 
     <!-- Pin duration dialog (WhatsApp-style) -->
     <div v-if="pinDlg.show" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/60" @click.self="pinDlg.show = false">
-      <div class="w-80 rounded-2xl bg-[#25343d] border border-[#30424c] p-5 shadow-2xl">
-        <h4 class="text-[#dfe5e8] font-bold mb-1">مدة التثبيت</h4>
-        <p class="text-[11px] text-[#96a4ad] mb-4">يمكنك إلغاء التثبيت في أي وقت</p>
+      <div class="w-80 rounded-2xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] p-5 shadow-2xl">
+        <h4 class="text-[var(--wa-text)] font-bold mb-1">{{ $tl('مدة التثبيت') }}</h4>
+        <p class="text-[11px] text-[var(--wa-text-sub)] mb-4">{{ $tl('يمكنك إلغاء التثبيت في أي وقت') }}</p>
         <div class="space-y-1">
-          <button @click="doPin(86400)" class="w-full text-right px-4 py-3 rounded-xl text-sm text-[#dfe5e8] hover:bg-[#30424c] transition-colors">٢٤ ساعة</button>
-          <button @click="doPin(604800)" class="w-full text-right px-4 py-3 rounded-xl text-sm font-semibold text-[#00a884] hover:bg-[#30424c] transition-colors">٧ أيام</button>
-          <button @click="doPin(2592000)" class="w-full text-right px-4 py-3 rounded-xl text-sm text-[#dfe5e8] hover:bg-[#30424c] transition-colors">٣٠ يوم</button>
+          <button @click="doPin(86400)" class="w-full text-right px-4 py-3 rounded-xl text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors">{{ $tl('٢٤ ساعة') }}</button>
+          <button @click="doPin(604800)" class="w-full text-right px-4 py-3 rounded-xl text-sm font-semibold text-[#00a884] hover:bg-[var(--wa-hairline)] transition-colors">{{ $tl('٧ أيام') }}</button>
+          <button @click="doPin(2592000)" class="w-full text-right px-4 py-3 rounded-xl text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] transition-colors">{{ $tl('٣٠ يوم') }}</button>
         </div>
         <div class="flex justify-end mt-3">
-          <button @click="pinDlg.show = false" class="px-4 py-2 text-sm text-[#96a4ad]">إلغاء</button>
+          <button @click="pinDlg.show = false" class="px-4 py-2 text-sm text-[var(--wa-text-sub)]">{{ $tl('إلغاء') }}</button>
         </div>
       </div>
     </div>
 
     <!-- Starred messages panel -->
     <div v-if="starredPanel.show" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" @click.self="starredPanel.show = false">
-      <div class="w-[28rem] max-h-[80vh] rounded-2xl bg-[#111b21] border border-[#30424c] shadow-2xl flex flex-col overflow-hidden">
-        <div class="px-5 py-4 border-b border-[#30424c] flex items-center gap-3">
+      <div class="w-[28rem] max-h-[80vh] rounded-2xl bg-[var(--wa-bg)] border border-[var(--wa-hairline)] shadow-2xl flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-[var(--wa-hairline)] flex items-center gap-3">
           <svg class="w-5 h-5 text-[#ffd279]" fill="currentColor" viewBox="0 0 24 24"><path d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>
-          <h3 class="text-[#dfe5e8] font-bold">الرسائل المميزة</h3>
-          <span class="text-[11px] text-[#96a4ad]">{{ starredPanel.items.length }}</span>
+          <h3 class="text-[var(--wa-text)] font-bold">{{ $tl('الرسائل المميزة') }}</h3>
+          <span class="text-[11px] text-[var(--wa-text-sub)]">{{ starredPanel.items.length }}</span>
         </div>
         <div class="flex-1 overflow-y-auto p-2">
-          <div v-if="starredPanel.loading" class="p-8 text-center text-[#96a4ad] text-sm">جار التحميل…</div>
-          <div v-else-if="!starredPanel.items.length" class="p-8 text-center text-[#96a4ad] text-sm">لا توجد رسائل مميزة — حدد أي رسالة ← تمييز</div>
+          <div v-if="starredPanel.loading" class="p-8 text-center text-[var(--wa-text-sub)] text-sm">{{ $tl('جار التحميل…') }}</div>
+          <div v-else-if="!starredPanel.items.length" class="p-8 text-center text-[var(--wa-text-sub)] text-sm">{{ $tl('لا توجد رسائل مميزة — حدد أي رسالة ← تمييز') }}</div>
           <button v-for="m in starredPanel.items" :key="m.id" @click="jumpToStarred(m)"
-            class="w-full text-right p-3 rounded-xl hover:bg-[#25343d] transition-colors mb-1">
+            class="w-full text-right p-3 rounded-xl hover:bg-[var(--wa-surface-alt)] transition-colors mb-1">
             <div class="flex items-center justify-between mb-1">
-              <span class="text-[11px] text-[#8696a0]">{{ msgTime(m.timestamp) }}</span>
-              <span class="text-[11px] font-semibold" :class="m.direction === 'outgoing' ? 'text-[#53bdeb]' : 'text-[#00a884]'">
+              <span class="text-[11px] text-[var(--wa-meta)]">{{ msgTime(m.timestamp) }}</span>
+              <span class="text-[11px] font-semibold" :class="m.direction === 'outgoing' ? 'text-[var(--wa-link)]' : 'text-[#00a884]'">
                 {{ m.direction === 'outgoing' ? 'أنت' : (m.sender_name || convTitle(activeConv)) }}
               </span>
             </div>
-            <p class="text-[13px] text-[#dfe5e8] truncate">
+            <p class="text-[13px] text-[var(--wa-text)] truncate">
               <template v-if="m.message">{{ m.message }}</template>
               <template v-else>{{ m.message_type === 'image' ? '📷 صورة' : (m.message_type === 'video' ? '🎥 فيديو' : (['audio','voice'].includes(m.message_type) ? '🎵 صوت' : (m.message_type === 'document' ? '📄 ملف' : m.message_type)) ) }}</template>
             </p>
@@ -2060,64 +2089,64 @@
 
     <!-- Conversation right-click menu -->
     <div v-if="convCtx.show" class="fixed inset-0 z-40" @click="convCtx.show = false" @contextmenu.prevent="convCtx.show = false"></div>
-    <div v-if="convCtx.show" class="fixed z-50 w-60 rounded-xl bg-[#25343d] border border-[#30424c] shadow-2xl py-1 max-h-[82vh] overflow-y-auto"
+    <div v-if="convCtx.show" class="fixed z-50 w-60 rounded-xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl py-1 max-h-[82vh] overflow-y-auto"
       :style="convMenuStyle">
       <template v-if="!convCtx.muteStep">
-        <button @click="enterConvSelectMode" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">تحديد</button>
-        <button @click="pinConv(convCtx.conv, !convCtx.conv?.is_pinned)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.is_pinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة' }}</button>
-        <button @click="openCustomAvatarPicker(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.custom_avatar ? 'تغيير صورة التمييز' : 'تميّز بصورة' }}</button>
-        <button v-if="convCtx.conv?.custom_avatar" @click="removeCustomAvatar(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إزالة صورة التمييز</button>
-        <button v-if="!convCtx.conv?.archived_at" @click="archiveConv(convCtx.conv, true)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أرشفة المحادثة</button>
-        <button v-else @click="archiveConv(convCtx.conv, false)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء الأرشفة</button>
-        <button v-if="convCtx.conv?.is_muted" @click="muteConv(convCtx.conv, null)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء كتم الإشعارات</button>
-        <button v-else @click="convCtx.muteStep = true" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c] flex items-center justify-between">كتم الإشعارات <span>‹</span></button>
-        <button @click="toggleFavoriteConvs(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إضافة / إزالة من المفضلة</button>
-        <button @click="openSnooze(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.snoozed_until ? 'إدارة التأجيل / إلغاؤه' : 'ذكّرني لاحقاً (تأجيل)' }}</button>
-        <button @click="toggleUnreadConv(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">{{ convCtx.conv?.marked_unread ? 'تمييز كمقروءة' : 'تمييز كغير مقروءة' }}</button>
-        <button @click="openNotesForConversation(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">ملاحظات داخلية</button>
-        <button @click="openListModal(convCtx.conv?.id)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إضافة إلى قائمة</button>
-        <button v-if="activeList" @click="removeFromActiveList(convCtx.conv?.id); convCtx.show = false" class="w-full text-right px-4 py-2.5 text-sm text-red-400 hover:bg-[#30424c]">إزالة من القائمة</button>
+        <button @click="enterConvSelectMode" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('تحديد') }}</button>
+        <button @click="pinConv(convCtx.conv, !convCtx.conv?.is_pinned)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ convCtx.conv?.is_pinned ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة' }}</button>
+        <button @click="openCustomAvatarPicker(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ convCtx.conv?.custom_avatar ? 'تغيير صورة التمييز' : 'تميّز بصورة' }}</button>
+        <button v-if="convCtx.conv?.custom_avatar" @click="removeCustomAvatar(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('إزالة صورة التمييز') }}</button>
+        <button v-if="!convCtx.conv?.archived_at" @click="archiveConv(convCtx.conv, true)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('أرشفة المحادثة') }}</button>
+        <button v-else @click="archiveConv(convCtx.conv, false)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('إلغاء الأرشفة') }}</button>
+        <button v-if="convCtx.conv?.is_muted" @click="muteConv(convCtx.conv, null)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('إلغاء كتم الإشعارات') }}</button>
+        <button v-else @click="convCtx.muteStep = true" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)] flex items-center justify-between">{{ $tl('كتم الإشعارات') }} <span>‹</span></button>
+        <button @click="toggleFavoriteConvs(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('إضافة / إزالة من المفضلة') }}</button>
+        <button @click="openSnooze(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ convCtx.conv?.snoozed_until ? 'إدارة التأجيل / إلغاؤه' : 'ذكّرني لاحقاً (تأجيل)' }}</button>
+        <button @click="toggleUnreadConv(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ convCtx.conv?.marked_unread ? 'تمييز كمقروءة' : 'تمييز كغير مقروءة' }}</button>
+        <button @click="openNotesForConversation(convCtx.conv)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('ملاحظات داخلية') }}</button>
+        <button @click="openListModal(convCtx.conv?.id)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('إضافة إلى قائمة') }}</button>
+        <button v-if="activeList" @click="removeFromActiveList(convCtx.conv?.id); convCtx.show = false" class="w-full text-right px-4 py-2.5 text-sm text-red-400 hover:bg-[var(--wa-hairline)]">{{ $tl('إزالة من القائمة') }}</button>
       </template>
       <template v-else>
-        <button @click="convCtx.muteStep = false" class="w-full text-right px-4 py-2.5 text-sm text-[#96a4ad] hover:bg-[#30424c]">‹ رجوع</button>
-        <div class="px-4 py-2 text-[11px] font-bold text-[#96a4ad] border-b border-[#30424c]">كتم إشعارات هذه المحادثة لمدة...</div>
-        <button @click="muteConv(convCtx.conv, 8 * 3600 * 1000)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">٨ ساعات</button>
-        <button @click="muteConv(convCtx.conv, 7 * 24 * 3600 * 1000)" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أسبوع واحد</button>
-        <button @click="muteConv(convCtx.conv, 'forever')" class="w-full text-right px-4 py-2.5 text-sm text-[#dfe5e8] hover:bg-[#30424c]">دائماً</button>
+        <button @click="convCtx.muteStep = false" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text-sub)] hover:bg-[var(--wa-hairline)]">{{ $tl('‹ رجوع') }}</button>
+        <div class="px-4 py-2 text-[11px] font-bold text-[var(--wa-text-sub)] border-b border-[var(--wa-hairline)]">{{ $tl('كتم إشعارات هذه المحادثة لمدة...') }}</div>
+        <button @click="muteConv(convCtx.conv, 8 * 3600 * 1000)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('٨ ساعات') }}</button>
+        <button @click="muteConv(convCtx.conv, 7 * 24 * 3600 * 1000)" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('أسبوع واحد') }}</button>
+        <button @click="muteConv(convCtx.conv, 'forever')" class="w-full text-right px-4 py-2.5 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('دائماً') }}</button>
       </template>
     </div>
 
     <!-- Selection mode action bar -->
-    <div v-if="convSelectMode" class="fixed bottom-20 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-50 flex flex-wrap items-center gap-2 rounded-2xl bg-[#25343d] border border-[#30424c] shadow-2xl px-4 py-3 max-w-[94vw]">
-      <span class="text-sm text-[#dfe5e8] font-bold">{{ selectedConvIds.size }} محدد</span>
-      <button @click="openListModal()" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-sm font-semibold">إنشاء قائمة</button>
-      <button @click="pinSelectedConvs" class="px-3 py-1.5 rounded-lg text-sm text-teal-300 hover:bg-teal-400/10">تثبيت</button>
-      <button @click="archiveSelectedConvs" class="px-3 py-1.5 rounded-lg text-sm text-blue-300 hover:bg-blue-400/10">أرشفة</button>
+    <div v-if="convSelectMode" class="fixed bottom-20 inset-x-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-50 flex flex-wrap items-center gap-2 rounded-2xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] shadow-2xl px-4 py-3 max-w-[94vw]">
+      <span class="text-sm text-[var(--wa-text)] font-bold">{{ selectedConvIds.size }} محدد</span>
+      <button @click="openListModal()" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-sm font-semibold">{{ $tl('إنشاء قائمة') }}</button>
+      <button @click="pinSelectedConvs" class="px-3 py-1.5 rounded-lg text-sm text-teal-300 hover:bg-teal-400/10">{{ $tl('تثبيت') }}</button>
+      <button @click="archiveSelectedConvs" class="px-3 py-1.5 rounded-lg text-sm text-blue-300 hover:bg-blue-400/10">{{ $tl('أرشفة') }}</button>
       <div class="relative">
-        <button @click.stop="bulkMuteMenu = !bulkMuteMenu" class="px-3 py-1.5 rounded-lg text-sm text-amber-300 hover:bg-amber-400/10">كتم</button>
-        <div v-if="bulkMuteMenu" class="absolute bottom-full mb-2 right-0 w-40 rounded-xl bg-[#1b262e] border border-[#30424c] shadow-2xl py-1 z-10">
-          <button @click="bulkMute(8 * 3600 * 1000)" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">٨ ساعات</button>
-          <button @click="bulkMute(7 * 24 * 3600 * 1000)" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">أسبوع</button>
-          <button @click="bulkMute('forever')" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">دائماً</button>
-          <button @click="bulkMute(null)" class="w-full text-right px-3 py-2 text-sm text-[#dfe5e8] hover:bg-[#30424c]">إلغاء الكتم</button>
+        <button @click.stop="bulkMuteMenu = !bulkMuteMenu" class="px-3 py-1.5 rounded-lg text-sm text-amber-300 hover:bg-amber-400/10">{{ $tl('كتم') }}</button>
+        <div v-if="bulkMuteMenu" class="absolute bottom-full mb-2 right-0 w-40 rounded-xl bg-[var(--wa-inset)] border border-[var(--wa-hairline)] shadow-2xl py-1 z-10">
+          <button @click="bulkMute(8 * 3600 * 1000)" class="w-full text-right px-3 py-2 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('٨ ساعات') }}</button>
+          <button @click="bulkMute(7 * 24 * 3600 * 1000)" class="w-full text-right px-3 py-2 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('أسبوع') }}</button>
+          <button @click="bulkMute('forever')" class="w-full text-right px-3 py-2 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('دائماً') }}</button>
+          <button @click="bulkMute(null)" class="w-full text-right px-3 py-2 text-sm text-[var(--wa-text)] hover:bg-[var(--wa-hairline)]">{{ $tl('إلغاء الكتم') }}</button>
         </div>
       </div>
-      <button @click="openCustomAvatarPicker(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-cyan-300 hover:bg-cyan-400/10">تميّز بصورة</button>
-      <button @click="removeCustomAvatar(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-red-300 hover:bg-red-400/10">إزالة الصورة</button>
-      <button @click="toggleUnreadConv(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-[#dfe5e8] hover:bg-white/10">غير مقروءة</button>
-      <button @click="toggleFavoriteConvs(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-rose-300 hover:bg-rose-400/10">المفضلة</button>
-      <button @click="convSelectMode = false; selectedConvIds = new Set(); bulkMuteMenu = false" class="px-3 py-1.5 rounded-lg text-sm text-[#96a4ad] hover:text-white">إلغاء</button>
+      <button @click="openCustomAvatarPicker(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-cyan-300 hover:bg-cyan-400/10">{{ $tl('تميّز بصورة') }}</button>
+      <button @click="removeCustomAvatar(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-red-300 hover:bg-red-400/10">{{ $tl('إزالة الصورة') }}</button>
+      <button @click="toggleUnreadConv(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-[var(--wa-text)] hover:bg-white/10">{{ $tl('غير مقروءة') }}</button>
+      <button @click="toggleFavoriteConvs(selectedConvs)" class="px-3 py-1.5 rounded-lg text-sm text-rose-300 hover:bg-rose-400/10">{{ $tl('المفضلة') }}</button>
+      <button @click="convSelectMode = false; selectedConvIds = new Set(); bulkMuteMenu = false" class="px-3 py-1.5 rounded-lg text-sm text-[var(--wa-text-sub)] hover:text-[var(--wa-text)]">{{ $tl('إلغاء') }}</button>
     </div>
 
     <!-- New-list modal -->
     <div v-if="listModal.show" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" @click.self="listModal.show = false">
-      <div class="w-80 rounded-2xl bg-[#25343d] border border-[#30424c] p-5 shadow-2xl">
-        <h3 class="text-[#dfe5e8] font-bold mb-1">قائمة جديدة</h3>
-        <p class="text-[11px] text-[#96a4ad] mb-3">{{ listModal.convIds.length }} محادثة ستُضاف</p>
-        <input v-model="listModal.name" @keydown.enter="saveList" placeholder="اسم القائمة" class="w-full rounded-lg bg-[#1c2b33] border border-[#30424c] px-3 py-2 text-sm text-[#dfe5e8] focus:outline-none focus:border-[#00a884]" />
+      <div class="w-80 rounded-2xl bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] p-5 shadow-2xl">
+        <h3 class="text-[var(--wa-text)] font-bold mb-1">{{ $tl('قائمة جديدة') }}</h3>
+        <p class="text-[11px] text-[var(--wa-text-sub)] mb-3">{{ listModal.convIds.length }} محادثة ستُضاف</p>
+        <input v-model="listModal.name" @keydown.enter="saveList" :placeholder="$tl('اسم القائمة')" class="w-full rounded-lg bg-[var(--wa-inset)] border border-[var(--wa-hairline)] px-3 py-2 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]" />
         <div class="flex gap-2 mt-4 justify-end">
-          <button @click="listModal.show = false" class="px-4 py-2 text-sm text-[#96a4ad]">إلغاء</button>
-          <button @click="saveList" :disabled="!listModal.name.trim()" class="px-5 py-2 rounded-lg bg-[#00a884] text-white text-sm font-semibold disabled:opacity-40">إنشاء</button>
+          <button @click="listModal.show = false" class="px-4 py-2 text-sm text-[var(--wa-text-sub)]">{{ $tl('إلغاء') }}</button>
+          <button @click="saveList" :disabled="!listModal.name.trim()" class="px-5 py-2 rounded-lg bg-[#00a884] text-white text-sm font-semibold disabled:opacity-40">{{ $tl('إنشاء') }}</button>
         </div>
       </div>
     </div>
@@ -2127,27 +2156,27 @@
       class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
       @click.self="showForwardModal = false"
     >
-      <div class="bg-[#25343d] border border-[#30424c] rounded-3xl w-full max-w-md p-5 shadow-2xl text-right max-h-[80vh] flex flex-col">
+      <div class="bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-3xl w-full max-w-md p-5 shadow-2xl text-right max-h-[80vh] flex flex-col">
         <div class="flex items-center justify-between mb-4">
-          <h3 class="text-lg font-bold text-white">تحويل إلى</h3>
-          <button @click="showForwardModal = false" class="text-[#96a4ad] hover:text-white p-1">✕</button>
+          <h3 class="text-lg font-bold text-[var(--wa-text)]">{{ $tl('تحويل إلى') }}</h3>
+          <button @click="showForwardModal = false" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1">✕</button>
         </div>
-        <p class="text-xs text-[#96a4ad] mb-3 truncate">
+        <p class="text-xs text-[var(--wa-text-sub)] mb-3 truncate">
           <template v-if="forwardIds.length > 1">{{ forwardIds.length }} رسالة محددة</template>
           <template v-else>{{ forwardMsg?.message || `[${forwardMsg?.message_type}]` }}</template>
         </p>
         <input
           v-model="forwardSearch"
           type="text"
-          placeholder="ابحث في المحادثات..."
-          class="w-full bg-[#18242b] border border-[#30424c] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#00a884] mb-3"
+          :placeholder="$tl('ابحث في المحادثات...')"
+          class="w-full bg-[var(--wa-surface)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] mb-3"
         />
         <div class="flex-1 overflow-y-auto space-y-1">
           <button
             v-for="c in forwardTargets"
             :key="c.id"
             @click="toggleForwardTarget(c.id)"
-            class="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#30424c] transition-colors text-right"
+            class="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-[var(--wa-hairline)] transition-colors text-right"
             :class="{ 'bg-[#00a884]/10 border border-[#00a884]/40': forwardSelected.includes(c.id) }"
           >
             <div class="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-xs shrink-0 overflow-hidden relative">
@@ -2155,8 +2184,8 @@
               <span v-else>{{ convInitial(c) }}</span>
             </div>
             <div class="flex-1 min-w-0">
-              <p class="text-sm font-bold text-[#f0f2f5] truncate">{{ convTitle(c) }}</p>
-              <p class="text-[10px] text-[#96a4ad] font-mono" dir="ltr">+{{ c.contact_phone }}</p>
+              <p class="text-sm font-bold text-[var(--wa-text)] truncate">{{ convTitle(c) }}</p>
+              <p class="text-[10px] text-[var(--wa-text-sub)] font-mono" dir="ltr">+{{ c.contact_phone }}</p>
             </div>
             <span v-if="forwardSelected.includes(c.id)" class="text-[#00a884] font-bold">✓</span>
           </button>
@@ -2164,7 +2193,7 @@
         <button
           @click="doForward"
           :disabled="!forwardSelected.length || forwarding"
-          class="mt-4 w-full py-2.5 bg-[#00a884] hover:bg-[#02906f] text-[#18242b] font-bold text-sm rounded-xl disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+          class="mt-4 w-full py-2.5 bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] font-bold text-sm rounded-xl disabled:opacity-40 transition-all flex items-center justify-center gap-2"
         >
           <span v-if="forwarding" class="wx-spinner w-4 h-4 block" style="border-top-color:#18242b;border-color:rgba(17,27,33,0.3);border-top-color:#18242b"></span>
           {{ forwarding ? 'جاري التحويل...' : `تحويل${forwardSelected.length ? ' (' + forwardSelected.length + ')' : ''}` }}
@@ -2176,18 +2205,18 @@
     <Transition name="slide-left">
       <aside
         v-if="showContactInfo && activeConv"
-        class="absolute inset-y-0 left-0 w-full sm:w-[380px] bg-[#18242b] border-r border-[#30424c] z-40 flex flex-col shadow-2xl"
+        class="absolute inset-y-0 left-0 w-full sm:w-[380px] bg-[var(--wa-surface)] border-r border-[var(--wa-hairline)] z-40 flex flex-col shadow-2xl"
       >
-        <header class="bg-[#25343d] px-4 py-3 flex items-center gap-4 shrink-0">
-          <button @click="showContactInfo = false" class="text-[#aebac1] hover:text-white p-1">
+        <header class="bg-[var(--wa-surface-alt)] px-4 py-3 flex items-center gap-4 shrink-0">
+          <button @click="showContactInfo = false" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
-          <h3 class="text-[#f0f2f5] font-bold text-sm">معلومات جهة الاتصال</h3>
+          <h3 class="text-[var(--wa-text)] font-bold text-sm">{{ $tl('معلومات جهة الاتصال') }}</h3>
         </header>
 
         <div class="flex-1 overflow-y-auto">
           <!-- Avatar + name -->
-          <div class="p-6 flex flex-col items-center gap-3 border-b border-[#2c3c45]">
+          <div class="p-6 flex flex-col items-center gap-3 border-b border-[var(--wa-hairline)]">
             <div class="relative">
               <div class="w-36 h-36 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center text-5xl shadow-lg overflow-hidden relative">
                 <img
@@ -2204,8 +2233,8 @@
                 v-if="isGroupConv"
                 @click="$refs.groupPicInput?.click()"
                 :disabled="savingGroupPic"
-                class="absolute -bottom-1 -left-1 w-9 h-9 rounded-full bg-[#00a884] hover:bg-[#02906f] text-[#18242b] flex items-center justify-center shadow-lg transition-colors border-2 border-[#18242b]"
-                title="تغيير صورة الجروب"
+                class="absolute -bottom-1 -left-1 w-9 h-9 rounded-full bg-[#00a884] hover:bg-[#02906f] text-[var(--wa-surface)] flex items-center justify-center shadow-lg transition-colors border-2 border-[var(--wa-surface)]"
+                :title="$tl('تغيير صورة الجروب')"
               >
                 <span v-if="savingGroupPic" class="wx-spinner w-4 h-4" style="border-color:rgba(17,27,33,.3);border-top-color:#18242b"></span>
                 <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3.2" stroke-width="1.8"/></svg>
@@ -2215,11 +2244,11 @@
 
             <!-- Editable name -->
             <div v-if="!editingContactName" class="flex items-center gap-2">
-              <h2 class="text-lg font-bold text-[#f0f2f5]">{{ convTitle(activeConv) }}</h2>
+              <h2 class="text-lg font-bold text-[var(--wa-text)]">{{ convTitle(activeConv) }}</h2>
               <button
                 @click="startEditContactName"
-                class="text-[#96a4ad] hover:text-[#00a884] p-1"
-                title="تعديل الاسم"
+                class="text-[var(--wa-text-sub)] hover:text-[#00a884] p-1"
+                :title="$tl('تعديل الاسم')"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
               </button>
@@ -2228,38 +2257,38 @@
               <input
                 v-model="contactNameDraft"
                 type="text"
-                class="flex-1 bg-[#25343d] border border-[#30424c] rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-[#00a884]"
+                class="flex-1 bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] rounded-lg px-3 py-1.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884]"
                 @keydown.enter.prevent="saveContactName"
                 @keydown.esc.prevent="editingContactName = false"
               />
               <button @click="saveContactName" :disabled="savingContactName" class="text-[#00a884] p-1 font-bold text-lg disabled:opacity-40">✓</button>
-              <button @click="editingContactName = false" class="text-[#96a4ad] hover:text-white p-1">✕</button>
+              <button @click="editingContactName = false" class="text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] p-1">✕</button>
             </div>
 
-            <p class="text-[#96a4ad] font-mono text-sm" dir="ltr">+{{ activeConv.contact_phone }}<template v-if="activeConv.contact_username && convTitle(activeConv) !== '@' + activeConv.contact_username"> · @{{ activeConv.contact_username }}</template></p>
+            <p class="text-[var(--wa-text-sub)] font-mono text-sm" dir="ltr">+{{ activeConv.contact_phone }}<template v-if="activeConv.contact_username && convTitle(activeConv) !== '@' + uname(activeConv)"> · @{{ uname(activeConv) }}</template></p>
             <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold" :class="getDeviceBadgeClass(activeConv.session_id)">
               عبر: {{ activeConv.session?.device_name || ('ج' + activeConv.session_id) }}
             </span>
           </div>
 
           <!-- Media / links / docs -->
-          <div class="p-4 border-b border-[#2c3c45]">
+          <div class="p-4 border-b border-[var(--wa-hairline)]">
             <div class="flex items-center justify-between mb-3">
-              <h4 class="text-xs font-bold text-[#96a4ad]">الوسائط والمستندات</h4>
-              <span class="text-[10px] text-[#96a4ad]">{{ contactMedia.length }}</span>
+              <h4 class="text-xs font-bold text-[var(--wa-text-sub)]">{{ $tl('الوسائط والمستندات') }}</h4>
+              <span class="text-[10px] text-[var(--wa-text-sub)]">{{ contactMedia.length }}</span>
             </div>
             <div v-if="loadingContactMedia" class="flex justify-center py-6">
               <span class="wx-spinner w-5 h-5"></span>
             </div>
-            <div v-else-if="!contactMedia.length" class="text-center text-xs text-[#96a4ad] py-6">
-              لا توجد وسائط مشتركة بعد
+            <div v-else-if="!contactMedia.length" class="text-center text-xs text-[var(--wa-text-sub)] py-6">
+              {{ $tl('لا توجد وسائط مشتركة بعد') }}
             </div>
             <div v-else class="grid grid-cols-3 gap-1.5">
               <template v-for="mm in contactMedia" :key="mm.id">
                 <button
                   v-if="['image','sticker','video'].includes(mm.message_type) && mediaSrc(mm)"
                   @click="openLightbox(mm)"
-                  class="aspect-square rounded-lg overflow-hidden bg-[#25343d] block relative"
+                  class="aspect-square rounded-lg overflow-hidden bg-[var(--wa-surface-alt)] block relative"
                 >
                   <video
                     v-if="mm.message_type === 'video'"
@@ -2270,14 +2299,14 @@
                   ></video>
                   <img v-else :src="mediaSrc(mm)" class="w-full h-full object-cover" loading="lazy" alt="" />
                   <span v-if="mm.message_type === 'video'" class="absolute inset-0 flex items-center justify-center bg-black/30">
-                    <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    <svg class="w-5 h-5 text-[var(--wa-text)]" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                   </span>
                 </button>
                 <a
                   v-else
                   :href="mediaSrc(mm) || '#'"
                   target="_blank"
-                  class="aspect-square rounded-lg bg-[#25343d] flex flex-col items-center justify-center gap-1 text-[#96a4ad] hover:text-[#00a884] transition-colors"
+                  class="aspect-square rounded-lg bg-[var(--wa-surface-alt)] flex flex-col items-center justify-center gap-1 text-[var(--wa-text-sub)] hover:text-[#00a884] transition-colors"
                 >
                   <span class="text-xl">
                     {{ mm.message_type === 'video' ? '🎥' : (mm.message_type === 'document' ? '📄' : '🎵') }}
@@ -2289,16 +2318,16 @@
           </div>
 
           <!-- Group members — live roster for @g.us chats -->
-          <div v-if="isGroupConv" class="p-4 border-b border-[#2c3c45]">
+          <div v-if="isGroupConv" class="p-4 border-b border-[var(--wa-hairline)]">
             <div class="flex items-center justify-between mb-3">
-              <h4 class="text-xs font-bold text-[#96a4ad]">أعضاء الجروب</h4>
+              <h4 class="text-xs font-bold text-[var(--wa-text-sub)]">{{ $tl('أعضاء الجروب') }}</h4>
               <div class="flex items-center gap-2">
-                <span v-if="groupMembers?.members" class="text-[10px] text-[#96a4ad]">{{ groupMembers.members.length }}</span>
+                <span v-if="groupMembers?.members" class="text-[10px] text-[var(--wa-text-sub)]">{{ groupMembers.members.length }}</span>
                 <button
                   v-if="groupMembers"
                   @click="loadGroupMembers(true)"
                   class="text-[10px] text-[#00a884] hover:underline"
-                >تحديث</button>
+                >{{ $tl('تحديث') }}</button>
               </div>
             </div>
 
@@ -2319,11 +2348,11 @@
                     {{ memberLabel(m)[0] }}
                   </div>
                   <div class="flex-1 min-w-0">
-                    <div class="text-xs text-[#dfe5e8] truncate">{{ m.name || '—' }}</div>
-                    <div class="text-[10px] text-[#96a4ad] font-mono" dir="ltr">{{ m.phone ? '+' + m.phone : (m.lid ? 'LID ' + m.lid : m.jid) }}</div>
+                    <div class="text-xs text-[var(--wa-text)] truncate">{{ m.name || '—' }}</div>
+                    <div class="text-[10px] text-[var(--wa-text-sub)] font-mono" dir="ltr">{{ m.phone ? '+' + m.phone : (m.lid ? 'LID ' + m.lid : m.jid) }}</div>
                   </div>
-                  <span v-if="m.superadmin" class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-bold shrink-0">المالك</span>
-                  <span v-else-if="m.admin" class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold shrink-0">مشرف</span>
+                  <span v-if="m.superadmin" class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-bold shrink-0">{{ $tl('المالك') }}</span>
+                  <span v-else-if="m.admin" class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold shrink-0">{{ $tl('مشرف') }}</span>
                 </div>
               </div>
 
@@ -2331,7 +2360,7 @@
               <template v-if="groupMembers.past?.length">
                 <button
                   @click="showPastMembers = !showPastMembers"
-                  class="w-full flex items-center justify-between mt-3 text-[11px] text-[#96a4ad] hover:text-[#dfe5e8] transition-colors"
+                  class="w-full flex items-center justify-between mt-3 text-[11px] text-[var(--wa-text-sub)] hover:text-[var(--wa-text)] transition-colors"
                 >
                   <span>الأعضاء السابقين ({{ groupMembers.past.length }})</span>
                   <span>{{ showPastMembers ? '▲' : '▼' }}</span>
@@ -2342,12 +2371,12 @@
                     :key="'past-' + i"
                     class="flex items-center gap-2.5 py-1.5 opacity-70"
                   >
-                    <div class="w-8 h-8 rounded-full bg-[#25343d] text-[#96a4ad] text-xs font-bold flex items-center justify-center shrink-0">
+                    <div class="w-8 h-8 rounded-full bg-[var(--wa-surface-alt)] text-[var(--wa-text-sub)] text-xs font-bold flex items-center justify-center shrink-0">
                       {{ memberLabel(p)[0] }}
                     </div>
                     <div class="flex-1 min-w-0">
-                      <div class="text-xs text-[#96a4ad] truncate">{{ p.name || '—' }}</div>
-                      <div class="text-[10px] text-[#96a4ad] font-mono" dir="ltr">{{ p.phone ? '+' + p.phone : (p.lid ? 'LID ' + p.lid : p.jid) }}</div>
+                      <div class="text-xs text-[var(--wa-text-sub)] truncate">{{ p.name || '—' }}</div>
+                      <div class="text-[10px] text-[var(--wa-text-sub)] font-mono" dir="ltr">{{ p.phone ? '+' + p.phone : (p.lid ? 'LID ' + p.lid : p.jid) }}</div>
                     </div>
                     <span class="text-[9px] px-1.5 py-0.5 rounded bg-[#f15c6d]/10 text-[#f15c6d] font-bold shrink-0">
                       {{ p.leave_reason === 1 ? 'أُزيل' : 'غادر' }}
@@ -2360,27 +2389,27 @@
                 <button
                   @click="exportGroupCsv"
                   class="flex-1 px-3 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/40 text-[11px] font-bold transition-colors"
-                >تصدير Excel</button>
+                >{{ $tl('تصدير Excel') }}</button>
                 <button
                   @click="exportGroupVcf"
                   class="flex-1 px-3 py-1.5 rounded-lg bg-sky-600/20 text-sky-300 hover:bg-sky-600/40 text-[11px] font-bold transition-colors"
-                >تصدير جهات اتصال</button>
+                >{{ $tl('تصدير جهات اتصال') }}</button>
               </div>
 
               <!-- Live group settings — WhatsApp "Group permissions" toggles -->
-              <div class="mt-4 pt-3 border-t border-[#2c3c45] space-y-3">
-                <h4 class="text-xs font-bold text-[#96a4ad]">إعدادات الجروب</h4>
+              <div class="mt-4 pt-3 border-t border-[var(--wa-hairline)] space-y-3">
+                <h4 class="text-xs font-bold text-[var(--wa-text-sub)]">{{ $tl('إعدادات الجروب') }}</h4>
 
                 <div class="flex items-center justify-between">
                   <div>
-                    <div class="text-xs font-semibold text-[#dfe5e8]">إرسال الرسائل</div>
-                    <div class="text-[10px] text-[#96a4ad]">{{ groupSettings.announce ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
+                    <div class="text-xs font-semibold text-[var(--wa-text)]">{{ $tl('إرسال الرسائل') }}</div>
+                    <div class="text-[10px] text-[var(--wa-text-sub)]">{{ groupSettings.announce ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
                   </div>
                   <button
                     @click="toggleGroupSetting('announce')"
                     :disabled="savingGroupSetting || groupSettings.announce === null"
                     class="w-9 h-5 rounded-full relative transition-colors shrink-0 disabled:opacity-40"
-                    :class="groupSettings.announce ? 'bg-[#00a884]' : 'bg-[#3d505c]'"
+                    :class="groupSettings.announce ? 'bg-[#00a884]' : 'bg-[var(--wa-hairline)]'"
                   >
                     <span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all" :class="groupSettings.announce ? 'left-0.5' : 'left-[16px]'"></span>
                   </button>
@@ -2388,14 +2417,14 @@
 
                 <div class="flex items-center justify-between">
                   <div>
-                    <div class="text-xs font-semibold text-[#dfe5e8]">تعديل بيانات الجروب</div>
-                    <div class="text-[10px] text-[#96a4ad]">{{ groupSettings.restrict ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
+                    <div class="text-xs font-semibold text-[var(--wa-text)]">{{ $tl('تعديل بيانات الجروب') }}</div>
+                    <div class="text-[10px] text-[var(--wa-text-sub)]">{{ groupSettings.restrict ? 'المشرفون فقط' : 'كل الأعضاء' }}</div>
                   </div>
                   <button
                     @click="toggleGroupSetting('restrict')"
                     :disabled="savingGroupSetting || groupSettings.restrict === null"
                     class="w-9 h-5 rounded-full relative transition-colors shrink-0 disabled:opacity-40"
-                    :class="groupSettings.restrict ? 'bg-[#00a884]' : 'bg-[#3d505c]'"
+                    :class="groupSettings.restrict ? 'bg-[#00a884]' : 'bg-[var(--wa-hairline)]'"
                   >
                     <span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all" :class="groupSettings.restrict ? 'left-0.5' : 'left-[16px]'"></span>
                   </button>
@@ -2403,53 +2432,53 @@
 
                 <div class="flex items-center justify-between">
                   <div>
-                    <div class="text-xs font-semibold text-[#dfe5e8]">الموافقة على الأعضاء الجدد</div>
-                    <div class="text-[10px] text-[#96a4ad]">طلبات الانضمام باللينك تحتاج موافقة مشرف</div>
+                    <div class="text-xs font-semibold text-[var(--wa-text)]">{{ $tl('الموافقة على الأعضاء الجدد') }}</div>
+                    <div class="text-[10px] text-[var(--wa-text-sub)]">{{ $tl('طلبات الانضمام باللينك تحتاج موافقة مشرف') }}</div>
                   </div>
                   <button
                     @click="toggleGroupSetting('approval')"
                     :disabled="savingGroupSetting || groupSettings.approval === null"
                     class="w-9 h-5 rounded-full relative transition-colors shrink-0 disabled:opacity-40"
-                    :class="groupSettings.approval ? 'bg-[#00a884]' : 'bg-[#3d505c]'"
+                    :class="groupSettings.approval ? 'bg-[#00a884]' : 'bg-[var(--wa-hairline)]'"
                   >
                     <span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all" :class="groupSettings.approval ? 'left-0.5' : 'left-[16px]'"></span>
                   </button>
                 </div>
 
                 <div class="flex items-center justify-between">
-                  <div class="text-xs font-semibold text-[#dfe5e8]">الرسائل ذاتية الاختفاء</div>
+                  <div class="text-xs font-semibold text-[var(--wa-text)]">{{ $tl('الرسائل ذاتية الاختفاء') }}</div>
                   <select
                     :value="groupSettings.ephemeral ?? 0"
                     @change="setGroupEphemeral(Number($event.target.value))"
                     :disabled="savingGroupSetting"
-                    class="bg-[#25343d] text-[11px] text-[#dfe5e8] rounded-lg px-2 py-1 border border-[#30424c] focus:outline-none focus:border-[#00a884] disabled:opacity-40"
+                    class="bg-[var(--wa-surface-alt)] text-[11px] text-[var(--wa-text)] rounded-lg px-2 py-1 border border-[var(--wa-hairline)] focus:outline-none focus:border-[#00a884] disabled:opacity-40"
                   >
-                    <option :value="0">إيقاف</option>
-                    <option :value="86400">24 ساعة</option>
-                    <option :value="604800">7 أيام</option>
-                    <option :value="7776000">90 يوم</option>
+                    <option :value="0">{{ $tl('إيقاف') }}</option>
+                    <option :value="86400">{{ $tl('24 ساعة') }}</option>
+                    <option :value="604800">{{ $tl('7 أيام') }}</option>
+                    <option :value="7776000">{{ $tl('90 يوم') }}</option>
                   </select>
                 </div>
               </div>
             </template>
             <div v-else class="text-center py-3">
-              <button @click="loadGroupMembers()" class="text-xs text-[#00a884] hover:underline">عرض الأعضاء</button>
+              <button @click="loadGroupMembers()" class="text-xs text-[#00a884] hover:underline">{{ $tl('عرض الأعضاء') }}</button>
             </div>
           </div>
 
           <!-- Details -->
           <div class="p-4 space-y-3">
             <div class="flex items-center justify-between text-xs">
-              <span class="text-[#96a4ad]">معرّف واتساب</span>
-              <span class="text-[#dfe5e8] font-mono" dir="ltr">{{ activeConv.contact_jid }}</span>
+              <span class="text-[var(--wa-text-sub)]">{{ $tl('معرّف واتساب') }}</span>
+              <span class="text-[var(--wa-text)] font-mono" dir="ltr">{{ activeConv.contact_jid }}</span>
             </div>
             <div class="flex items-center justify-between text-xs">
-              <span class="text-[#96a4ad]">آخر رسالة</span>
-              <span class="text-[#dfe5e8]">{{ formatTime(activeConv.last_message_at) }}</span>
+              <span class="text-[var(--wa-text-sub)]">{{ $tl('آخر رسالة') }}</span>
+              <span class="text-[var(--wa-text)]">{{ formatTime(activeConv.last_message_at) }}</span>
             </div>
             <div class="flex items-center justify-between text-xs">
-              <span class="text-[#96a4ad]">مثبّتة</span>
-              <span class="text-[#dfe5e8]">{{ activeConv.is_pinned ? 'نعم' : 'لا' }}</span>
+              <span class="text-[var(--wa-text-sub)]">{{ $tl('مثبّتة') }}</span>
+              <span class="text-[var(--wa-text)]">{{ activeConv.is_pinned ? 'نعم' : 'لا' }}</span>
             </div>
           </div>
         </div>
@@ -2463,6 +2492,15 @@
       :avatar="avatarSrc(snoozeConv)"
       @close="snoozeConv = null"
       @snooze="applySnooze"
+    />
+    <MediaComposer
+      v-if="composerMedia"
+      :file="composerMedia.file"
+      :type="composerMedia.type"
+      :recipient-name="activeConv ? (activeConv.contact_name || '+' + (activeConv.contact_phone || '')) : ''"
+      :caption-seed="messageText"
+      @close="composerMedia = null"
+      @send="onComposerSend"
     />
     <MessageInfoModal v-if="infoMsg" :message="infoMsg" @close="infoMsg = null" />
     <MessageInternalNoteModal
@@ -2526,6 +2564,9 @@ import ConversationNotesModal from '@/components/crm/chat/ConversationNotesModal
 import ScheduledMessagesModal from '@/components/crm/chat/ScheduledMessagesModal.vue';
 import StatusViewerModal from '@/components/crm/chat/StatusViewerModal.vue';
 import SnoozeModal from '@/components/crm/chat/SnoozeModal.vue';
+import MediaComposer from '@/components/crm/media/MediaComposer.vue';
+import EmojiStickerDock from '@/components/crm/chat/EmojiStickerDock.vue';
+import { dateLocale } from '@/i18n';
 
 const route = useRoute();
 const router = useRouter();
@@ -2566,10 +2607,13 @@ const isGroupConv = computed(() => isGroupJid(activeConv.value?.contact_jid));
 
 // WhatsApp @username takes the place of the bare phone number wherever the
 // chat would otherwise render "+20…" — real names still win.
+// Stored contact_username is inconsistent — about half the rows carry a
+// leading '@' already; uname() normalizes so displays never render '@@'.
+const uname = (c) => String(c?.contact_username || '').replace(/^@/, '');
 const isPhonePlaceholder = (s) => /^\+?\d{5,}$/.test(String(s || '').trim());
 const convTitle = (c) => {
   const name = String(c?.contact_name || '').trim();
-  if (c?.contact_username && (!name || isPhonePlaceholder(name))) return '@' + c.contact_username;
+  if (c?.contact_username && (!name || isPhonePlaceholder(name))) return '@' + uname(c);
   const phone = String(c?.contact_phone || '').trim();
   return name || (phone ? '+' + phone : '');
 };
@@ -2620,7 +2664,7 @@ const msgParts = (m) => {
   if (last < text.length) parts.push({ t: 'text', v: text.slice(last) });
   return parts;
 };
-const senderPalette = ['#35cd96', '#ffa349', '#6bcbef', '#ff6e6e', '#e542a3', '#91ab01', '#d97cd0', '#b3c94b', '#53bdeb', '#ff9d00'];
+const senderPalette = ['#35cd96', '#ffa349', '#6bcbef', '#ff6e6e', '#e542a3', '#91ab01', '#d97cd0', '#b3c94b', 'var(--wa-link)', '#ff9d00'];
 const groupSenderColor = (from) => {
   let h = 0;
   for (const ch of String(from || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -2753,6 +2797,7 @@ const loadingOlder = ref(false);
 const hasNewerMessages = ref(false); // true while browsing a jumped mid-history window
 const loadingNewer = ref(false);
 const showDateJump = ref(false);
+const showHeaderMenu = ref(false);
 const jumpDate = ref('');
 const todayStr = new Date().toISOString().slice(0, 10);
 let olderScrollLock = 0;
@@ -2835,8 +2880,8 @@ const lastSenderName = (c) => c?.last_outgoing_user?.name || teamNamesById.value
 const transferredName = (c) => c?.transferred_by_agent?.name || teamNamesById.value[c?.transferred_by] || null;
 
 const chipClass = (f) => selectedFilter.value === f
-  ? 'bg-[#00a884] text-[#18242b] font-bold'
-  : 'bg-[#25343d] text-[#96a4ad] hover:text-[#dfe5e8]';
+  ? 'bg-[#00a884] text-[var(--wa-surface)] font-bold'
+  : 'bg-[var(--wa-surface-alt)] text-[var(--wa-text-sub)] hover:text-[var(--wa-text)]';
 
 // ---- Agent-to-agent handoff ("تحويل") ------------------------------------
 const showTransferModal = ref(false);
@@ -3246,6 +3291,7 @@ const selectConversation = async (conv) => {
   loadingOlder.value = false;
   loadingNewer.value = false;
   showDateJump.value = false;
+  showHeaderMenu.value = false;
   jumpDate.value = '';
   replyTarget.value = null;
   showContactInfo.value = false;
@@ -3300,6 +3346,11 @@ const backToList = () => {
 // ---- Right-click context menu / reply / forward / contact info ----
 const ctxMenu = ref({ show: false, x: 0, y: 0, msg: null });
 const replyTarget = ref(null);
+
+// Media composer (WhatsApp-style edit before send) — picking an image/video
+// opens the editor; caption + edit_spec ride the same send pipeline.
+const composerMedia = ref(null); // { file, type: 'image'|'video' }
+
 const editingMsg = ref(null);
 const infoMsg = ref(null);
 const internalNoteMsg = ref(null);
@@ -4240,7 +4291,7 @@ const dayLabel = (t) => {
     const diff = Math.round((startOf(today) - startOf(d)) / 86400000);
     if (diff === 0) return 'اليوم';
     if (diff === 1) return 'أمس';
-    return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return d.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   } catch {
     return '';
   }
@@ -4291,6 +4342,14 @@ const debouncedSearch = () => {
 // never blocks the next one. Items keep their conversation/session captured
 // at enqueue time, so the order holds even if the agent switches chats.
 const sendQueue = ref([]);
+
+const onComposerEnter = () => {
+  if (qrInline.value.show && qrInline.value.items.length) {
+    pickInlineQr(qrInline.value.items[0]);
+    return;
+  }
+  sendTextMessage();
+};
 
 const sendTextMessage = () => {
   const text = messageText.value.trim();
@@ -4471,6 +4530,14 @@ const handleFileSelected = async (type, event) => {
   if (type === 'image' && !(file.type || '').startsWith('image/')) sendType = 'document';
   if (type === 'video' && !(file.type || '').startsWith('video/')) sendType = 'document';
 
+  // Images/videos go through the WhatsApp-style composer (crop/draw/text/
+  // emoji/trim/HD) instead of the old caption prompt.
+  if (sendType === 'image' || sendType === 'video') {
+    composerMedia.value = { file, type: sendType };
+    event.target.value = '';
+    return;
+  }
+
   const caption = prompt('أدخل تعليقاً على الملف (اختياري):', '') || '';
 
   const formData = new FormData();
@@ -4536,6 +4603,13 @@ const sendPastedFile = async (file) => {
   const named = file.name && !/^image\.(png|jpe?g)$/i.test(file.name)
     ? file
     : new File([file], `pasted_${Date.now()}.${ext}`, { type: mime });
+
+  // Images/videos open the editor — composer text seeds the caption.
+  if (sendType === 'image' || sendType === 'video') {
+    composerMedia.value = { file: named, type: sendType };
+    return;
+  }
+
   const caption = messageText.value.trim();
 
   const formData = new FormData();
@@ -4564,6 +4638,42 @@ const sendPastedFile = async (file) => {
     }
   } catch (err) {
     alert(err.response?.data?.message || 'فشل إرسال الملف الملصوق');
+  }
+};
+
+// Composer confirmed — media + caption + edit_spec through the same pipeline.
+const onComposerSend = async ({ caption, editSpec }) => {
+  const cm = composerMedia.value;
+  if (!cm || !activeConv.value) return;
+  composerMedia.value = null;
+
+  const formData = new FormData();
+  formData.append('conversation_id', activeConv.value.id);
+  formData.append('session_id', sendSessionId.value);
+  formData.append('type', cm.type);
+  formData.append('file', cm.file);
+  formData.append('client_ref', 'web_med_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+  if (caption) formData.append('caption', caption);
+  if (editSpec) formData.append('edit_spec', JSON.stringify(editSpec));
+  if (replyTarget.value?.message_id) {
+    formData.append('reply_to_id', replyTarget.value.message_id);
+    replyTarget.value = null;
+  }
+
+  try {
+    const res = await crm.sendMedia(formData);
+    if (res.success && res.message) {
+      appendMessageDedup(res.message);
+      messageText.value = '';
+      scrollToBottom();
+      if (activeConv.value && !activeConv.value.assigned_agent_id && user.value && !isOwner.value) {
+        activeConv.value.assigned_agent_id = user.value.id;
+        activeConv.value.assigned_agent = { id: user.value.id, name: user.value.name };
+      }
+      await loadConversations();
+    }
+  } catch (err) {
+    alert(err.response?.data?.message || 'فشل إرسال الملف');
   }
 };
 
@@ -4906,6 +5016,42 @@ const appendEmoji = (e) => {
   showEmojiMenu.value = false;
 };
 
+// Sticker picked from the dock — tiny JSON send, optimistic bubble free
+// because the backend resolves the already-local file synchronously.
+const sendStickerFromPanel = async (st) => {
+  if (!activeConv.value) return;
+  showEmojiMenu.value = false;
+  try {
+    const res = await crm.sendSticker(activeConv.value.id, st, {
+      clientRef: 'web_stk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      replyToId: replyTarget.value?.message_id || undefined,
+      sessionId: sendSessionId.value,
+    });
+    if (res?.success && res.message) {
+      appendMessageDedup(res.message);
+      replyTarget.value = null;
+      scrollToBottom();
+      loadConversations();
+    }
+  } catch (err) {
+    alert(err.response?.data?.message || 'فشل إرسال الملصق');
+  }
+};
+
+// Save an incoming sticker to the tenant library (chat bubble menu action).
+const saveStickerToLibrary = async (m) => {
+  try {
+    const res = await crm.favoriteSticker(m.message_id || m.id);
+    if (res?.success) {
+      forwardToast.value = 'اتحفظ في الملصقات ⭐';
+      clearTimeout(forwardToastTimer);
+      forwardToastTimer = setTimeout(() => (forwardToast.value = null), 4000);
+    }
+  } catch {
+    alert('حفظ الملصق فشل');
+  }
+};
+
 // ---- WhatsApp-style media viewer ----------------------------------------
 const viewerIndex = computed(() => viewer.value.index);
 const viewerItem = computed(() => viewer.value.items[viewer.value.index] || null);
@@ -4983,9 +5129,9 @@ const formatChatTime = (t) => {
     const d = new Date(t);
     const now = new Date();
     if (d.toDateString() === now.toDateString()) {
-      return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
     }
-    return d.toLocaleDateString('ar-EG', { month: 'numeric', day: 'numeric' });
+    return d.toLocaleDateString(dateLocale(), { month: 'numeric', day: 'numeric' });
   } catch {
     return '';
   }
@@ -4994,7 +5140,7 @@ const formatChatTime = (t) => {
 const formatTime = (t) => {
   if (!t) return '';
   try {
-    return new Date(t).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    return new Date(t).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
   } catch {
     return '';
   }
@@ -5520,6 +5666,7 @@ const pickMention = (m) => {
 // ---- Quick replies (WhatsApp Business style) ----------------------------
 const quickReplies = ref([]);
 const qrPanel = ref({ show: false });
+const qrInline = ref({ show: false, items: [] });
 const qrForm = ref({ show: false, id: null, shortcut: '', body: '' });
 const qrConfirm = ref(null); // reply object pending send confirmation
 
@@ -5855,10 +6002,29 @@ const onTypingInput = () => {
     mentionMenu.value.start = -1;
     mentionMenu.value.show = false;
   }
+  // «/» quick-reply trigger — a leading slash token filters the saved
+  // replies inline above the composer (WhatsApp-style).
+  const txt = messageText.value;
+  if (txt.startsWith('/') && !/[\s\n]/.test(txt)) {
+    const q = txt.slice(1).toLowerCase();
+    qrInline.value.items = quickReplies.value
+      .filter((r) => !q || (r.shortcut || '').toLowerCase().includes(q) || (r.body || '').toLowerCase().includes(q))
+      .slice(0, 6);
+    qrInline.value.show = qrInline.value.items.length > 0;
+    if (!quickReplies.value.length && !qrInline.value.items.length) void loadQuickReplies();
+  } else {
+    qrInline.value.show = false;
+  }
   const now = Date.now();
   if (now - lastTypingSentAt < 3000) return;
   lastTypingSentAt = now;
   crm.sendTyping(activeConv.value.id, 'composing').catch(() => {});
+};
+
+// Picking an inline quick reply fills the composer with the body for review.
+const pickInlineQr = (r) => {
+  messageText.value = r.body;
+  qrInline.value.show = false;
 };
 
 onMounted(async () => {

@@ -627,6 +627,10 @@ export const chatService = {
     /** @-mentioned contact phones (digits) — engine unions them into the
      *  audience + sends each a statusMentionMessage. Max 5 server-side. */
     mentions?: string[];
+    /** Idempotency key — the outbox job id. The backend returns the
+     *  already-created row on a retried post instead of duplicating the
+     *  story when an earlier attempt timed out after reaching the engine. */
+    postRef?: string;
     onUploadProgress?: (percent: number) => void;
   }) {
     if (opts.type === 'text' || !opts.file) {
@@ -638,6 +642,7 @@ export const chatService = {
         session_id: opts.sessionId,
         privacy: opts.privacy,
         mentions: opts.mentions?.length ? opts.mentions : undefined,
+        post_ref: opts.postRef,
       }, { timeout: 120000 });
       return response.data;
     }
@@ -654,6 +659,7 @@ export const chatService = {
       for (const p of opts.privacy.list) formData.append('privacy[list][]', p);
     }
     for (const m of opts.mentions ?? []) formData.append('mentions[]', m);
+    if (opts.postRef) formData.append('post_ref', opts.postRef);
     if (opts.music?.uri) {
       // @ts-ignore React Native file object
       formData.append('music', {

@@ -413,6 +413,11 @@ export interface StatusItem {
   // is computed server-side against our own session phone → «أُشرت فيها».
   mentions?: string[] | null;
   mentioned_me?: boolean;
+  // Synthetic «حالتي» row for an outbox job still uploading — the viewer
+  // plays it like a posted story with a live progress overlay (WhatsApp's
+  // "sending" item). job_id resolves live state via statusOutbox.get().
+  pending?: boolean;
+  job_id?: string;
 }
 
 // Status reference embedded on a chat message that replied to a story —

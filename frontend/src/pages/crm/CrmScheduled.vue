@@ -1,35 +1,35 @@
 <template>
-  <div class="h-full flex flex-col bg-[#111b21] text-[#e9edef]" dir="rtl">
-    <header class="shrink-0 bg-[#202c33] border-b border-[#2a3942] px-4 py-3 flex items-center gap-3">
+  <div class="h-full flex flex-col bg-[var(--wa-bg)] text-[var(--wa-text)]">
+    <header class="shrink-0 bg-[var(--wa-elev)] border-b border-[var(--wa-hairline)] px-4 py-3 flex items-center gap-3">
       <div class="w-10 h-10 rounded-xl bg-amber-400/15 text-amber-300 flex items-center justify-center">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
       </div>
       <div class="flex-1">
-        <h1 class="font-bold text-lg">الرسائل المجدولة</h1>
-        <p class="text-xs text-[#8696a0]">{{ items.length ? items.length + ' رسالة منتظرة' : 'كل الرسايل المجدولة في كل المحادثات' }}</p>
+        <h1 class="font-bold text-lg">{{ $tl('الرسائل المجدولة') }}</h1>
+        <p class="text-xs text-[var(--wa-meta)]">{{ items.length ? items.length + ' رسالة منتظرة' : 'كل الرسايل المجدولة في كل المحادثات' }}</p>
       </div>
-      <button @click="load" class="p-2 rounded-full text-[#8696a0] hover:text-[#00a884] hover:bg-[#2a3942]" title="تحديث">
+      <button @click="load" class="p-2 rounded-full text-[var(--wa-meta)] hover:text-[#00a884] hover:bg-[var(--wa-hairline)]" :title="$tl('تحديث')">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
       </button>
     </header>
 
     <div class="flex-1 overflow-y-auto">
-      <div v-if="loading" class="p-16 flex flex-col items-center gap-3 text-sm text-[#8696a0]">
+      <div v-if="loading" class="p-16 flex flex-col items-center gap-3 text-sm text-[var(--wa-meta)]">
         <span class="wx-spinner w-7 h-7"></span>
-        جاري التحميل…
+        {{ $tl('جاري التحميل…') }}
       </div>
 
       <div v-else-if="!items.length" class="p-16 flex flex-col items-center gap-2 text-center">
-        <div class="w-16 h-16 rounded-full bg-[#202c33] flex items-center justify-center text-2xl mb-1">⏰</div>
-        <p class="font-bold">لا توجد رسائل مجدولة</p>
-        <p class="text-xs text-[#8696a0] max-w-sm">من داخل أي محادثة اضغط زر الجدولة ⏰ في صندوق الكتابة وحدد وقت الإرسال — الرسايل هتظهر هنا.</p>
+        <div class="w-16 h-16 rounded-full bg-[var(--wa-elev)] flex items-center justify-center text-2xl mb-1">⏰</div>
+        <p class="font-bold">{{ $tl('لا توجد رسائل مجدولة') }}</p>
+        <p class="text-xs text-[var(--wa-meta)] max-w-sm">{{ $tl('من داخل أي محادثة اضغط زر الجدولة ⏰ في صندوق الكتابة وحدد وقت الإرسال — الرسايل هتظهر هنا.') }}</p>
       </div>
 
-      <div v-else class="divide-y divide-[#202c33]/70">
+      <div v-else class="divide-y divide-[rgb(var(--wa-elev-rgb)/0.7)]">
         <div
           v-for="item in items"
           :key="item.id"
-          class="flex items-start gap-3 px-4 py-3.5 hover:bg-[#18242b] transition-colors cursor-pointer"
+          class="flex items-start gap-3 px-4 py-3.5 hover:bg-[var(--wa-surface)] transition-colors cursor-pointer"
           @click="openInChat(item)"
         >
           <div class="w-11 h-11 rounded-full bg-gradient-to-br from-emerald-600 to-teal-500 text-white font-bold flex items-center justify-center shrink-0 overflow-hidden">
@@ -41,16 +41,16 @@
             <div class="flex items-center justify-between gap-2">
               <span class="font-bold text-sm truncate">
                 {{ chatTitle(item.conversation) }}
-                <span v-if="item.conversation?.is_group" class="text-[10px] text-violet-300">(مجموعة)</span>
+                <span v-if="item.conversation?.is_group" class="text-[10px] text-violet-300">{{ $tl('(مجموعة)') }}</span>
               </span>
               <span class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#00a884]/10 text-[#00a884] text-[11px] font-bold shrink-0">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 {{ formatDayTime(item.send_at) }}
               </span>
             </div>
-            <p class="text-sm text-[#dfe5e8] mt-1 whitespace-pre-wrap line-clamp-2">{{ item.body }}</p>
+            <p class="text-sm text-[var(--wa-text)] mt-1 whitespace-pre-wrap line-clamp-2">{{ item.body }}</p>
             <div class="flex items-center justify-between mt-1.5">
-              <span class="text-[11px] text-[#8696a0]">
+              <span class="text-[11px] text-[var(--wa-meta)]">
                 <template v-if="item.by">جدولها {{ item.by }}</template>
                 <template v-if="item.media_type"> · 📎 {{ item.media_type }}</template>
               </span>
@@ -60,14 +60,14 @@
                   @click="rescheduling = item"
                   class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#00a884] hover:bg-[#00a884]/10"
                 >
-                  إعادة جدولة
+                  {{ $tl('إعادة جدولة') }}
                 </button>
                 <button
                   v-if="busyId !== item.id"
                   @click="cancelItem(item)"
                   class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-400 hover:bg-red-400/10"
                 >
-                  إلغاء
+                  {{ $tl('إلغاء') }}
                 </button>
                 <span v-if="busyId === item.id" class="wx-spinner w-4 h-4"></span>
               </div>
@@ -79,30 +79,30 @@
 
     <!-- Reschedule modal -->
     <div v-if="rescheduling" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" @click.self="rescheduling = null">
-      <div class="w-full max-w-sm bg-[#202c33] border border-[#2a3942] rounded-2xl shadow-2xl overflow-hidden">
-        <div class="px-4 py-3.5 border-b border-[#2a3942] flex items-center justify-between">
+      <div class="w-full max-w-sm bg-[var(--wa-elev)] border border-[var(--wa-hairline)] rounded-2xl shadow-2xl overflow-hidden">
+        <div class="px-4 py-3.5 border-b border-[var(--wa-hairline)] flex items-center justify-between">
           <div>
-            <h3 class="font-bold">إعادة جدولة الرسالة</h3>
-            <p class="text-[11px] text-[#8696a0] mt-0.5 truncate max-w-[260px]">{{ rescheduling.body }}</p>
+            <h3 class="font-bold">{{ $tl('إعادة جدولة الرسالة') }}</h3>
+            <p class="text-[11px] text-[var(--wa-meta)] mt-0.5 truncate max-w-[260px]">{{ rescheduling.body }}</p>
           </div>
-          <button @click="rescheduling = null" class="text-[#8696a0] hover:text-white p-1">✕</button>
+          <button @click="rescheduling = null" class="text-[var(--wa-meta)] hover:text-[var(--wa-text)] p-1">✕</button>
         </div>
         <div class="p-3 space-y-1.5">
           <button
             v-for="p in presets"
             :key="p.label"
             @click="applyReschedule(p.at())"
-            class="w-full flex items-center gap-3 rounded-xl bg-[#18242b] hover:bg-[#25343d] border border-[#2a3942] px-3.5 py-3 text-right transition-colors"
+            class="w-full flex items-center gap-3 rounded-xl bg-[var(--wa-surface)] hover:bg-[var(--wa-surface-alt)] border border-[var(--wa-hairline)] px-3.5 py-3 text-right transition-colors"
           >
             <span class="w-9 h-9 rounded-full bg-[#00a884]/15 text-[#00a884] flex items-center justify-center text-base">⏰</span>
             <span class="text-sm font-bold">{{ p.label }}</span>
           </button>
           <!-- custom datetime -->
-          <div class="rounded-xl bg-[#18242b] border border-[#2a3942] px-3.5 py-3">
-            <label class="text-xs font-bold text-[#8696a0] block mb-2">وقت مخصص</label>
+          <div class="rounded-xl bg-[var(--wa-surface)] border border-[var(--wa-hairline)] px-3.5 py-3">
+            <label class="text-xs font-bold text-[var(--wa-meta)] block mb-2">{{ $tl('وقت مخصص') }}</label>
             <div class="flex items-center gap-2" dir="ltr">
-              <input type="datetime-local" v-model="customAt" :min="minDatetime" class="flex-1 rounded-lg bg-[#111b21] border border-[#30424c] px-2.5 py-1.5 text-sm text-[#e9edef] focus:outline-none focus:border-[#00a884] [color-scheme:dark]" />
-              <button @click="applyCustom" :disabled="!customAt" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-[#111b21] text-xs font-bold disabled:opacity-40">تأكيد</button>
+              <input type="datetime-local" v-model="customAt" :min="minDatetime" class="flex-1 rounded-lg bg-[var(--wa-bg)] border border-[var(--wa-hairline)] px-2.5 py-1.5 text-sm text-[var(--wa-text)] focus:outline-none focus:border-[#00a884] [color-scheme:dark]" />
+              <button @click="applyCustom" :disabled="!customAt" class="px-3 py-1.5 rounded-lg bg-[#00a884] text-[var(--wa-bg)] text-xs font-bold disabled:opacity-40">{{ $tl('تأكيد') }}</button>
             </div>
           </div>
         </div>

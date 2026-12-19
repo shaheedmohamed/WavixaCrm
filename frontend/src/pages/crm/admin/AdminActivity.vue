@@ -1,15 +1,15 @@
 <template>
-  <div class="h-full overflow-y-auto p-4 md:p-8 space-y-6" dir="rtl">
+  <div class="h-full overflow-y-auto p-4 md:p-8 space-y-6">
     <div>
-      <h1 class="text-2xl md:text-3xl font-black text-white">سجلات النشاط</h1>
-      <p class="text-slate-400 text-sm mt-1">مراقبة كل اللي بيحصل على المنصة — الإجراءات ومحاولات الدخول</p>
+      <h1 class="text-2xl md:text-3xl font-black text-[var(--wa-text)]">{{ $tl('سجلات النشاط') }}</h1>
+      <p class="text-[var(--wa-meta)] text-sm mt-1">{{ $tl('مراقبة كل اللي بيحصل على المنصة — الإجراءات ومحاولات الدخول') }}</p>
     </div>
 
     <!-- Tabs -->
-    <div class="flex items-center gap-2 border-b border-slate-800 pb-px">
+    <div class="flex items-center gap-2 border-b border-[var(--wa-hairline)] pb-px">
       <button v-for="t in tabs" :key="t.key" @click="tab = t.key"
         class="px-5 py-2.5 text-sm font-bold rounded-t-xl transition-colors"
-        :class="tab === t.key ? 'bg-slate-800 text-emerald-400 border-x border-t border-slate-700' : 'text-slate-400 hover:text-white'">
+        :class="tab === t.key ? 'bg-[var(--wa-surface)] text-emerald-400 border-x border-t border-[var(--wa-hairline)]' : 'text-[var(--wa-meta)] hover:text-[var(--wa-text)]'">
         {{ t.label }}
         <span v-if="t.key === 'logins' && failed24h > 0" class="mr-1 px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-400 text-[10px]">{{ failed24h }}</span>
       </button>
@@ -19,47 +19,47 @@
     <template v-if="tab === 'audit'">
       <div class="flex flex-wrap items-center gap-3">
         <div class="relative flex-1 min-w-[200px] max-w-sm">
-          <input v-model="auditSearch" @input="debouncedAudit" type="text" placeholder="بحث باسم الفاعل..."
-            class="w-full bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-2.5 pr-10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
-          <svg class="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <input v-model="auditSearch" @input="debouncedAudit" type="text" :placeholder="$tl('بحث باسم الفاعل...')"
+            class="w-full bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 pr-10 text-sm text-[var(--wa-text)] placeholder-[var(--wa-meta)] focus:outline-none focus:border-emerald-500" />
+          <svg class="w-4 h-4 text-[var(--wa-meta)] absolute right-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
         </div>
-        <select v-model="auditAction" @change="loadAudit(1)" class="bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white">
-          <option value="">كل الإجراءات</option>
+        <select v-model="auditAction" @change="loadAudit(1)" class="bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[var(--wa-hairline)] rounded-xl px-3 py-2.5 text-xs text-[var(--wa-text)]">
+          <option value="">{{ $tl('كل الإجراءات') }}</option>
           <option v-for="a in actions" :key="a" :value="a">{{ a }}</option>
         </select>
-        <select v-model="auditCustomer" @change="loadAudit(1)" class="bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white">
-          <option value="">كل العملاء</option>
+        <select v-model="auditCustomer" @change="loadAudit(1)" class="bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[var(--wa-hairline)] rounded-xl px-3 py-2.5 text-xs text-[var(--wa-text)]">
+          <option value="">{{ $tl('كل العملاء') }}</option>
           <option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
       </div>
 
-      <div v-if="auditLoading" class="p-16 text-center text-slate-400 text-sm">جاري تحميل السجل...</div>
-      <div v-else-if="auditLogs.length === 0" class="p-12 text-center bg-slate-800/40 rounded-3xl border border-dashed border-slate-700">
-        <p class="text-sm text-slate-400">لا توجد سجلات.</p>
+      <div v-if="auditLoading" class="p-16 text-center text-[var(--wa-meta)] text-sm">{{ $tl('جاري تحميل السجل...') }}</div>
+      <div v-else-if="auditLogs.length === 0" class="p-12 text-center bg-[rgb(var(--wa-surface-rgb)/0.4)] rounded-3xl border border-dashed border-[var(--wa-hairline)]">
+        <p class="text-sm text-[var(--wa-meta)]">{{ $tl('لا توجد سجلات.') }}</p>
       </div>
-      <div v-else class="bg-slate-800/80 border border-slate-700/80 rounded-3xl overflow-hidden">
+      <div v-else class="bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] rounded-3xl overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-sm min-w-[800px]">
             <thead>
-              <tr class="border-b border-slate-700/80 text-slate-400 text-[11px]">
-                <th class="text-right font-bold px-5 py-4">الفاعل</th>
-                <th class="text-right font-bold px-4 py-4">الإجراء</th>
-                <th class="text-center font-bold px-4 py-4">محادثة</th>
-                <th class="text-center font-bold px-4 py-4">رسالة</th>
+              <tr class="border-b border-[rgb(var(--wa-hairline-rgb)/0.8)] text-[var(--wa-meta)] text-[11px]">
+                <th class="text-right font-bold px-5 py-4">{{ $tl('الفاعل') }}</th>
+                <th class="text-right font-bold px-4 py-4">{{ $tl('الإجراء') }}</th>
+                <th class="text-center font-bold px-4 py-4">{{ $tl('محادثة') }}</th>
+                <th class="text-center font-bold px-4 py-4">{{ $tl('رسالة') }}</th>
                 <th class="text-center font-bold px-4 py-4">IP</th>
-                <th class="text-center font-bold px-4 py-4">الوقت</th>
+                <th class="text-center font-bold px-4 py-4">{{ $tl('الوقت') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="l in auditLogs" :key="l.id" class="border-b border-slate-800/60 hover:bg-slate-800/40">
-                <td class="px-5 py-3.5 font-bold text-white text-xs">{{ l.actor_name || '—' }}</td>
+              <tr v-for="l in auditLogs" :key="l.id" class="border-b border-[rgb(var(--wa-hairline-rgb)/0.6)] hover:bg-[rgb(var(--wa-surface-rgb)/0.4)]">
+                <td class="px-5 py-3.5 font-bold text-[var(--wa-text)] text-xs">{{ l.actor_name || '—' }}</td>
                 <td class="px-4 py-3.5">
-                  <span class="px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300 text-[10px] font-bold" dir="ltr">{{ l.action }}</span>
+                  <span class="px-2.5 py-1 rounded-full bg-[rgb(var(--wa-surface-alt-rgb)/0.6)] text-[var(--wa-text-sub)] text-[10px] font-bold" dir="ltr">{{ l.action }}</span>
                 </td>
-                <td class="px-4 py-3.5 text-center text-slate-400 text-xs" dir="ltr">{{ l.conversation_id || '—' }}</td>
-                <td class="px-4 py-3.5 text-center text-slate-400 text-xs" dir="ltr">{{ l.message_id || '—' }}</td>
-                <td class="px-4 py-3.5 text-center text-slate-500 text-[10px]" dir="ltr">{{ l.ip || '—' }}</td>
-                <td class="px-4 py-3.5 text-center text-slate-400 text-[11px]" dir="ltr">{{ formatDate(l.created_at) }}</td>
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-xs" dir="ltr">{{ l.conversation_id || '—' }}</td>
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-xs" dir="ltr">{{ l.message_id || '—' }}</td>
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-[10px]" dir="ltr">{{ l.ip || '—' }}</td>
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-[11px]" dir="ltr">{{ formatDate(l.created_at) }}</td>
               </tr>
             </tbody>
           </table>
@@ -67,10 +67,10 @@
       </div>
       <div v-if="auditPagination.last_page > 1" class="flex items-center justify-center gap-2">
         <button :disabled="auditPagination.current_page <= 1" @click="loadAudit(auditPagination.current_page - 1)"
-          class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold disabled:opacity-40">السابق</button>
-        <span class="text-xs text-slate-400">{{ auditPagination.current_page }} / {{ auditPagination.last_page }}</span>
+          class="px-3 py-1.5 rounded-lg bg-[var(--wa-surface)] text-[var(--wa-text-sub)] text-xs font-bold disabled:opacity-40">{{ $tl('السابق') }}</button>
+        <span class="text-xs text-[var(--wa-meta)]">{{ auditPagination.current_page }} / {{ auditPagination.last_page }}</span>
         <button :disabled="auditPagination.current_page >= auditPagination.last_page" @click="loadAudit(auditPagination.current_page + 1)"
-          class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold disabled:opacity-40">التالي</button>
+          class="px-3 py-1.5 rounded-lg bg-[var(--wa-surface)] text-[var(--wa-text-sub)] text-xs font-bold disabled:opacity-40">{{ $tl('التالي') }}</button>
       </div>
     </template>
 
@@ -78,52 +78,52 @@
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
         <div class="relative flex-1 min-w-[200px] max-w-sm">
-          <input v-model="loginSearch" @input="debouncedLogins" type="text" placeholder="بحث بالبريد..."
-            class="w-full bg-slate-800/80 border border-slate-700 rounded-xl px-4 py-2.5 pr-10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
-          <svg class="w-4 h-4 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <input v-model="loginSearch" @input="debouncedLogins" type="text" :placeholder="$tl('بحث بالبريد...')"
+            class="w-full bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[var(--wa-hairline)] rounded-xl px-4 py-2.5 pr-10 text-sm text-[var(--wa-text)] placeholder-[var(--wa-meta)] focus:outline-none focus:border-emerald-500" />
+          <svg class="w-4 h-4 text-[var(--wa-meta)] absolute right-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
         </div>
-        <select v-model="loginSuccess" @change="loadLogins(1)" class="bg-slate-800/80 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white">
-          <option value="">الكل</option>
-          <option value="1">ناجحة</option>
-          <option value="0">فاشلة</option>
+        <select v-model="loginSuccess" @change="loadLogins(1)" class="bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[var(--wa-hairline)] rounded-xl px-3 py-2.5 text-xs text-[var(--wa-text)]">
+          <option value="">{{ $tl('الكل') }}</option>
+          <option value="1">{{ $tl('ناجحة') }}</option>
+          <option value="0">{{ $tl('فاشلة') }}</option>
         </select>
         <div v-if="failed24h > 0" class="px-4 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-bold">
           {{ failed24h }} محاولة فاشلة آخر ٢٤ ساعة
         </div>
       </div>
 
-      <div v-if="loginLoading" class="p-16 text-center text-slate-400 text-sm">جاري تحميل السجل...</div>
-      <div v-else-if="loginLogs.length === 0" class="p-12 text-center bg-slate-800/40 rounded-3xl border border-dashed border-slate-700">
-        <p class="text-sm text-slate-400">لا توجد سجلات دخول.</p>
+      <div v-if="loginLoading" class="p-16 text-center text-[var(--wa-meta)] text-sm">{{ $tl('جاري تحميل السجل...') }}</div>
+      <div v-else-if="loginLogs.length === 0" class="p-12 text-center bg-[rgb(var(--wa-surface-rgb)/0.4)] rounded-3xl border border-dashed border-[var(--wa-hairline)]">
+        <p class="text-sm text-[var(--wa-meta)]">{{ $tl('لا توجد سجلات دخول.') }}</p>
       </div>
-      <div v-else class="bg-slate-800/80 border border-slate-700/80 rounded-3xl overflow-hidden">
+      <div v-else class="bg-[rgb(var(--wa-surface-rgb)/0.8)] border border-[rgb(var(--wa-hairline-rgb)/0.8)] rounded-3xl overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-sm min-w-[900px]">
             <thead>
-              <tr class="border-b border-slate-700/80 text-slate-400 text-[11px]">
-                <th class="text-right font-bold px-5 py-4">البريد</th>
-                <th class="text-center font-bold px-4 py-4">النتيجة</th>
-                <th class="text-center font-bold px-4 py-4">السبب</th>
-                <th class="text-right font-bold px-4 py-4">الجهاز</th>
+              <tr class="border-b border-[rgb(var(--wa-hairline-rgb)/0.8)] text-[var(--wa-meta)] text-[11px]">
+                <th class="text-right font-bold px-5 py-4">{{ $tl('البريد') }}</th>
+                <th class="text-center font-bold px-4 py-4">{{ $tl('النتيجة') }}</th>
+                <th class="text-center font-bold px-4 py-4">{{ $tl('السبب') }}</th>
+                <th class="text-right font-bold px-4 py-4">{{ $tl('الجهاز') }}</th>
                 <th class="text-center font-bold px-4 py-4">IP</th>
-                <th class="text-center font-bold px-4 py-4">الوقت</th>
+                <th class="text-center font-bold px-4 py-4">{{ $tl('الوقت') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="l in loginLogs" :key="l.id" class="border-b border-slate-800/60 hover:bg-slate-800/40">
-                <td class="px-5 py-3.5 font-bold text-white text-xs" dir="ltr">{{ l.attempted_email }}</td>
+              <tr v-for="l in loginLogs" :key="l.id" class="border-b border-[rgb(var(--wa-hairline-rgb)/0.6)] hover:bg-[rgb(var(--wa-surface-rgb)/0.4)]">
+                <td class="px-5 py-3.5 font-bold text-[var(--wa-text)] text-xs" dir="ltr">{{ l.attempted_email }}</td>
                 <td class="px-4 py-3.5 text-center">
                   <span class="px-2.5 py-1 rounded-full text-[10px] font-bold"
                     :class="l.success ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'">
                     {{ l.success ? 'ناجح' : 'فاشل' }}
                   </span>
                 </td>
-                <td class="px-4 py-3.5 text-center text-slate-400 text-[10px]" dir="ltr">{{ l.failure_reason || '—' }}</td>
-                <td class="px-4 py-3.5 text-slate-400 text-[10px]">
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-[10px]" dir="ltr">{{ l.failure_reason || '—' }}</td>
+                <td class="px-4 py-3.5 text-[var(--wa-meta)] text-[10px]">
                   {{ l.browser || '' }} {{ l.os ? '· ' + l.os : '' }}
                 </td>
-                <td class="px-4 py-3.5 text-center text-slate-500 text-[10px]" dir="ltr">{{ l.ip_address || '—' }}</td>
-                <td class="px-4 py-3.5 text-center text-slate-400 text-[11px]" dir="ltr">{{ formatDate(l.login_at) }}</td>
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-[10px]" dir="ltr">{{ l.ip_address || '—' }}</td>
+                <td class="px-4 py-3.5 text-center text-[var(--wa-meta)] text-[11px]" dir="ltr">{{ formatDate(l.login_at) }}</td>
               </tr>
             </tbody>
           </table>
@@ -131,10 +131,10 @@
       </div>
       <div v-if="loginPagination.last_page > 1" class="flex items-center justify-center gap-2">
         <button :disabled="loginPagination.current_page <= 1" @click="loadLogins(loginPagination.current_page - 1)"
-          class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold disabled:opacity-40">السابق</button>
-        <span class="text-xs text-slate-400">{{ loginPagination.current_page }} / {{ loginPagination.last_page }}</span>
+          class="px-3 py-1.5 rounded-lg bg-[var(--wa-surface)] text-[var(--wa-text-sub)] text-xs font-bold disabled:opacity-40">{{ $tl('السابق') }}</button>
+        <span class="text-xs text-[var(--wa-meta)]">{{ loginPagination.current_page }} / {{ loginPagination.last_page }}</span>
         <button :disabled="loginPagination.current_page >= loginPagination.last_page" @click="loadLogins(loginPagination.current_page + 1)"
-          class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold disabled:opacity-40">التالي</button>
+          class="px-3 py-1.5 rounded-lg bg-[var(--wa-surface)] text-[var(--wa-text-sub)] text-xs font-bold disabled:opacity-40">{{ $tl('التالي') }}</button>
       </div>
     </template>
   </div>

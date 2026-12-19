@@ -762,6 +762,9 @@ class WhatsAppWebhookController extends Controller
                         'status_id' => $st->id,
                         'viewer_phone' => $viewerPhone,
                         'viewed_at' => now()->toIso8601String(),
+                        // Repeat views re-fire this event — ship the exact
+                        // count so the eye badge never double-counts.
+                        'viewers_count' => \App\Models\WhatsAppStatusViewer::where('status_id', $st->id)->count(),
                     ]));
                 } catch (\Throwable $e) {
                     Log::debug('CRM broadcast (status.viewer) failed: ' . $e->getMessage());
@@ -1111,6 +1114,12 @@ class WhatsAppWebhookController extends Controller
                     ->first();
                 if ($statusRow) {
                     $vPhone = preg_replace('/\D/', '', $sender);
+                    // Bare-lid digits (engines that never forwarded senderLid)
+                    // resolve through the same map — one person, one row.
+                    $lidPn = DB::table('whatsapp_lid_mappings')->where('lid', $vPhone . '@lid')->value('pn');
+                    if (is_string($lidPn) && $lidPn !== '') {
+                        $vPhone = preg_replace('/\D/', '', $lidPn);
+                    }
                     if ($vPhone !== '') {
                         $emoji = trim((string) ($data['emoji'] ?? ''));
                         $viewer = \App\Models\WhatsAppStatusViewer::firstOrNew([
@@ -1132,9 +1141,29 @@ class WhatsAppWebhookController extends Controller
                                 'viewer_phone' => $vPhone,
                                 'liked_at' => $viewer->liked_at?->toIso8601String(),
                                 'reaction' => $viewer->reaction,
+                                'viewers_count' => \App\Models\WhatsAppStatusViewer::where('status_id', $statusRow->id)->count(),
                             ]));
                         } catch (\Throwable $e) {
                             Log::debug('CRM broadcast (status.viewer) failed: ' . $e->getMessage());
+                        }
+                        // Push: someone reacted to MY status — WhatsApp shows
+                        // this as a notification; silence here was one of the
+                        // owner's explicit complaints.
+                        if (($viewer->reaction ?? null) && $vPhone !== '' && $vPhone !== preg_replace('/\D/', '', (string) $session->phone_number)) {
+                            try {
+                                $reactorName = DB::table('whatsapp_pushnames')
+                                    ->where('jid', $vPhone . '@s.whatsapp.net')
+                                    ->value('pushname')
+                                    ?: ('+' . $vPhone);
+                                \App\Services\ExpoPushService::notifyIncoming(
+                                    $session->user_id,
+                                    $reactorName,
+                                    'تفاعل ' . $viewer->reaction . ' مع حالتك',
+                                    ['type' => 'msg.reaction', 'conversation_id' => '']
+                                );
+                            } catch (\Throwable $e) {
+                                Log::debug('reaction push (status) failed: ' . $e->getMessage());
+                            }
                         }
                     }
                     return response()->json(['success' => true, 'status' => true]);
@@ -1184,6 +1213,58 @@ class WhatsAppWebhookController extends Controller
                 }
 
                 $message->update(['reactions' => $reactions]);
+
+                // Push: a non-empty reaction landing on one of MY outgoing
+                // messages — same card WhatsApp raises («فلان تفاعل 👍 مع…»).
+                // Own echoes (fromMe) and un-reacts stay silent.
+                if (!$fromMe && trim((string) ($data['emoji'] ?? '')) !== ''
+                    && ($message->direction ?? '') === 'outgoing') {
+                    try {
+                        $conv = \App\Models\WhatsAppConversation::find($message->conversation_id);
+                        if ($conv) {
+                            $digits = preg_replace('/\D/', '', $sender);
+                            $isGroupChat = str_ends_with((string) $conv->contact_jid, '@g.us');
+                            $reactorName = $isGroupChat
+                                ? (DB::table('whatsapp_pushnames')->where('jid', $digits . '@s.whatsapp.net')->value('pushname') ?: '+' . $digits)
+                                : ($conv->contact_name ?: ($conv->contact_phone ? '+' . $conv->contact_phone : '+' . $digits));
+                            $emojiNow = trim((string) ($data['emoji'] ?? ''));
+                            $excerpt = mb_substr(trim((string) ($message->message ?? '')), 0, 60);
+                            if ($excerpt === '') {
+                                $excerpt = match ($message->message_type) {
+                                    'image' => 'صورة',
+                                    'video' => 'فيديو',
+                                    'audio', 'voice' => 'تسجيل صوتي',
+                                    'document' => 'ملف',
+                                    'sticker' => 'ملصق',
+                                    default => 'رسالتك',
+                                };
+                            }
+                            $chatTitle = $isGroupChat && $conv->contact_name ? ' — ' . $conv->contact_name : '';
+                            // Owner + assigned agent — reactions are softer
+                            // than messages, no pool-wide fanout.
+                            $reactTargets = collect([$session->user_id]);
+                            if ($conv->assigned_agent_id) {
+                                $reactTargets->push($conv->assigned_agent_id);
+                            }
+                            foreach ($reactTargets->filter()->unique() as $ruid) {
+                                \App\Services\ExpoPushService::notifyIncoming(
+                                    $ruid,
+                                    $reactorName . $chatTitle,
+                                    'تفاعل ' . $emojiNow . ' مع: ' . $excerpt,
+                                    [
+                                        'type' => 'msg.reaction',
+                                        'conversation_id' => $conv->id,
+                                        'chat_jid' => $conv->contact_jid,
+                                        'is_group' => $isGroupChat ? '1' : '',
+                                        'avatar' => '/api/crm/avatar/' . $conv->id,
+                                    ]
+                                );
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        Log::debug('reaction push failed: ' . $e->getMessage());
+                    }
+                }
             }
 
             return response()->json(['success' => true]);
@@ -3094,6 +3175,15 @@ public function messageRevoked(Request $request)
                         // sends the invisible msg.sync payload (muted chats
                         // still download like WhatsApp), then applies the mute
                         // gate only to the visible/audible notification.
+                        $isGroupChat = str_ends_with((string) $conversation->contact_jid, '@g.us');
+                        $senderName = $isGroupChat ? trim((string) ($incomingMessage->sender_name ?? '')) : '';
+                        // WhatsApp-style group lines carry the sender inline —
+                        // «أحمد: الرسالة» — otherwise a bundled group burst is
+                        // unreadable. The buffer in notifyIncoming accumulates
+                        // these verbatim, so every line keeps its own sender.
+                        if ($isGroupChat && $senderName !== '') {
+                            $body = $senderName . ': ' . $body;
+                        }
                         foreach ($targets as $uid) {
                             \App\Services\ExpoPushService::notifyIncoming(
                                 $uid, $title, $body,
@@ -3101,6 +3191,9 @@ public function messageRevoked(Request $request)
                                     'conversation_id' => $conversation->id,
                                     'chat_jid' => $conversation->contact_jid,
                                     'message_row_id' => $incomingMessage->id,
+                                    'sender_name' => $senderName,
+                                    'is_group' => $isGroupChat ? '1' : '',
+                                    'avatar' => '/api/crm/avatar/' . $conversation->id,
                                 ]
                             );
                         }

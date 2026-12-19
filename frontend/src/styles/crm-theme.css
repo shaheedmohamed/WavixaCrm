@@ -1,0 +1,77 @@
+/* Wavixa CRM theme — EXACT mirror of the mobile app palettes.
+   Dark  = mobile ChatDark (green-tinted family: #0B1B16/#17322A/#27453B/#35544A)
+   Light = mobile Colors   (#FFFFFF/#F8FAFB/#F0F2F5/#E9EDEF)
+   Semantic colors (accent green, danger, warning, star…) stay hardcoded —
+   the app keeps them identical across modes.
+
+   Every neutral token ships a hex var AND a space-separated rgb triplet so
+   Tailwind alpha usages become x-[rgb(var(--wa-xxx-rgb)/0.NN)] — Tailwind 3
+   can't apply /NN opacity to var() colors by itself. */
+
+:root {
+  color-scheme: light;
+  /* ---- LIGHT (mobile Colors.*) ---- */
+  --wa-bg: #F8FAFB;
+  --wa-bg-deep: #EEF2F4;
+  --wa-surface: #FFFFFF;
+  --wa-elev: #FFFFFF;
+  --wa-surface-alt: #F0F2F5;
+  --wa-hover: #F5F7F8;
+  --wa-inset: #F0F2F5;
+  --wa-hairline: #E9EDEF;
+  --wa-bubble-out: #E7FCE8;
+  --wa-text: #111B21;
+  --wa-text-sub: #667781;
+  --wa-meta: #8696A0;
+  --wa-link: #53BDEB;
+  --wa-accent: #00A884;
+  --wa-accent-dark: #008069;
+  --wa-overlay: rgba(0, 0, 0, 0.55);
+
+  --wa-bg-rgb: 248 250 251;
+  --wa-bg-deep-rgb: 238 242 244;
+  --wa-surface-rgb: 255 255 255;
+  --wa-elev-rgb: 255 255 255;
+  --wa-surface-alt-rgb: 240 242 245;
+  --wa-hover-rgb: 245 247 248;
+  --wa-inset-rgb: 240 242 245;
+  --wa-hairline-rgb: 233 237 239;
+  --wa-bubble-out-rgb: 231 252 232;
+  --wa-text-rgb: 17 27 33;
+  --wa-text-sub-rgb: 102 119 129;
+  --wa-meta-rgb: 134 150 160;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  /* ---- DARK (mobile ChatDark — exact) ---- */
+  --wa-bg: #0B1B16;
+  --wa-bg-deep: #07120E;
+  --wa-surface: #17322A;
+  --wa-elev: #1D2F29;
+  --wa-surface-alt: #27453B;
+  --wa-hover: #27453B;
+  --wa-inset: #152620;
+  --wa-hairline: #35544A;
+  --wa-bubble-out: #0E5B45;
+  --wa-text: #E9F1EE;
+  --wa-text-sub: #A9C3B8;
+  --wa-meta: #8CAAA0;
+  --wa-link: #53BDEB;
+  --wa-accent: #00A884;
+  --wa-accent-dark: #008069;
+  --wa-overlay: rgba(0, 0, 0, 0.55);
+
+  --wa-bg-rgb: 11 27 22;
+  --wa-bg-deep-rgb: 7 18 14;
+  --wa-surface-rgb: 23 50 42;
+  --wa-elev-rgb: 29 47 41;
+  --wa-surface-alt-rgb: 39 69 59;
+  --wa-hover-rgb: 39 69 59;
+  --wa-inset-rgb: 21 38 32;
+  --wa-hairline-rgb: 53 84 74;
+  --wa-bubble-out-rgb: 14 91 69;
+  --wa-text-rgb: 233 241 238;
+  --wa-text-sub-rgb: 169 195 184;
+  --wa-meta-rgb: 140 170 160;
+}
