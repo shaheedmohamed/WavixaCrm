@@ -12,11 +12,11 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * CRM voice calls — proxies call control to per-number WhatsApp call-bridge
- * instances (whatsapp-callbridge, Puppeteer WA Web sessions). Each CRM-linked
- * number gets its own `wavixa-callbridge@<phone>` unit — see CallBridgeManager.
- * The bridge handles one call at a time per instance. The WS ticket is a
- * short-lived HMAC used to open the audio WebSocket (nginx /call-ws/<port>).
+ * CRM voice calls — protocol-level VoIP inside whatsapp-engine (zapo voip),
+ * carried by the SAME multi-device pairing as messages. No second QR, no
+ * Puppeteer, no per-number Chromium: the legacy whatsapp-callbridge is
+ * retired. The mobile/web clients keep the exact legacy wire protocol
+ * (REST control + PCM16 audio WebSocket), so no client changes are needed.
  */
 class CrmCallController extends Controller
 {
@@ -31,7 +31,7 @@ class CrmCallController extends Controller
     /**
      * Which number should serve this request: an explicit ?phone= (validated
      * against the caller's sessions), the conversation's owning session phone,
-     * the user's own connected session, or the default system bridge.
+     * the user's own connected session, or the default system number.
      */
     private function callerPhone(Request $request): string
     {
@@ -47,44 +47,83 @@ class CrmCallController extends Controller
         }
         $sess = $user ? WhatsAppSession::where('user_id', $user->id)
             ->where('status', 'connected')->latest('connected_at')->first() : null;
-        return $sess?->phone_number ?: CallBridgeManager::DEFAULT_PHONE;
+        return $sess?->phone_number ?: '201024520482';
+    }
+
+    private function engineBase(): string
+    {
+        return rtrim(config('services.whatsapp.url', env('WHATSAPP_SERVICE_URL', 'http://127.0.0.1:3005')), '/');
+    }
+
+    private function engineHttp(int $timeout = 15)
+    {
+        return Http::timeout($timeout)->withHeaders([
+            'Authorization' => 'Bearer ' . config('services.whatsapp.api_key', env('WHATSAPP_SERVICE_API_KEY')),
+        ]);
+    }
+
+    /**
+     * The engine session carrying this phone's calls — the same connected
+     * session that already carries its messages. Null when the number has
+     * no paired session at all.
+     */
+    private function engineSessionForPhone(string $phone): ?WhatsAppSession
+    {
+        $q = fn () => WhatsAppSession::where('phone_number', $phone)
+            ->orWhere('phone_number', 'like', '%' . substr($phone, -10));
+        return $q()->where('status', 'connected')->latest('id')->first()
+            ?? $q()->latest('id')->first();
+    }
+
+    /** phone → engine /call/* base URL or null. */
+    private function engineCallBase(string $phone): ?string
+    {
+        $session = $this->engineSessionForPhone($phone);
+        if (!$session) return null;
+        return $this->engineBase() . '/internal/sessions/' . $session->nodeUserId() . '/call';
     }
 
     private function post(string $base, string $path, array $body = [], int $timeout = 15)
     {
         try {
-            $r = Http::timeout($timeout)->post($base . $path, $body);
-            return $r->json() ?? ['ok' => false, 'err' => 'bad bridge response'];
+            $r = $this->engineHttp($timeout)->post($base . $path, $body);
+            return $r->json() ?? ['ok' => false, 'err' => 'bad engine response'];
         } catch (\Throwable $e) {
-            return ['ok' => false, 'err' => 'bridge unreachable: ' . $e->getMessage()];
+            return ['ok' => false, 'err' => 'engine unreachable: ' . $e->getMessage()];
         }
     }
 
-    /** Provisioned + up URL for the phone, or a needs_pairing-style result. */
-    private function bridgeFor(string $phone): ?string
+    /** Human-readable failure when the number simply is not paired/live. */
+    private function unpaired(string $phone)
     {
-        CallBridgeManager::ensure($phone);
-        return CallBridgeManager::url($phone);
+        return response()->json([
+            'ok' => false,
+            'ready' => false,
+            'err' => 'الرقم ده مش متصل بواتساب دلوقتي — اربطه من صفحة الأجهزة الأول',
+            'phone' => $phone,
+        ], 409);
     }
 
     /**
-     * Read-only bridge status — unlike /state this never provisions an
-     * instance, so pages can poll it per device without spinning up
-     * Chromium for numbers that never asked for calls.
+     * Read-only call status — pages poll it per device. With the engine
+     * path there is nothing to provision: a connected messages session is
+     * automatically call-capable.
      */
     public function status(Request $request)
     {
         $phone = $this->callerPhone($request);
-        $r = CallBridgeManager::resolve($phone);
-        if (!$r) return response()->json(['ready' => false, 'provisioned' => false, 'phone' => $phone]);
+        $base = $this->engineCallBase($phone);
+        if (!$base) {
+            return response()->json(['ready' => false, 'provisioned' => false, 'phone' => $phone]);
+        }
         try {
-            $j = Http::timeout(5)->get("http://127.0.0.1:{$r['port']}/state")->json() ?? [];
+            $j = $this->engineHttp(6)->get($base . '/state')->json() ?? [];
         } catch (\Throwable $e) {
             $j = [];
         }
         return response()->json([
             'ready' => (bool) ($j['ready'] ?? false),
-            'online' => (bool) ($j['online'] ?? false),
+            'online' => (bool) ($j['online'] ?? true),
             'provisioned' => true,
             'phone' => $phone,
             'callState' => $j['callState'] ?? 'idle',
@@ -94,10 +133,10 @@ class CrmCallController extends Controller
     public function state(Request $request)
     {
         $phone = $this->callerPhone($request);
-        $base = $this->bridgeFor($phone);
-        if (!$base) return response()->json(['ready' => false, 'err' => 'no bridge for ' . $phone]);
+        $base = $this->engineCallBase($phone);
+        if (!$base) return $this->unpaired($phone);
         try {
-            $r = Http::timeout(8)->get($base . '/state');
+            $r = $this->engineHttp(8)->get($base . '/state');
             $j = $r->json() ?? ['ready' => false];
             $j['phone'] = $phone;
             return response()->json($j);
@@ -107,50 +146,41 @@ class CrmCallController extends Controller
     }
 
     /**
-     * Pairing QR for the requested phone's bridge as PNG. The session's owner
-     * (and owner/admin) may fetch it — agents need it to pair THEIR calls.
+     * Legacy endpoint — the second WhatsApp Web QR no longer exists. Calls
+     * ride the same pairing as messages, so there is never anything to scan.
      */
     public function pairingQr(Request $request)
     {
-        $accessToken = \Laravel\Sanctum\PersonalAccessToken::findToken((string) $request->query('token'));
-        $user = $accessToken?->tokenable;
-        if (!$user) abort(403);
-        $phone = preg_replace('/\D/', '', (string) $request->query('phone')) ?: $this->callerPhone($request);
-        $isAdmin = in_array($user->crm_role, ['owner', 'admin']);
-        $owns = WhatsAppSession::where('user_id', $user->id)->where('phone_number', 'like', "%{$phone}")->exists();
-        if (!$isAdmin && !$owns) abort(403);
-        $png = CallBridgeManager::qrPath($phone);
-        if (!is_file($png)) {
-            abort(404, 'no qr — bridge is paired or not emitting one');
-        }
-        return response()->file($png, ['Cache-Control' => 'no-store']);
+        abort(404, 'لم يعد هناك QR للمكالمات — المكالمات تعمل بنفس اقتران الرسائل');
     }
 
     /**
-     * Explicit "enable calls for my number" — provisions the bridge instance
-     * so the app can immediately show whether WA Web pairing is required.
+     * Kept for UI compatibility — "enable calls for my number" is now a
+     * no-op that just reports whether the messages session is live.
      */
     public function link(Request $request)
     {
         $phone = $this->callerPhone($request);
-        $r = CallBridgeManager::ensure($phone);
-        if (!$r) return response()->json(['ok' => false, 'err' => 'bridge cap reached'], 503);
-        $state = null;
-        try { $state = Http::timeout(5)->get("http://127.0.0.1:{$r['port']}/state")->json(); } catch (\Throwable $e) {}
+        $base = $this->engineCallBase($phone);
+        if (!$base) {
+            return response()->json(['ok' => false, 'phone' => $phone, 'ready' => false], 409);
+        }
+        try {
+            $state = $this->engineHttp(6)->get($base . '/state')->json();
+        } catch (\Throwable $e) {
+            $state = null;
+        }
         return response()->json([
             'ok' => true,
             'phone' => $phone,
-            'port' => $r['port'],
-            'created' => $r['created'],
+            'created' => false,
             'ready' => (bool) ($state['ready'] ?? false),
-            'online' => (bool) ($state['online'] ?? false),
+            'online' => (bool) ($state['online'] ?? true),
         ]);
     }
 
     public function dial(Request $request)
     {
-        // Group conversations carry a @g.us JID — keep the suffix so the
-        // bridge opens the group chat instead of a bogus @c.us contact.
         $raw = trim((string) $request->input('to'));
         $to = preg_replace('/\D/', '', $raw);
         if (stripos($raw, '@g.us') !== false || preg_match('/^120363\d+$/', $to)) {
@@ -159,27 +189,13 @@ class CrmCallController extends Controller
         if (!$to || $to === '@g.us') return response()->json(['ok' => false, 'err' => 'missing number'], 422);
 
         $phone = $this->callerPhone($request);
-        $base = $this->bridgeFor($phone);
-        if (!$base) return response()->json(['ok' => false, 'err' => 'bridge cap reached'], 503);
+        $base = $this->engineCallBase($phone);
+        if (!$base) return $this->unpaired($phone);
 
-        // Fresh instance or unpaired WA Web → tell the app to show the QR.
-        try {
-            $st = Http::timeout(8)->get($base . '/state')->json();
-            if (!($st['ready'] ?? false)) {
-                return response()->json([
-                    'ok' => false,
-                    'err' => 'مكالمات الرقم ده محتاجة ربط WhatsApp Web مرة واحدة — افتح رابط الـ QR من الإعدادات',
-                    'needs_pairing' => true,
-                    'phone' => $phone,
-                    'qr' => '/api/crm/call/qr?phone=' . $phone . '&token=' . urlencode((string) $request->bearerToken()),
-                ]);
-            }
-        } catch (\Throwable $e) {
-            return response()->json(['ok' => false, 'err' => 'bridge starting: ' . $e->getMessage()], 503);
-        }
-
-        // dial walks the WA UI (open chat → menu → picker) — allow ~45s
-        return response()->json($this->post($base, '/dial', ['to' => $to, 'video' => $request->boolean('video')], 45));
+        // The engine offer path resolves devices, encrypts the call key and
+        // negotiates relays — a few seconds at most, but never the 10-40s UI
+        // walk the Puppeteer bridge needed. 20s is generous headroom.
+        return response()->json($this->post($base . '', '/dial', ['to' => $to, 'video' => $request->boolean('video')], 20));
     }
 
     public function answer(Request $request)  { return $this->callCtl($request, '/answer'); }
@@ -189,27 +205,97 @@ class CrmCallController extends Controller
 
     private function callCtl(Request $request, string $path, array $body = [])
     {
-        $base = CallBridgeManager::url($this->callerPhone($request));
-        if (!$base) return response()->json(['ok' => false, 'err' => 'no bridge'], 503);
+        $base = $this->engineCallBase($this->callerPhone($request));
+        if (!$base) return response()->json(['ok' => false, 'err' => 'no engine session'], 503);
         return response()->json($this->post($base, $path, $body));
     }
 
-    /** Short-lived HMAC ticket for the audio WebSocket (nginx /call-ws/<port>). */
+    /**
+     * Call log — every call bubble across the account's visible sessions,
+     * newest first, shaped for the mobile «المكالمات» screen. Structured
+     * fields come from the payload written at log time; legacy rows fall
+     * back to parsing the Arabic body.
+     */
+    public function history(Request $request)
+    {
+        $user = $request->user();
+        $owner = ($user->crm_role === 'agent' && $user->crm_parent_id)
+            ? (\App\Models\User::find($user->crm_parent_id) ?: $user)
+            : $user;
+
+        $sessionIds = \App\Models\WhatsAppSession::where('user_id', $owner->id)->pluck('id');
+        if ($sessionIds->isEmpty()) {
+            return response()->json(['ok' => true, 'calls' => []]);
+        }
+
+        $limit = min(200, max(1, (int) $request->input('limit', 100)));
+        $query = \App\Models\WhatsAppMessage::whereIn('session_id', $sessionIds)
+            ->where('message_type', 'call')
+            ->orderByDesc('timestamp')
+            ->orderByDesc('id')
+            ->limit($limit);
+        if ($before = $request->input('before_id')) {
+            $query->where('id', '<', (int) $before);
+        }
+        $rows = $query->get();
+
+        // Batch-load the conversations for contact names/avatars.
+        $convIds = $rows->pluck('conversation_id')->filter()->unique()->values();
+        $convs = \App\Models\WhatsAppConversation::whereIn('id', $convIds)->get()->keyBy('id');
+
+        $calls = $rows->map(function ($m) use ($convs) {
+            $p = $m->payload['call'] ?? null;
+            $body = (string) $m->message;
+            $answered = $p['answered'] ?? (!str_contains($body, 'فائتة') && !str_contains($body, 'لم يتم الرد'));
+            $duration = $p['duration'] ?? null;
+            if ($duration === null && preg_match('/(\d+):(\d{2})/', $body, $mm)) {
+                $duration = ((int) $mm[1]) * 60 + (int) $mm[2];
+            }
+            $conv = $m->conversation_id ? $convs->get($m->conversation_id) : null;
+            $peer = preg_replace('/\D/', '', (string) ($m->direction === 'outgoing' ? $m->to : $m->from));
+            return [
+                'id' => $m->id,
+                'peer' => $peer,
+                'direction' => $m->direction,
+                'answered' => (bool) $answered,
+                'missed' => !$answered,
+                'duration' => $duration ? (int) $duration : 0,
+                'video' => (bool) ($p['video'] ?? str_contains($body, 'فيديو')),
+                'answered_elsewhere' => (bool) ($p['answered_elsewhere'] ?? false),
+                'at' => optional($m->timestamp)->toIso8601String(),
+                'conversation_id' => $m->conversation_id,
+                'contact_name' => $conv?->contact_name,
+                'contact_phone' => $conv?->contact_phone,
+                'contact_avatar' => $conv?->contact_avatar,
+                'session_id' => $m->session_id,
+                'body' => $body,
+            ];
+        })->values();
+
+        return response()->json(['ok' => true, 'calls' => $calls]);
+    }
+
+    /**
+     * Short-lived HMAC ticket for the call-audio WebSocket. The engine
+     * validates the same HMAC shape the bridge did (uid.exp.sha256), and the
+     * socket rides nginx /engine-api/call-ws/<sessionId> → engine :3005.
+     */
     public function wsTicket(Request $request)
     {
         $secret = $this->wsSecret();
         if (!$secret) return response()->json(['ok' => false, 'err' => 'ws secret not configured'], 500);
         $uid = $request->user()->id;
-        $exp = (time() + 120) * 1000; // ms — matches bridge Date.now() check
+        $exp = (time() + 120) * 1000; // ms — matches engine Date.now() check
         $sig = hash_hmac('sha256', "{$uid}.{$exp}", $secret);
         $scheme = $request->secure() ? 'wss' : 'ws';
         $phone = $this->callerPhone($request);
-        $r = CallBridgeManager::resolve($phone) ?? ['port' => CallBridgeManager::DEFAULT_PORT];
-        $wsPath = $r['port'] === CallBridgeManager::DEFAULT_PORT ? '/call-ws' : "/call-ws/{$r['port']}";
+        $session = $this->engineSessionForPhone($phone);
+        if (!$session) return response()->json(['ok' => false, 'err' => 'no engine session'], 503);
+        $sid = $session->nodeUserId();
         return response()->json([
             'ok' => true,
             'ticket' => "{$uid}.{$exp}.{$sig}",
-            'url' => "{$scheme}://{$request->getHost()}{$wsPath}",
+            'url' => "{$scheme}://{$request->getHost()}/engine-api/call-ws/" . urlencode($sid),
         ]);
     }
 
@@ -319,7 +405,9 @@ class CrmCallController extends Controller
                     'peer' => $peer,
                 ]);
             }
-            if ($request->input('direction') === 'in' && !$request->boolean('answered')) {
+            if ($request->input('direction') === 'in' && !$request->boolean('answered')
+                && $request->input('reason') !== 'accepted_elsewhere'
+                && $request->input('reason') !== 'rejected_elsewhere') {
                 $caller = $conv?->contact_name ?: "+{$peer}";
                 foreach ($targets as $uid) {
                     \App\Services\ExpoPushService::notifyIncoming(
@@ -339,7 +427,13 @@ class CrmCallController extends Controller
         try {
             $peer = preg_replace('/\D/', '', (string) $request->input('peer'));
             $direction = $request->input('direction') === 'in' ? 'incoming' : 'outgoing';
-            $answered = (bool) $request->input('answered');
+            $reason = (string) $request->input('reason');
+            // A companion session rings alongside the physical phone: when
+            // the user answers (or rejects) on the phone itself, this leg
+            // ends with *_elsewhere — the call was NOT missed, and "answered"
+            // here means "the account answered somewhere".
+            $answeredElsewhere = $reason === 'accepted_elsewhere';
+            $answered = (bool) $request->input('answered') || $answeredElsewhere;
             $duration = (int) $request->input('duration', 0);
             $dur = sprintf('%d:%02d', intdiv($duration, 60), $duration % 60);
             $kind = $request->boolean('video') ? 'فيديو' : 'صوتية';
@@ -347,7 +441,8 @@ class CrmCallController extends Controller
             $body = match (true) {
                 $direction === 'outgoing' && $answered => "مكالمة {$kind} • {$dur}",
                 $direction === 'outgoing' => "مكالمة {$kind} • لم يتم الرد",
-                $answered => "مكالمة {$kind} واردة • {$dur}",
+                $answered && $duration > 0 => "مكالمة {$kind} واردة • {$dur}",
+                $answered => "مكالمة {$kind} واردة",
                 default => "مكالمة {$kind} فائتة",
             };
 
@@ -379,6 +474,15 @@ class CrmCallController extends Controller
                 'message_type' => 'call',
                 'direction' => $direction,
                 'status' => \App\Models\WhatsAppMessage::STATUS_DELIVERED,
+                'payload' => [
+                    'call' => [
+                        'answered' => $answered,
+                        'duration' => $duration,
+                        'video' => $request->boolean('video'),
+                        'reason' => $reason ?: null,
+                        'answered_elsewhere' => $answeredElsewhere,
+                    ],
+                ],
                 'sent_at' => now(),
                 'delivered_at' => now(),
                 'timestamp' => now(),

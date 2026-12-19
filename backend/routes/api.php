@@ -350,6 +350,7 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/call/mute', [\App\Http\Controllers\Api\CrmCallController::class, 'mute']);
         Route::post('/call/link', [\App\Http\Controllers\Api\CrmCallController::class, 'link']);
         Route::post('/call/ws-ticket', [\App\Http\Controllers\Api\CrmCallController::class, 'wsTicket']);
+        Route::get('/calls/history', [\App\Http\Controllers\Api\CrmCallController::class, 'history']);
 
         // Platform admin (crm_role = 'admin') — full visibility + customer CRUD
         Route::prefix('admin')->group(function () {
