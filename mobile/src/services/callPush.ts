@@ -204,51 +204,203 @@ const MSG_NOTIF_PREFIX = 'msg_';
 // the headless task downloads it once per conversation into the cache dir
 // and hands notifee a file:// largeIcon instead. Failures degrade to the
 // plain icon card — the notification itself never depends on the image.
-const avatarFileFor = async (convId: string, avatarPath?: string): Promise<string | null> => {
+const hashKey = (value: string): string => {
+  let hash = 5381;
+  for (let i = 0; i < value.length; i++) {
+    hash = ((hash << 5) + hash + value.charCodeAt(i)) >>> 0;
+  }
+  return hash.toString(36);
+};
+
+const normalizeTimestamp = (value: any, fallback: number): number => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+};
+
+type PushMessageEntry = {
+  text: string;
+  sender: string;
+  senderJid: string;
+  sessionId: string;
+  timestamp: number;
+  rowId: string;
+};
+
+const truthy = (value: any): boolean => value === true || value === '1' || value === 'true';
+
+const authedImageFileFor = async (cacheKey: string, path: string): Promise<string | null> => {
   try {
-    if (!avatarPath) return null;
     const token = await getStoredToken();
-    if (!token) return null;
-    const dest = `${FileSystemLegacy.cacheDirectory}notif_avatar_${convId}.jpg`;
+    const cacheDir = FileSystemLegacy.cacheDirectory;
+    if (!token || !cacheDir || !path) return null;
+    const dest = `${cacheDir}notif_${cacheKey}.jpg`;
     const info = await FileSystemLegacy.getInfoAsync(dest);
     // Avatars rarely change — a cached copy younger than 24h is fine and
     // keeps the headless render fast on metered connections.
     if (info.exists && (info as any).modificationTime && Date.now() / 1000 - (info as any).modificationTime < 86400) {
       return dest;
     }
-    // avatarPath arrives as «/api/crm/avatar/<id>» while the client baseURL
-    // already ends in «/api» — strip the prefix or the path doubles.
+    // Stored paths arrive as «/api/crm/...» while the client baseURL already
+    // ends in «/api» — strip the prefix or the path doubles.
     const base = String(apiClient.defaults.baseURL || '').replace(/\/$/, '');
-    const rel = avatarPath.startsWith('/api/') ? avatarPath.slice(4) : avatarPath;
-    // streamAvatar authenticates via the «?token=» query param (the same way
-    // in-app <Image> avatars load), not the Authorization header.
+    const rel = path.startsWith('/api/') ? path.slice(4) : path;
+    // The image endpoints authenticate via the «?token=» query param (the
+    // same way in-app <Image> avatars load), not the Authorization header.
     const sep = rel.includes('?') ? '&' : '?';
     const url = `${base}${rel}${sep}token=${encodeURIComponent(token)}`;
-    const res = await FileSystemLegacy.downloadAsync(url, dest, {
+    const tmpDest = `${dest}.download`;
+    try { await FileSystemLegacy.deleteAsync(tmpDest, { idempotent: true }); } catch {}
+    const downloadTask: Promise<any> = FileSystemLegacy.downloadAsync(url, tmpDest, {
       headers: { Accept: 'image/*' },
     });
-    if (res?.status !== 200) {
-      try { await FileSystemLegacy.deleteAsync(dest, { idempotent: true }); } catch {}
+    const outcome: any = await Promise.race([
+      downloadTask.then((res: any) => ({ state: 'done', res })).catch(() => ({ state: 'error' })),
+      new Promise((resolve) => setTimeout(() => resolve({ state: 'timeout' }), 3500)),
+    ]);
+    if (outcome?.state !== 'done') return null;
+    if (outcome.res?.status !== 200) {
+      try { await FileSystemLegacy.deleteAsync(tmpDest, { idempotent: true }); } catch {}
       return null;
     }
+    try { await FileSystemLegacy.deleteAsync(dest, { idempotent: true }); } catch {}
+    await FileSystemLegacy.moveAsync({ from: tmpDest, to: dest });
     return dest;
   } catch {
     return null;
   }
 };
 
+const avatarFileFor = async (convId: string, avatarPath?: string): Promise<string | null> => {
+  if (!avatarPath) return null;
+  return authedImageFileFor(`avatar_${convId}`, avatarPath);
+};
+
+const senderAvatarFileFor = async (entry: PushMessageEntry): Promise<string | null> => {
+  if (!entry.sessionId || !entry.senderJid) return null;
+  const key = hashKey(`${entry.sessionId}|${entry.senderJid}`);
+  const path = `/crm/sender-avatar?session_id=${encodeURIComponent(entry.sessionId)}&jid=${encodeURIComponent(entry.senderJid)}`;
+  return authedImageFileFor(`sender_${key}`, path);
+};
+
+const splitGroupLine = (line: string, fallbackSender: string): { sender: string; text: string } => {
+  const match = /^([^:\n]{1,80}):\s+([\s\S]+)$/.exec(line);
+  if (match) return { sender: match[1].trim(), text: match[2] };
+  return { sender: fallbackSender, text: line };
+};
+
+const parsePushMessages = (d: any, body: string, baseTitle: string, isGroup: boolean): PushMessageEntry[] => {
+  const now = Date.now();
+  const entries: PushMessageEntry[] = [];
+  try {
+    const raw = JSON.parse(String(d?.messages_json || '[]'));
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        const text = String(item?.t ?? '').trim();
+        if (!text) continue;
+        entries.push({
+          text,
+          sender: String(item?.s ?? '').trim(),
+          senderJid: String(item?.j ?? '').trim(),
+          sessionId: String(item?.sid ?? '').trim(),
+          timestamp: normalizeTimestamp(item?.ts, now),
+          rowId: String(item?.id ?? ''),
+        });
+      }
+    }
+  } catch {}
+  if (entries.length) return entries.slice(-6);
+
+  const lines = body.split('\n').map((line) => line.trim()).filter(Boolean).slice(-6);
+  const fallbackSender = String(d?.sender_name || d?.reactor_name || baseTitle).trim();
+  lines.forEach((line, index) => {
+    const parsed = isGroup
+      ? splitGroupLine(line, fallbackSender)
+      : { sender: baseTitle, text: line };
+    entries.push({
+      text: parsed.text,
+      sender: parsed.sender,
+      senderJid: String(d?.sender_jid ?? ''),
+      sessionId: String(d?.session_id ?? ''),
+      timestamp: now - (lines.length - 1 - index) * 1000,
+      rowId: '',
+    });
+  });
+  return entries;
+};
+
+const ensureMessageChannel = async () => {
+  if (!notifee || Platform.OS !== 'android') return;
+  try {
+    await notifee.createChannel({
+      id: MSG_CHANNEL_ID,
+      name: t('رسائل العملاء'),
+      importance: AndroidImportance.HIGH,
+      vibration: true,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  } catch {}
+};
+
 const showMessageNotification = async (d: any) => {
   if (!notifee) return;
+  await ensureMessageChannel();
   const convId = String(d?.conversation_id ?? '');
   const tag = String(d?.tag || `conv_${convId}`);
   const title = String(d?.title || t('رسالة جديدة'));
+  const baseTitle = String(d?.conversation_title || title).trim() || title;
   const body = String(d?.body || '');
   const isReaction = d?.type === 'msg.reaction';
-  const largeIcon = convId ? await avatarFileFor(convId, d?.avatar ? String(d.avatar) : undefined) : null;
-  await notifee.displayNotification({
+  const isGroup = truthy(d?.is_group);
+  const entries = parsePushMessages(d, body, baseTitle, isGroup);
+  const latest = entries[entries.length - 1] || null;
+  const latestSender = String(latest?.sender || d?.sender_name || d?.reactor_name || baseTitle).trim();
+  const latestLine = latest
+    ? (isGroup && latestSender ? `${latestSender}: ${latest.text}` : latest.text)
+    : String(d?.latest_body || body);
+  const collapsedBody = latestLine.length > 240 ? `${latestLine.slice(0, 240)}…` : latestLine;
+
+  const senderFilePromises = new Map<string, Promise<string | null>>();
+  const senderFileFor = (entry: PushMessageEntry): Promise<string | null> => {
+    const key = `${entry.sessionId}|${entry.senderJid}`;
+    if (!entry.sessionId || !entry.senderJid) return Promise.resolve(null);
+    if (!senderFilePromises.has(key)) senderFilePromises.set(key, senderAvatarFileFor(entry));
+    return senderFilePromises.get(key) as Promise<string | null>;
+  };
+  const [largeIcon, senderIcons] = await Promise.all([
+    convId ? avatarFileFor(convId, d?.avatar ? String(d.avatar) : undefined) : Promise.resolve(null),
+    Promise.all(entries.map((entry) => (isGroup ? senderFileFor(entry) : Promise.resolve(null)))),
+  ]);
+
+  const fullText = body.length > 500 ? `${body.slice(0, 500)}…` : body;
+  const latestTimestamp = latest?.timestamp || normalizeTimestamp(d?.message_ts, Date.now());
+  const canUseMessaging = Boolean(convId && entries.length && AndroidStyle?.MESSAGING != null);
+  const messagingStyle = canUseMessaging
+    ? {
+        type: AndroidStyle.MESSAGING,
+        person: { name: t('أنا'), id: String(d?.user_id || 'me') },
+        messages: entries.map((entry, index) => {
+          const senderName = entry.sender || (isGroup ? String(d?.sender_name || d?.reactor_name || baseTitle).trim() : baseTitle);
+          const icon = isGroup ? senderIcons[index] : largeIcon;
+          return {
+            text: entry.text,
+            timestamp: entry.timestamp,
+            person: {
+              name: senderName || baseTitle,
+              id: entry.senderJid || `${convId}:${senderName || baseTitle}`,
+              ...(icon ? { icon } : {}),
+            },
+          };
+        }),
+        title: baseTitle,
+        group: isGroup,
+      }
+    : null;
+
+  const notification = {
     id: `${MSG_NOTIF_PREFIX}${convId || 'misc'}`,
-    title,
-    body: body.length > 500 ? `${body.slice(0, 500)}…` : body,
+    title: baseTitle,
+    body: collapsedBody,
     data: {
       type: isReaction ? 'msg.reaction' : 'msg.incoming',
       conversation_id: convId,
@@ -257,18 +409,16 @@ const showMessageNotification = async (d: any) => {
     android: {
       channelId: MSG_CHANNEL_ID,
       tag: convId ? tag : undefined,
+      category: AndroidCategory?.MESSAGE,
       smallIcon: 'notification_icon',
       color: '#00A884',
       autoCancel: true,
       number: Number(d?.count) || undefined,
-      timestamp: Date.now(),
+      timestamp: latestTimestamp,
       showTimestamp: true,
       // WhatsApp-look: round contact photo on the right, lines expand below.
       ...(largeIcon ? { largeIcon, circularLargeIcon: true } : {}),
-      style:
-        AndroidStyle != null
-          ? { type: AndroidStyle.BIGTEXT, text: body.length > 500 ? `${body.slice(0, 500)}…` : body }
-          : undefined,
+      style: messagingStyle || (AndroidStyle != null ? { type: AndroidStyle.BIGTEXT, text: fullText } : undefined),
       pressAction: { id: 'default', launchActivity: 'default' },
       actions: convId
         ? [
@@ -282,7 +432,20 @@ const showMessageNotification = async (d: any) => {
           ]
         : undefined,
     },
-  });
+  };
+  try {
+    await notifee.displayNotification(notification);
+  } catch {
+    try {
+      await notifee.displayNotification({
+        ...notification,
+        android: {
+          ...notification.android,
+          style: AndroidStyle != null ? { type: AndroidStyle.BIGTEXT, text: fullText } : undefined,
+        },
+      });
+    } catch {}
+  }
 };
 
 const MSG_NOTIF_ID = (convId: string | number) => `${MSG_NOTIF_PREFIX}${convId}`;
@@ -401,17 +564,31 @@ const handleCallPushData = async (d: any) => {
 
 // Data-only FCM in background/killed state lands in this expo-notifications
 // task. Foreground calls ride the realtime WS instead (CallScreen pops directly).
+const extractTaskPayload = (raw: any): any => {
+  let payload = raw?.notification?.data ?? raw;
+  // Android serializes the whole RemoteMessage first and nests the FCM data
+  // map one level deeper: raw.data.{type,conversation_id,...}. Missing this
+  // unwrap leaves the task staring at {collapseKey,sentTime,...} only.
+  if (payload?.data && typeof payload.data === 'object') {
+    const inner = payload.data;
+    if (inner.type || inner.dataString) payload = inner;
+  }
+  // expo-notifications also copies the FCM `body` key into dataString. Ours is
+  // human text, so only trust it when it is valid JSON carrying the push type.
+  if (!payload?.type && typeof payload?.dataString === 'string') {
+    try {
+      const parsed = JSON.parse(payload.dataString);
+      if (parsed && typeof parsed === 'object') payload = parsed;
+    } catch {}
+  }
+  return payload;
+};
+
 if (Platform.OS === 'android') {
   try {
     TaskManager.defineTask(BG_TASK, async ({ data, error }: any) => {
       if (error) return;
-      // Headless payloads arrive as {dataString: '<json>'}; foreground
-      // deliveries carry notification.data instead — handle both.
-      let payload = data?.notification?.data ?? data;
-      if (typeof payload?.dataString === 'string') {
-        try { payload = JSON.parse(payload.dataString); } catch {}
-      }
-      await handleCallPushData(payload);
+      await handleCallPushData(extractTaskPayload(data));
     });
     Notifications.registerTaskAsync(BG_TASK).catch(() => {});
   } catch {}

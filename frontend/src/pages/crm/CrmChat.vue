@@ -1087,6 +1087,23 @@
           </div>
 
           <template v-else>
+          <!-- Pending scheduled messages — the scheduling "status" of this chat,
+               always visible above the composer like the mobile app's «مجدولة حالياً» -->
+          <div
+            v-if="scheduledPending.length"
+            @click="scheduleVisible = true"
+            class="mb-2 flex items-center gap-2 bg-[var(--wa-surface)] border-r-2 border-sky-400 rounded-xl px-3 py-2 cursor-pointer hover:bg-[var(--wa-surface-alt)] transition-colors"
+            :title="$tl('عرض الرسائل المجدولة')"
+          >
+            <div class="w-8 h-8 rounded-lg bg-sky-400/10 text-sky-300 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-[11px] font-bold text-sky-300">{{ $tl('رسائل مجدولة') }} ({{ scheduledPending.length }})</p>
+              <p class="text-xs text-[var(--wa-text-sub)] truncate">{{ scheduledPending[0].body }} — {{ formatScheduledAt(scheduledPending[0].send_at) }}</p>
+            </div>
+            <svg class="w-4 h-4 text-[var(--wa-meta)] shrink-0 rtl:-scale-x-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+          </div>
           <div v-if="editingMsg" class="mb-2 flex items-center gap-2 bg-[var(--wa-surface)] border-r-2 border-amber-400 rounded-xl px-3 py-2">
             <div class="w-8 h-8 rounded-lg bg-amber-400/10 text-amber-300 flex items-center justify-center shrink-0">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
@@ -1135,8 +1152,10 @@
             </div>
           </div>
 
-          <!-- Normal Message Input Mode -->
-          <div v-else class="flex items-end gap-2">
+          <!-- Normal Message Input Mode — dir pinned RTL so the composer keeps
+               the Arabic arrangement (icons right, send left) even when the UI
+               language is English; agents type Arabic regardless. -->
+          <div v-else class="flex items-end gap-2" dir="rtl">
             <!-- Unified composer: the bordered box IS the input — attach/emoji
                  live inside it so the typing area runs edge to edge -->
             <div class="flex-1 flex items-end gap-1 bg-[var(--wa-hairline)] rounded-lg px-2 border border-transparent focus-within:border-[#00a884]/40">
@@ -1243,11 +1262,27 @@
               @input="onTypingInput"
               @keydown.enter.exact.prevent="onComposerEnter"
               @paste="handlePaste"
+              dir="auto"
               :placeholder="$tl('اكتب رسالة... (Enter للإرسال)')"
               rows="1"
               class="flex-1 min-w-0 bg-transparent py-2.5 px-1 text-sm text-[var(--wa-text)] placeholder-[var(--wa-text-sub)] focus:outline-none resize-none max-h-32"
             ></textarea>
             </div>
+
+            <!-- Schedule-this-message clock — appears next to the send button while
+                 typing, exactly like the mobile app's composer shortcut -->
+            <button
+              v-if="messageText.trim()"
+              @click="scheduleVisible = true"
+              class="relative p-2.5 text-[var(--wa-text-sub)] hover:text-sky-400 rounded-full hover:bg-[var(--wa-hairline)] transition-colors shrink-0"
+              :title="$tl('جدولة هذه الرسالة بدلاً من إرسالها الآن')"
+            >
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span
+                v-if="scheduledPending.length"
+                class="absolute -top-0.5 -end-0.5 min-w-[16px] h-4 px-0.5 rounded-full bg-sky-500 text-white text-[9px] font-black flex items-center justify-center"
+              >{{ scheduledPending.length }}</span>
+            </button>
 
             <!-- Record Voice Note Button (when text is empty) -->
             <button
@@ -2521,8 +2556,8 @@
       v-if="scheduleVisible && activeConv"
       :conversation-id="activeConv.id"
       :composer-text="messageText"
-      @close="scheduleVisible = false"
-      @consume-composer="messageText = ''"
+      @close="scheduleVisible = false; loadScheduledPending(activeConv?.id)"
+      @consume-composer="messageText = ''; loadScheduledPending(activeConv?.id)"
     />
     <StatusViewerModal
       v-if="statusQuoteViewer"
@@ -2798,7 +2833,23 @@ const hasNewerMessages = ref(false); // true while browsing a jumped mid-history
 const loadingNewer = ref(false);
 const showDateJump = ref(false);
 const showHeaderMenu = ref(false);
+const scheduledPending = ref([]);
 const jumpDate = ref('');
+
+// Pending scheduled messages for the open conversation — feeds the composer
+// strip + the badge on the schedule clock.
+const loadScheduledPending = async (convId) => {
+  if (!convId) { scheduledPending.value = []; return; }
+  try {
+    const res = await crm.listScheduledMessages(convId);
+    if (res?.success) {
+      scheduledPending.value = (res.scheduled || []).slice().sort((a, b) => String(a.send_at).localeCompare(String(b.send_at)));
+    }
+  } catch { scheduledPending.value = []; }
+};
+const formatScheduledAt = (v) => v
+  ? new Date(String(v).replace(' ', 'T')).toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  : '';
 const todayStr = new Date().toISOString().slice(0, 10);
 let olderScrollLock = 0;
 let newerScrollLock = 0;
@@ -3306,6 +3357,8 @@ const selectConversation = async (conv) => {
   closeConvSearch();
   notesCount.value = 0;
   crm.getNotes(conv.id).then((r) => { if (activeConv.value?.id === conv.id && r?.success) notesCount.value = r.notes?.length || 0; }).catch(() => {});
+  scheduledPending.value = [];
+  void loadScheduledPending(conv.id);
   sendSessionId.value = conv.session_id;
   // Keep the open chat in the URL so a page refresh restores it.
   if (String(route.query.id) !== String(conv.id)) {

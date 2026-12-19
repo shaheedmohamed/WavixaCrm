@@ -20,6 +20,7 @@ class ExpoPushService
     public static function notifyIncoming(int $userId, string $title, string $body, array $data = []): void
     {
         try {
+            $originalBody = $body;
             $user = \App\Models\User::find($userId);
             $tokenRows = collect($user?->expo_push_tokens ?? [])
                 ->filter(fn ($t) => ! empty($t['token'] ?? null))
@@ -110,20 +111,97 @@ class ExpoPushService
                 }
             }
             $data['user_id'] = (string) $userId;
+            $data['conversation_title'] ??= $title;
+            $data['latest_body'] ??= mb_substr($originalBody, 0, 240);
             $tag = null;
             $count = 1;
             if ($convId > 0) {
                 $tag = 'conv_' . $convId;
                 try {
                     $key = self::bufferKey($userId, $convId);
-                    $lines = Cache::get($key, []);
-                    if (!in_array($body, $lines, true)) {
-                        $lines[] = $body;
+                    $nowMs = (int) floor(microtime(true) * 1000);
+                    $entries = [];
+                    foreach (Cache::get($key, []) as $line) {
+                        if (is_array($line) && isset($line['t'])) {
+                            $entries[] = [
+                                't' => mb_substr((string) $line['t'], 0, 180),
+                                's' => mb_substr((string) ($line['s'] ?? ''), 0, 60),
+                                'j' => (string) ($line['j'] ?? ''),
+                                'sid' => (string) ($line['sid'] ?? ''),
+                                'ts' => (int) ($line['ts'] ?? $nowMs),
+                                'id' => (string) ($line['id'] ?? ''),
+                            ];
+                        } elseif (is_string($line) && $line !== '') {
+                            $legacyText = mb_substr($line, 0, 180);
+                            $legacySender = '';
+                            if (($data['is_group'] ?? '') && preg_match('/^([^:\n]{1,80}):\s+(.+)$/u', $legacyText, $legacyMatch)) {
+                                $legacySender = trim($legacyMatch[1]);
+                                $legacyText = $legacyMatch[2];
+                            }
+                            $entries[] = ['t' => $legacyText, 's' => mb_substr($legacySender, 0, 60), 'j' => '', 'sid' => '', 'ts' => $nowMs, 'id' => ''];
+                        }
                     }
-                    $lines = array_slice($lines, -6);
-                    Cache::put($key, $lines, now()->addMinutes(30));
-                    $count = count($lines);
-                    $body = implode("\n", $lines);
+
+                    $senderName = trim((string) ($data['sender_name'] ?? ''));
+                    $entryText = $body;
+                    if ($senderName !== '' && str_starts_with($entryText, $senderName . ': ')) {
+                        $entryText = mb_substr($entryText, mb_strlen($senderName) + 2);
+                    }
+                    $rowId = (string) ($data['message_row_id'] ?? '');
+                    $duplicate = false;
+                    foreach ($entries as $entry) {
+                        if ($rowId !== '' && ($entry['id'] ?? '') === $rowId) {
+                            $duplicate = true;
+                            break;
+                        }
+                        if ($rowId === '' && ($entry['t'] ?? '') === $entryText && ($entry['s'] ?? '') === $senderName && $nowMs - (int) ($entry['ts'] ?? 0) < 1500) {
+                            $duplicate = true;
+                            break;
+                        }
+                    }
+                    if (!$duplicate) {
+                        $entries[] = [
+                            't' => mb_substr($entryText, 0, 180),
+                            's' => mb_substr($senderName, 0, 60),
+                            'j' => (string) ($data['sender_jid'] ?? ''),
+                            'sid' => (string) ($data['session_id'] ?? ''),
+                            'ts' => (int) ($data['message_ts'] ?? $nowMs),
+                            'id' => $rowId,
+                        ];
+                    }
+                    $entries = array_slice($entries, -6);
+                    Cache::put($key, $entries, now()->addMinutes(30));
+                    $count = count($entries);
+                    $formatBufferedBody = fn ($list) => implode("\n", array_map(
+                        fn ($entry) => (($entry['s'] ?? '') !== '' ? $entry['s'] . ': ' : '') . ($entry['t'] ?? ''),
+                        $list
+                    ));
+                    $body = $formatBufferedBody($entries);
+                    while (strlen($body) > 1200 && count($entries) > 1) {
+                        array_shift($entries);
+                        $body = $formatBufferedBody($entries);
+                    }
+
+                    $messagesJson = '[]';
+                    foreach ([110, 80, 55] as $maxLen) {
+                        $wireEntries = array_map(function ($entry) use ($maxLen) {
+                            return array_filter([
+                                't' => mb_substr((string) ($entry['t'] ?? ''), 0, $maxLen),
+                                's' => mb_substr((string) ($entry['s'] ?? ''), 0, 60),
+                                'j' => (string) ($entry['j'] ?? ''),
+                                'sid' => (string) ($entry['sid'] ?? ''),
+                                'ts' => (int) ($entry['ts'] ?? 0),
+                                'id' => (string) ($entry['id'] ?? ''),
+                            ], fn ($value) => $value !== '' && $value !== null);
+                        }, $entries);
+                        $messagesJson = json_encode(array_values($wireEntries), JSON_UNESCAPED_UNICODE) ?: '[]';
+                        if (strlen($messagesJson) <= 1500) break;
+                    }
+                    while (strlen($messagesJson) > 1500 && count($wireEntries) > 1) {
+                        array_shift($wireEntries);
+                        $messagesJson = json_encode(array_values($wireEntries), JSON_UNESCAPED_UNICODE) ?: '[]';
+                    }
+                    $data['messages_json'] = $messagesJson;
                     if ($count > 1) {
                         $title = "{$title} ({$count})";
                     }
@@ -137,18 +215,18 @@ class ExpoPushService
             foreach ($tokenRows as $row) {
                 $token = $row['token'];
 
-                // Rich-render builds (vc >= 52) get DATA-ONLY pushes. This is
+                // Rich-render builds (vc >= 53) get DATA-ONLY pushes. This is
                 // THE linchpin of actionable notifications: a hybrid
                 // `notification`+`data` message is delivered by FCM straight
                 // to the tray when the app is backgrounded/killed and the
                 // data half only arrives on tap — the headless task NEVER
                 // runs, so the rich card (avatar/رد/مقروء/كتم) can never
                 // render. High-priority data-only wakes the process even
-                // when killed — same pipeline WhatsApp itself uses, and the
-                // same one already proven here by incoming calls. Older
-                // builds keep the hybrid: a plain OS card beats silence.
+                // when killed — the same high-priority data channel WhatsApp
+                // itself relies on. Older builds keep the hybrid: a plain OS
+                // card beats silence.
                 $vc = (int) ($row['version_code'] ?? 0);
-                $richCapable = $vc >= 52;
+                $richCapable = $vc >= 53;
                 $msg = [
                     'token' => $token,
                 ];
@@ -181,6 +259,23 @@ class ExpoPushService
                         'default_light_settings' => true,
                     ], fn ($v) => $v !== null);
                 }
+                $wireData = array_merge([
+                    'type' => 'msg.incoming',
+                    'conversation_id' => (string) ($data['conversation_id'] ?? ''),
+                    'user_id' => (string) $userId,
+                    'title' => $title,
+                    'body' => $body,
+                    'tag' => (string) ($tag ?? ''),
+                    'count' => (string) $count,
+                ], $data);
+                if (!$richCapable) {
+                    foreach (['messages_json', 'conversation_title', 'latest_body', 'sender_jid', 'session_id', 'message_ts', 'reactor_name'] as $richOnlyKey) {
+                        unset($wireData[$richOnlyKey]);
+                    }
+                } else {
+                    $wireData['body'] = mb_strcut((string) ($wireData['body'] ?? ''), 0, 350, 'UTF-8');
+                    $wireData['latest_body'] = mb_strcut((string) ($wireData['latest_body'] ?? ''), 0, 320, 'UTF-8');
+                }
                 $msg = array_merge($msg, [
                     'android' => array_filter($androidBlock, fn ($v) => $v !== null),
                     'apns' => [
@@ -188,15 +283,7 @@ class ExpoPushService
                             'aps' => ['sound' => 'default'],
                         ],
                     ],
-                    'data' => array_map('strval', array_merge([
-                        'type' => 'msg.incoming',
-                        'conversation_id' => (string) ($data['conversation_id'] ?? ''),
-                        'user_id' => (string) $userId,
-                        'title' => $title,
-                        'body' => $body,
-                        'tag' => (string) ($tag ?? ''),
-                        'count' => (string) $count,
-                    ], $data)),
+                    'data' => array_map('strval', $wireData),
                 ]);
 
                 try {

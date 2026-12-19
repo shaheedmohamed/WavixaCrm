@@ -1254,7 +1254,13 @@ class WhatsAppWebhookController extends Controller
                                     [
                                         'type' => 'msg.reaction',
                                         'conversation_id' => $conv->id,
+                                        'conversation_title' => $conv->contact_name ?: ($conv->contact_phone ? '+' . $conv->contact_phone : $reactorName),
                                         'chat_jid' => $conv->contact_jid,
+                                        'reactor_name' => $reactorName,
+                                        'sender_name' => $isGroupChat ? $reactorName : '',
+                                        'sender_jid' => (string) $sender,
+                                        'session_id' => (string) $session->id,
+                                        'message_ts' => (string) (now()->getTimestamp() * 1000),
                                         'is_group' => $isGroupChat ? '1' : '',
                                         'avatar' => '/api/crm/avatar/' . $conv->id,
                                     ]
@@ -3177,6 +3183,7 @@ public function messageRevoked(Request $request)
                         // gate only to the visible/audible notification.
                         $isGroupChat = str_ends_with((string) $conversation->contact_jid, '@g.us');
                         $senderName = $isGroupChat ? trim((string) ($incomingMessage->sender_name ?? '')) : '';
+                        $messageTsMs = (($incomingMessage->timestamp ?? null) ? $incomingMessage->timestamp->getTimestamp() : now()->getTimestamp()) * 1000;
                         // WhatsApp-style group lines carry the sender inline —
                         // «أحمد: الرسالة» — otherwise a bundled group burst is
                         // unreadable. The buffer in notifyIncoming accumulates
@@ -3189,9 +3196,13 @@ public function messageRevoked(Request $request)
                                 $uid, $title, $body,
                                 [
                                     'conversation_id' => $conversation->id,
+                                    'conversation_title' => $title,
                                     'chat_jid' => $conversation->contact_jid,
                                     'message_row_id' => $incomingMessage->id,
                                     'sender_name' => $senderName,
+                                    'sender_jid' => (string) ($incomingMessage->from ?? ''),
+                                    'session_id' => (string) $session->id,
+                                    'message_ts' => (string) $messageTsMs,
                                     'is_group' => $isGroupChat ? '1' : '',
                                     'avatar' => '/api/crm/avatar/' . $conversation->id,
                                 ]

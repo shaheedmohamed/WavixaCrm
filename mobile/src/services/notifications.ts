@@ -91,7 +91,7 @@ export const consumeInitialNotificationResponse = async () => {
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
     const data = notification?.request?.content?.data;
-    // Message/reaction/sync pushes are DATA-ONLY since vc52 — the headless
+    // Message/reaction/sync pushes are DATA-ONLY since vc53 — the headless
     // task in callPush.ts owns their rendering in every app state (rich
     // Notifee card with avatar + actions). Letting expo post its own banner
     // on top — it fires here for foreground deliveries — double-notifies.
@@ -206,7 +206,7 @@ const registerTokenOnBackend = async (token: string): Promise<void> => {
       token,
       platform: Platform.OS,
       device_name: Device.deviceName ?? 'mobile',
-      // The backend picks notification style by build — vc >= 7 renders
+      // The backend picks notification style by build — vc >= 53 renders
       // its own actionable Notifee card; older builds get the OS-posted
       // FCM notification.
       version_code: parseInt(String(Application.nativeBuildVersion ?? '0'), 10) || null,

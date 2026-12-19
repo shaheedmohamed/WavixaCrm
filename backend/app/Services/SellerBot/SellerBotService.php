@@ -720,7 +720,14 @@ class SellerBotService
                 $settings->user_id,
                 '🔔 متابعة مطلوبة — البياع',
                 ($conversation->contact_name ?: $conversation->contact_phone ?: 'عميل') . ': ' . mb_substr($summary, 0, 100),
-                ['conversation_id' => $conversation->id, 'chat_jid' => $conversation->contact_jid]
+                [
+                    'conversation_id' => $conversation->id,
+                    'conversation_title' => $conversation->contact_name ?: ($conversation->contact_phone ? '+' . $conversation->contact_phone : 'عميل'),
+                    'chat_jid' => $conversation->contact_jid,
+                    'session_id' => (string) ($conversation->session_id ?? ''),
+                    'message_ts' => (string) (now()->getTimestamp() * 1000),
+                    'avatar' => '/api/crm/avatar/' . $conversation->id,
+                ]
             );
         } catch (\Throwable $e) {
             Log::debug('SellerBot handoff push failed: ' . $e->getMessage());
@@ -1462,7 +1469,14 @@ class SellerBotService
                 $settings->user_id,
                 '🛒 طلب جديد مؤكد — البياع',
                 ($order->customer_name ?: $order->customer_phone ?: 'عميل') . ' — ' . $this->money($order->total, $order->currency),
-                ['conversation_id' => $conversation->id, 'chat_jid' => $conversation->contact_jid]
+                [
+                    'conversation_id' => $conversation->id,
+                    'conversation_title' => $conversation->contact_name ?: ($conversation->contact_phone ? '+' . $conversation->contact_phone : 'عميل'),
+                    'chat_jid' => $conversation->contact_jid,
+                    'session_id' => (string) ($conversation->session_id ?? ''),
+                    'message_ts' => (string) (now()->getTimestamp() * 1000),
+                    'avatar' => '/api/crm/avatar/' . $conversation->id,
+                ]
             );
         } catch (\Throwable $e) {
             Log::debug('SellerBot owner push failed: ' . $e->getMessage());

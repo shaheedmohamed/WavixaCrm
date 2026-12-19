@@ -169,75 +169,92 @@ refs inside useEffect only.
 ## Rich WhatsApp-style notifications — data-only FCM pipeline (2026-12-19)
 
 Owner complaint: notifications looked nothing like WhatsApp — no avatars,
-no group sender names, no reaction notifications, and the رد/مقروء action
-buttons never appeared at all.
+no group sender names/icons, no reaction notifications, and the رد/مقروء/كتم
+action buttons never appeared at all.
 
-**Root cause — hybrid pushes can NEVER render rich cards.** FCM delivers a
-`notification`+`data` (hybrid) message straight to the tray when the app is
-backgrounded/killed; the data half only arrives on tap. The headless task
-that renders the Notifee card never ran. The pre-v52 design assumed the
-opposite («alive → data lands in the headless task which cancels the OS
-copy») — true only for the rare already-running background case, so users
-always saw the plain OS card.
+**Fatal native packaging root cause.** The published v52 APK contained the
+rich-notification JS but ZERO native classes for `@notifee/react-native` or
+`expo-task-manager`: `mobile/package.json` still carried the temporary
+`expo.autolinking.exclude` workaround from commit `e223c41`. That workaround
+must NEVER return. Lazy `require()` in `callPush.ts` is the correct backwards
+compatibility guard for old binaries; autolinking exclusion makes the feature
+dead code in every new binary. v52 is therefore a native-broken build and the
+server must never send it data-only visible pushes.
 
-**The fix — data-only for capable builds.** `ExpoPushService::notifyIncoming`
-shapes the payload per-token by stored `version_code` (token registration
-already records it): vc >= 52 → data-only high-priority (+`direct_boot_ok`),
-older → legacy hybrid. CRITICAL: `android.notification` must ALSO be omitted
-for rich builds — its presence alone makes FCM treat the push as a
-notification message. Verified against the native source:
-`expo-notifications`' `FirebaseMessagingDelegate.onMessageReceived` runs
-`runTaskManagerTasks` for EVERY data message in EVERY app state (foreground
-included) — so the headless task owns rendering universally. Incoming calls
-already proved the data-only wake-up path on the fleet.
+**Three delivery/registration traps, all real:**
+1. Hybrid pushes can never render rich cards. FCM delivers a
+   `notification`+`data` message straight to the tray when the app is
+   backgrounded/killed; the data half only arrives on tap and the headless
+   task never runs.
+2. Headless task registration must happen in the entry file. Expo Router does
+   not load `_layout.tsx` when the OS cold-starts the app for a background
+   task. `mobile/index.js` side-effect-imports `./src/services/callPush`
+   BEFORE `expo-router/entry`, and `package.json → main` points at it. Do not
+   move `TaskManager.defineTask` back behind a screen/layout import.
+3. Expo's task payload is nested. In JS the task's `data` is the serialized
+   Android RemoteMessage; the actual FCM data map is one level deeper at
+   `data.data`. `dataString` is only Expo copying the FCM `body` key — ours is
+   human text, not JSON — so never parse it blindly. Use/keep
+   `extractTaskPayload` in `callPush.ts`; missing this unwrap makes even a
+   perfectly registered headless task receive no `type` and silently do
+   nothing.
 
-**Mobile rendering (callPush.ts).** `showMessageNotification` builds the
-rich card: circular contact avatar as `largeIcon`, BIGTEXT style for
-multi-line buffered bodies, actions رد/مقروء/كتم. Avatar pipeline:
-`/api/crm/avatar/<id>` authenticates via `?token=` QUERY PARAM (not the
-Authorization header — burned once here) and the client baseURL already
-ends in `/api`, so the leading `/api` must be stripped from the stored
-path. The headless task downloads the avatar once per conv into
-`cacheDirectory/notif_avatar_<id>.jpg` (24h cache, deleted on non-200 so a
-failed fetch never poison-caches). Foreground: the expo
-`setNotificationHandler` in notifications.ts returns SILENT for
-`msg.incoming/msg.reaction/msg.sync` — without that, foreground deliveries
-double-render (expo banner + Notifee card). On-screen conversation stays
-silent in the task too (in-chat tone covers it).
+**Server shaping (`ExpoPushService::notifyIncoming`).** Tokens already store
+`version_code`; vc >= 53 gets DATA-ONLY high-priority pushes with
+`direct_boot_ok`, older builds keep the legacy hybrid. CRITICAL: omit BOTH
+top-level `notification` and `android.notification` for rich builds — either
+one makes FCM treat the push as tray-direct. The gate is exactly 53 because
+v52 lacks the native modules. Rich payloads carry structured buffered lines
+in `messages_json` (`t` text, `s` sender, `j` sender jid, `sid` session id,
+`ts` ms timestamp, `id` message row id) plus `conversation_title` and
+`latest_body`. The server cache keeps the last 6 entries per user+conv for
+30min, dedupes by row id, migrates legacy string lines, strips the rich-only
+keys for legacy recipients, and byte-caps the payload (FCM is 4KB). The
+invisible `msg.sync` sibling still runs before the mute gate so muted chats
+download like WhatsApp while staying silent.
+
+**Mobile rendering (`callPush.ts`).** `showMessageNotification` posts a real
+Android `MessagingStyle` card (not just BIGTEXT): per-sender lines/persons,
+group conversation title, circular contact/group `largeIcon`, actions
+رد/مقروء/كتم, timestamp of the latest message. It creates/uses channel
+`wavixa_messages_v4` headlessly and falls back to BIGTEXT if rich validation
+ever throws — a notification may degrade, never vanish. Avatar pipeline:
+`/api/crm/avatar/<id>` and `/api/crm/sender-avatar?session_id=&jid=` both
+authenticate via `?token=` QUERY PARAM (not Authorization); client baseURL
+already ends in `/api`, so strip that prefix from stored `/api/...` paths.
+The headless task downloads images into `cacheDirectory/notif_*.jpg` (24h
+cache, atomic tmp→final move, 3.5s cap) because Notifee/Fresco cannot attach
+the bearer token. Foreground: the expo `setNotificationHandler` in
+notifications.ts returns SILENT for `msg.incoming/msg.reaction/msg.sync` or
+foreground deliveries double-render. On-screen conversation stays silent in
+the task too (in-chat tone covers it).
 
 **Buttons — each verified against its endpoint.**
 - رد → POST `/crm/messages/send` {conversation_id, message} — apiClient
   self-hydrates the token from AsyncStorage even headless.
 - مقروء → GET `/crm/conversations/<id>/messages?limit=1` non-peek zeroes unread.
-- كتم → POST `/crm/conversations/<id>/mute` {muted:true, until:+8h} +
-  local `chatPrefs.mute` mirror. Server-side mute gate then suppresses
-  future visible pushes while msg.sync keeps the thread fresh.
+- كتم → POST `/crm/conversations/<id>/mute` {muted:true, until:+8h} + local
+  `chatPrefs.mute` mirror. Server-side mute gate then suppresses future
+  visible pushes while msg.sync keeps the thread fresh.
 Both `onBackgroundEvent` AND `onForegroundEvent` handle ACTION_PRESS —
 foreground taps never reach the background handler.
 
-**Group sender names.** The webhook prefixes push bodies server-side
-(`sender: text` from `whatsapp_messages.sender_name`) BEFORE
-notifyIncoming's line buffering, so every bundled line keeps its own
-sender. Payload also carries `sender_name/is_group/avatar/user_id`.
+**Group senders + reactions.** Incoming group webhooks pass the real
+`sender_name`, `sender_jid`, `session_id`, and message timestamp; the server
+no longer relies on lossy «sender: text» strings for rich builds. Group member
+icons resolve lazily through `/crm/sender-avatar` (LID/phone normalization
+lives there). `messageReaction` pushes non-empty reactions on MY outgoing
+messages to owner + assigned agent (`type=msg.reaction`, same conv tag) and
+reactions on MY status to the owner without conversation actions. Un-reacts
+and own-device echoes stay silent.
 
-**Reaction notifications (new).** `messageReaction` webhook now pushes:
-- non-empty reaction on MY outgoing message → owner + assigned agent,
-  «<name> — <group>: تفاعل <emoji> مع: <excerpt>», type=`msg.reaction`,
-  same conv tag so it bundles with the chat's card.
-- reaction on MY status → owner only, «تفاعل <emoji> مع حالتك», no
-  conversation_id (card renders without actions).
-Un-reacts and own-device echoes stay silent; mute gate applies via the
-normal notifyIncoming path.
-
-**Version alignment warning.** The vc>=52 gate assumes the next published
-APK is v52+ with this JS inside. If a build ever ships rich-rendering JS
-with a LOWER vc than the gate, its users get plain hybrid cards; if the
-gate were lowered below a build lacking foreground rendering, foreground
-users would lose notifications entirely. Keep the gate == the first build
-containing this pipeline.
-
-The media-outbox system + this notification overhaul are both pending the
-next APK — do not publish without an explicit «ارفع».
+**Build/version warning.** The first valid rich build is vc 53. A manual
+incremental `assembleRelease` once produced native-fixed APK bytes embedding
+the OLD v52 JS bundle — packaging can consume stale generated assets. Never
+publish manual artifacts; the only allowed flow is
+`mobile/scripts/release-apk.sh`, whose pre-build cleanup + embedded-bundle
+sha freshness gate exists precisely for this race. Do not build or publish
+without the owner's explicit «ارفع».
 
 ## Mobile offline parity — localDb (expo-sqlite) under chatCache (2026-12-16)
 

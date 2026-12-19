@@ -62,6 +62,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import crm from '@/services/crm';
+import { dateLocale } from '@/i18n';
 
 const props = defineProps({
   conversationId: { type: [Number, String], required: true },
@@ -86,7 +87,7 @@ const toApiDate = (d) => {
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
-const formatAt = (v) => v ? new Date(v).toLocaleString('ar-EG') : '';
+const formatAt = (v) => v ? new Date(String(v).replace(' ', 'T')).toLocaleString(dateLocale()) : '';
 const load = async () => {
   loading.value = true;
   try {
