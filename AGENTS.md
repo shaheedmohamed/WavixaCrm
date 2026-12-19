@@ -917,6 +917,17 @@ peer-resolve re-notify at bridge.js ~line 825). Dedupe at all three layers:
 Restart `wavixa-callbridge.service` + `wavixa-callbridge@<phone>.service`
 after touching bridge.js — each runs its own Puppeteer WA session.
 
+**UPDATE 2026-12-20 — calls now ride the engine, not the bridge.** The
+Puppeteer bridge services are stopped+disabled; offers/state come from
+`@zapo-js/voip` inside whatsapp-engine (`src/voip/WaVoipAdapter.ts`) and hit
+the same `/api/crm/call/event` endpoint in the same shape, so everything
+above (dedupe layers, full-screen push, ring guards) is unchanged. zapo
+itself times out an unanswered ring (~45s), so the bridge's 75s sweeper no
+longer exists server-side — the app's `incomingSince` guard still applies.
+`CrmCallController` pins `callring_user_<uid>` -> session for 30min when the
+ring push fires so an AGENT's state/answer/hangup resolve to the session
+that actually rang, not the fallback default number.
+
 ## Queue worker must be restarted after code changes
 
 `wavixa-crm-queue.service` is a LONG-RUNNING `queue:work` daemon — PHP keeps
