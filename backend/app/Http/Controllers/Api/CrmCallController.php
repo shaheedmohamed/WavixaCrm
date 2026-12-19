@@ -45,6 +45,20 @@ class CrmCallController extends Controller
             $conv = \App\Models\WhatsAppConversation::find($convId);
             if ($conv?->session?->phone_number) return $conv->session->phone_number;
         }
+        // Ring-pinned session: the incoming-call event that pushed to THIS user
+        // remembers which engine session it rang on. Without this an agent (no
+        // session of their own) answering a pharmacy ring resolves to the
+        // fallback default number — the state/answer/hangup hit the wrong
+        // session and the call can never be picked up. 30min TTL: it is really
+        // "the session this user most recently had call activity on", which is
+        // also the right choice for their outgoing dials.
+        if ($user) {
+            $pinnedId = Cache::get("callring_user_{$user->id}");
+            if ($pinnedId) {
+                $pinned = WhatsAppSession::find($pinnedId);
+                if ($pinned?->phone_number) return $pinned->phone_number;
+            }
+        }
         $sess = $user ? WhatsAppSession::where('user_id', $user->id)
             ->where('status', 'connected')->latest('connected_at')->first() : null;
         return $sess?->phone_number ?: '201024520482';
@@ -375,6 +389,7 @@ class CrmCallController extends Controller
             [$conv, $targets] = $this->callTargets($session, $peer);
             $caller = $conv?->contact_name ?: "+{$peer}";
             foreach ($targets as $uid) {
+                Cache::put("callring_user_{$uid}", $session->id, now()->addMinutes(30));
                 \App\Services\ExpoPushService::sendDataPush($uid, [
                     'type' => 'call.incoming',
                     'conversation_id' => $conv?->id,
