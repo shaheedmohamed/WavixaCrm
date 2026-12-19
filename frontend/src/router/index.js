@@ -110,6 +110,9 @@ import CrmAdminAgents from '@/pages/crm/admin/AdminAgents.vue';
 import CrmAdminActivity from '@/pages/crm/admin/AdminActivity.vue';
 import CrmChat from '@/pages/crm/CrmChat.vue';
 import CrmStatuses from '@/pages/crm/CrmStatuses.vue';
+import CrmMediaLibrary from '@/pages/crm/CrmMediaLibrary.vue';
+import CrmStarred from '@/pages/crm/CrmStarred.vue';
+import CrmScheduled from '@/pages/crm/CrmScheduled.vue';
 import CrmAutoReply from '@/pages/crm/CrmAutoReply.vue';
 import CrmApiKeys from '@/pages/crm/CrmApiKeys.vue';
 import CrmPricing from '@/pages/crm/CrmPricing.vue';
@@ -649,6 +652,24 @@ const routes = [
         path: 'statuses',
         name: 'CrmStatuses',
         component: CrmStatuses,
+        meta: { isCrm: true },
+      },
+      {
+        path: 'media-library',
+        name: 'CrmMediaLibrary',
+        component: CrmMediaLibrary,
+        meta: { isCrm: true },
+      },
+      {
+        path: 'starred',
+        name: 'CrmStarred',
+        component: CrmStarred,
+        meta: { isCrm: true },
+      },
+      {
+        path: 'scheduled',
+        name: 'CrmScheduled',
+        component: CrmScheduled,
         meta: { isCrm: true },
       },
       {

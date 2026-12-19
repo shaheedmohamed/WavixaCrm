@@ -5883,13 +5883,20 @@ onMounted(async () => {
   // reopen that conversation — fall back to a direct fetch when it is past
   // the first page of the list.
   if (route.query.id) {
+    const jumpToFocus = () => {
+      if (!route.query.focus) return;
+      const focusId = route.query.focus;
+      // The row is usually outside the first window — scrollToMessage pulls
+      // an around_id window and highlights it.
+      setTimeout(() => scrollToMessage(focusId), 350);
+    };
     const conv = conversations.value.find((c) => String(c.id) === String(route.query.id));
     if (conv) {
-      selectConversation(conv);
+      selectConversation(conv).then(jumpToFocus);
     } else {
       try {
         const r = await crm.getMessages(route.query.id, { limit: 1 });
-        if (r.success && r.conversation) await selectConversation(r.conversation);
+        if (r.success && r.conversation) await selectConversation(r.conversation).then(jumpToFocus);
       } catch {}
     }
   }

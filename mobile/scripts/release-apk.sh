@@ -58,6 +58,19 @@ if [[ ! -f "$KEYSTORE_APP" ]]; then
   fi
 fi
 
+# Stale-output race guard (burned 2026-12-19, owner-reported): with
+# org.gradle.parallel=true the APK packaging tasks can consume LEFTOVER
+# artifacts from the previous build while the fresh JS bundle is still being
+# written — the result is a franken-APK stamped with the new versionCode but
+# containing the OLD bundle. Worse, those outputs appear mid-build, so any
+# copy/publish step runs against bytes that predate this build entirely.
+# Deleting the outputs + generated bundle first makes that race impossible
+# to win silently — packaging either waits for the fresh bundle or fails the
+# build loudly, never ships stale bits.
+rm -rf "$ANDROID/app/build/outputs/apk" \
+       "$ANDROID/app/build/generated/assets/react/release"
+BUILD_STARTED_AT=$(date +%s)
+
 echo "==> Building v$VN (vc $VC)…"
 cd "$ANDROID"
 ./gradlew --quiet assembleRelease
@@ -67,8 +80,31 @@ ARM64_APK="$OUT_DIR/app-arm64-v8a-release.apk"
 ARMV7_APK="$OUT_DIR/app-armeabi-v7a-release.apk"
 [[ -f "$SRC_APK" ]] || { echo "Build output missing: $SRC_APK" >&2; exit 1; }
 
+# Freshness verification gate — the publish step must never fire on bytes
+# the current build did not produce. Two independent proofs:
+#   1. the bundle embedded in the APK hashes EXACTLY like the bundle the
+#      build just wrote to disk (catches stale-input packaging), and
+#   2. both artifacts were written after this script started (catches any
+#      leftover-file scenario the cleanup above might have missed).
+BUNDLE_FILE="$ANDROID/app/build/generated/assets/react/release/index.android.bundle"
+[[ -f "$BUNDLE_FILE" ]] || { echo "FATAL: fresh JS bundle missing after build" >&2; exit 1; }
+[[ $(stat -c %Y "$BUNDLE_FILE") -ge $((BUILD_STARTED_AT - 5)) ]] \
+  || { echo "FATAL: JS bundle predates this build — refusing to publish stale output" >&2; exit 1; }
+[[ $(stat -c %Y "$SRC_APK") -ge $((BUILD_STARTED_AT - 5)) ]] \
+  || { echo "FATAL: APK output predates this build — refusing to publish stale output" >&2; exit 1; }
+TMPX=$(mktemp -d)
+( cd "$TMPX" && unzip -o -q "$SRC_APK" "assets/index.android.bundle" )
+EMBEDDED_SHA=$(sha256sum "$TMPX/assets/index.android.bundle" | cut -d' ' -f1)
+DISK_SHA=$(sha256sum "$BUNDLE_FILE" | cut -d' ' -f1)
+rm -rf "$TMPX"
+[[ "$EMBEDDED_SHA" == "$DISK_SHA" ]] \
+  || { echo "FATAL: APK embeds a DIFFERENT JS bundle than this build produced (stale-input race) — refusing to publish" >&2; exit 1; }
+echo "==> freshness gate passed — APK embeds this build's exact bundle"
+
 DEST="$APK_DIR/wavixa-v${VC}-${VN}.apk"
-cp "$SRC_APK" "$DEST"
+# Atomic staging — copy beside the final name then rename, so nginx never
+# serves a half-written file to a device that started downloading early.
+cp "$SRC_APK" "$DEST.tmp" && mv "$DEST.tmp" "$DEST"
 echo "==> APK staged at $DEST"
 
 # ABI splits — staged beside the universal file under the <name>-arm64.apk /
@@ -77,11 +113,13 @@ echo "==> APK staged at $DEST"
 # Old versions' splits are dropped so only the current release keeps siblings.
 rm -f "$APK_DIR"/wavixa-v*-*-arm64.apk "$APK_DIR"/wavixa-v*-*-armv7.apk
 if [[ -f "$ARM64_APK" ]]; then
-  cp "$ARM64_APK" "$APK_DIR/wavixa-v${VC}-${VN}-arm64.apk"
+  cp "$ARM64_APK" "$APK_DIR/wavixa-v${VC}-${VN}-arm64.apk.tmp" \
+    && mv "$APK_DIR/wavixa-v${VC}-${VN}-arm64.apk.tmp" "$APK_DIR/wavixa-v${VC}-${VN}-arm64.apk"
   echo "==> arm64 APK staged at $APK_DIR/wavixa-v${VC}-${VN}-arm64.apk"
 fi
 if [[ -f "$ARMV7_APK" ]]; then
-  cp "$ARMV7_APK" "$APK_DIR/wavixa-v${VC}-${VN}-armv7.apk"
+  cp "$ARMV7_APK" "$APK_DIR/wavixa-v${VC}-${VN}-armv7.apk.tmp" \
+    && mv "$APK_DIR/wavixa-v${VC}-${VN}-armv7.apk.tmp" "$APK_DIR/wavixa-v${VC}-${VN}-armv7.apk"
   echo "==> armv7 APK staged at $APK_DIR/wavixa-v${VC}-${VN}-armv7.apk"
 fi
 

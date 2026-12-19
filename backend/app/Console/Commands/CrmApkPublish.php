@@ -93,8 +93,21 @@ class CrmApkPublish extends Command
         @chmod($dest, 0644);
 
         // Stable always-latest URL: https://crm.wavixa.net/apk/wavixa-latest.apk
-        copy($dest, self::APK_DIR . '/wavixa-latest.apk');
-        copy($dest, self::APK_DIR . '/carebot-latest.apk');
+        // ATOMIC staging — copy() overwrites in place, so for the seconds a
+        // 150MB copy takes, nginx can serve a half-written (truncated,
+        // uninstallable) APK to anyone mid-download. Copy beside the target
+        // and rename() instead: on the same filesystem a rename is atomic,
+        // so every download either gets the whole old file or the whole new
+        // one — never a mix. Burned 2026-12-19 (owner report: update
+        // notification outran the actual upload).
+        foreach (['wavixa-latest.apk', 'carebot-latest.apk'] as $pointer) {
+            $final = self::APK_DIR . '/' . $pointer;
+            $tmp = $final . '.tmp';
+            if (! copy($dest, $tmp) || ! rename($tmp, $final)) {
+                $this->error("Failed to stage {$pointer} atomically");
+                return self::FAILURE;
+            }
+        }
 
         // NOTE: the always-latest pointers stay on the UNIVERSAL build —
         // manual links can't self-select an ABI, and non-arm64 devices (a

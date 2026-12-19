@@ -1284,3 +1284,38 @@ strictly `last_used_at` desc — owner rule: MRU first, favorites do NOT pin):
 Engine internal vhost ports are SWAPPED vs intuition: **8088 = CRM backend,
 8089 = main Wavixa backend** (`wavixa-crm-internal` vs `wavixa-internal`
 nginx configs). Test webhooks against 8088 or you get the main app's 500.
+
+## Stale-APK publish race — notification outran the build (2026-12-19, owner-reported)
+
+**The worst kind of release bug: silent.** Owner reported the update push
+arrived BEFORE the APK finished uploading — investigation found worse: the
+published v50 APK embedded a bundle with NONE of the release's features.
+Root cause chain:
+
+- `org.gradle.parallel=true` + incremental `assembleRelease` — the package
+  tasks consumed LEFTOVER outputs from the previous build while the fresh JS
+  bundle was still being written. The stale outputs APPEAR in
+  `build/outputs/apk/release/` minutes before the real build finishes, and
+  the script copied/published them as-is.
+- Proof pattern: bundle embedded in published APK hashes differently from
+  the build-tree bundle AND lacks the release's feature strings; APK output
+  mtimes predate the bundle's own write completion.
+
+**Hardening now in `release-apk.sh` + `CrmApkPublish`:**
+
+1. Pre-build cleanup — `rm -rf app/build/outputs/apk +
+   app/build/generated/assets/react/release` so no stale artifacts exist for
+   packaging to consume; a race becomes a loud build FAILURE, never a bad
+   publish.
+2. Freshness gate post-build — refuse to publish unless: bundle file mtime
+   AND APK mtime are newer than script start AND the APK-embedded bundle's
+   sha256 EQUALS the build-tree bundle's sha256. Any mismatch aborts before
+   staging.
+3. Atomic staging everywhere — copy to `*.tmp` then `rename()` for the
+   versioned APK, ABI splits, and inside CrmApkPublish for
+   wavixa-latest/carebot-latest pointers. nginx can never serve a
+   half-written binary again (copy() overwrites in place — a 150MB copy
+   leaves seconds of truncated-file exposure).
+4. A botched publish is superseded by bumping to the NEXT versionCode —
+   never republish same vc even with --force: devices that installed the bad
+   build consider same-vc "current" and would never take the fix.
