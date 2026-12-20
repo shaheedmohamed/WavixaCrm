@@ -1631,7 +1631,7 @@ touching ANY CRM frontend styling or text:
   (non-CRM pages) still uses slate/dark navy on purpose — never convert
   files outside src/pages/crm, src/components/crm, CrmLayout.
 
-## v53 (1.0.52) startup-crash incident — 2026-12-20 (IN PROGRESS)
+## v53 (1.0.52) startup-crash incident — 2026-12-20 (RESOLVED in v54)
 
 **Symptom**: instant close on every open, zero `app_release_pings` / zero
 `MOBILE-APP-CRASH` log lines from ANY v53 device — death happens before
@@ -1640,12 +1640,43 @@ pre-JS. v53 is the first release with `@notifee/react-native` +
 `expo-task-manager` native+dex actually linked (v52 had them
 autolink-excluded → dead feature, see e223c41 history).
 
-**Emergency containment DONE**: pulled release row 48 (v53) from
-`app_releases` (backup `/tmp/app_release_48_backup.json`) and repointed
-`/var/www/WavixaCRM/apk/wavixa-latest.apk` back to the v52 binary — the
-fleet stops self-bricking via the mandatory updater; bricked devices must
-manually reinstall from `/apk/wavixa-latest.apk` (now v52, works) until a
-fixed v54+ ships.
+**ROOT CAUSE — proven end-to-end on the crash29 emulator (android-29
+x86_64)**: `androidx.startup.InitializationProvider` →
+`WorkManagerInitializer.create` → Room reflectively instantiates
+`androidx.work.impl.WorkDatabase_Impl`, whose constructor R8 had stripped
+→ `RuntimeException: Failed to create an instance of class
+androidx.work.impl.WorkDatabase.canonicalName` inside the INIT provider,
+before any app code (expo/expo#52173). androidx.work enters the graph via
+`@notifee/react-native` → `androidx.work:work-runtime`; expo-task-manager
+links it too. R8's full-mode stripping of reflection-only constructors is
+the hazard — library consumer-proguard rules did NOT cover it. The exact
+FATAL trace was reproduced on the stock v53 APK (death ~53s after launch
+on the slow software emulator — always wait past that mark when testing).
+
+**Fix**: keep rules in `android/app/proguard-rules.pro` —
+`-keep class * extends androidx.room.RoomDatabase { <init>(); }` and
+`-keep class * extends androidx.work.InputMerger { <init>(); }`.
+**Durable form**: the same rules live in `app.json` under
+`expo-build-properties` → `android.extraProguardRules` (string, appended
+to proguard-rules.pro at prebuild) — the generated `android/` tree is
+gitignored and wiped by prebuild, so the rules MUST live in app.json or
+the next prebuild silently re-bricks the fleet. Verified: v54 x86_64
+split boots clean on the same emulator (ExpoModulesCore AppContext/JSI
+init lines, zero FATAL), apksigner cert SHA-256 matches v52 exactly.
+
+**v54 (1.0.53) PUBLISHED 2026-12-20 ~03:00 CET** (row 49) — first release
+carrying notifee+taskmanager native, the media-outbox hardening
+(fe02966) AND react-native-compressor/nitro native. `wavixa-latest.apk`
+now points at v54, so v53-bricked devices that manually reinstall land
+directly on the fixed build. Emulator lesson: the android-34 image's
+`pm install` dies with a StorageManagerService NPE — use the android-29
+`crash29` AVD for install/launch verification; the universal APK ships
+x86/x86_64 libs precisely so this is possible.
+
+**Emergency containment that was done for v53**: pulled release row 48
+from `app_releases` (backup `/tmp/app_release_48_backup.json`) and
+repointed `/var/www/WavixaCRM/apk/wavixa-latest.apk` back to the v52
+binary.
 
 **Ruled out by static analysis** (all on the published universal APK):
 - guava/eventbus "missing" — FALSE ALARM: classes ARE in the dex, R8-renamed

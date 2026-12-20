@@ -112,7 +112,15 @@
         }
       ],
       "expo-localization",
-      "react-native-compressor"
+      "react-native-compressor",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# v53 startup-crash fix (expo/expo#52173): R8 strips reflectively-instantiated WorkManager/Room constructors - WorkManagerInitializer dies in the INIT provider before any app code.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }"
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {
