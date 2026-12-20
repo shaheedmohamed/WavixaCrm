@@ -1630,3 +1630,30 @@ touching ANY CRM frontend styling or text:
   places — those were mass-converted to wa tokens too. The MAIN platform
   (non-CRM pages) still uses slate/dark navy on purpose — never convert
   files outside src/pages/crm, src/components/crm, CrmLayout.
+
+## v53 (1.0.52) startup-crash incident — 2026-12-20 (IN PROGRESS)
+
+**Symptom**: instant close on every open, zero `app_release_pings` / zero
+`MOBILE-APP-CRASH` log lines from ANY v53 device — death happens before
+React first render (ping fires from UpdateGate mount) — i.e. native,
+pre-JS. v53 is the first release with `@notifee/react-native` +
+`expo-task-manager` native+dex actually linked (v52 had them
+autolink-excluded → dead feature, see e223c41 history).
+
+**Emergency containment DONE**: pulled release row 48 (v53) from
+`app_releases` (backup `/tmp/app_release_48_backup.json`) and repointed
+`/var/www/WavixaCRM/apk/wavixa-latest.apk` back to the v52 binary — the
+fleet stops self-bricking via the mandatory updater; bricked devices must
+manually reinstall from `/apk/wavixa-latest.apk` (now v52, works) until a
+fixed v54+ ships.
+
+**Ruled out by static analysis** (all on the published universal APK):
+- guava/eventbus "missing" — FALSE ALARM: classes ARE in the dex, R8-renamed
+  consistently (`Lyy3` etc. present; mapping.txt shows them kept; the outer
+  MoreExecutors shell got inlined-away consistently). NOT issue #1114.
+- NotifeeInitProvider authority correct; R8 keep rules merged; native .so
+  set IDENTICAL to v52 (34 libs); splits contain both dexes; notifee core
+  provider init path (store context → Notifee.initialize → EventSubscriber
+  Set.add) is trivially safe; dead wrapper methods stripped (no
+  ReactNativeVersion hazard).
+- The ONLY v52↔v53 dex delta is notifee+taskmanager java code.
