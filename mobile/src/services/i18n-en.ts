@@ -1437,6 +1437,9 @@ export const EN: Record<string, string> = {
   'الألوان العادية الفاتحة دائمًا': 'The regular light colors at all times',
   'اختار شكل التطبيق — التبديل بيحصل فورًا في كل الشاشات': 'Pick the app look — switching applies instantly across every screen',
 
+  'جاري تجهيز الملف…': 'Preparing file…',
+  'جاري التجهيز… {}%': 'Preparing… {}%',
+  'جزء {} من {}': 'Part {} of {}',
   'فتح رابط خارجي؟': 'Open external link?',
   'الرابط ده هيفتح في المتصفح بره التطبيق — افتحه بس لو واثق في المصدر': 'This link opens in the browser outside the app — only open it if you trust the source',
   'فتح الرابط': 'Open link',

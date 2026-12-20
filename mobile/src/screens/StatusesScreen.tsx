@@ -394,7 +394,8 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
       caption: string,
       spec: MediaEditSpec | null,
       mentions?: string[],
-      music?: { uri: string; name?: string; mimeType?: string } | null
+      music?: { uri: string; name?: string; mimeType?: string } | null,
+      segment?: { group: string; index: number; count: number }
     ) => {
       statusOutbox.submit({
         kind: m.type === 'video' ? 'video' : 'image',
@@ -404,6 +405,9 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
         privacy,
         mentions,
         music: music ?? undefined,
+        segmentGroup: segment?.group,
+        segmentIndex: segment?.index,
+        segmentCount: segment?.count,
       });
     },
     [privacy]
@@ -436,14 +440,20 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
       const len = Math.max(0, end - start);
       if (m.type === 'video' && len > STATUS_VIDEO_LIMIT) {
         const segs = Math.ceil(len / STATUS_VIDEO_LIMIT);
+        const group = `sg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         for (let i = 0; i < segs; i++) {
           // Mentions + music ride only the first segment — mentioning
           // in every 30s chunk would spam each contact's DM alert.
           postOneStatus(m, i === 0 ? caption.trim() : '', {
             ...(editSpec ?? {}),
+            // The server only treats trimEnd as a cut when it knows the
+            // source duration. An UNEDITED long video arrives with spec=null,
+            // so without injecting duration segment 0 was posted full-length.
+            duration: Number(dur.toFixed(2)),
             trimStart: start + i * STATUS_VIDEO_LIMIT,
             trimEnd: Math.min(start + (i + 1) * STATUS_VIDEO_LIMIT, end),
-          }, i === 0 ? itemMentions : undefined, i === 0 ? itemMusic : undefined);
+          }, i === 0 ? itemMentions : undefined, i === 0 ? itemMusic : undefined,
+          { group, index: i, count: segs });
         }
       } else {
         postOneStatus(m, caption.trim(), editSpec, itemMentions, itemMusic);
@@ -572,7 +582,11 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                       : empty && !newestJob
                         ? t('اضغط لإضافة تحديث للحالة')
                         : newestJob
-                          ? t('في قائمة الإرسال…')
+                          ? newestJob.staging
+                            ? newestJob.pct > 0
+                              ? tf('جاري التجهيز… {}%', Math.round(newestJob.pct))
+                              : t('جاري تجهيز الملف…')
+                            : t('في قائمة الإرسال…')
                           : fmtTime(latest?.posted_at)}
                 </Text>
               </View>
@@ -645,7 +659,11 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                         ? (j.text || '').slice(0, 40)
                         : j.caption
                           ? j.caption.slice(0, 40)
-                          : t(j.kind === 'video' ? 'حالة فيديو' : j.kind === 'voice' ? 'حالة صوتية' : 'حالة صورة')}
+                          : `${t(j.kind === 'video' ? 'حالة فيديو' : j.kind === 'voice' ? 'حالة صوتية' : 'حالة صورة')}${
+                              (j.segmentCount ?? 0) > 1
+                                ? ` · ${tf('جزء {} من {}', (j.segmentIndex ?? 0) + 1, j.segmentCount || 0)}`
+                                : ''
+                            }`}
                     </Text>
                     <Text style={[styles.jobState, j.state === 'failed' && { color: '#E53935' }]} numberOfLines={1}>
                       {j.state === 'uploading'
@@ -653,7 +671,11 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack }) => {
                           ? t('جاري النشر…')
                           : tf('جاري الرفع… {}%', Math.round(j.pct))
                         : j.state === 'queued'
-                          ? t('في قائمة الإرسال…')
+                          ? j.staging
+                            ? j.pct > 0
+                              ? tf('جاري التجهيز… {}%', Math.round(j.pct))
+                              : t('جاري تجهيز الملف…')
+                            : t('في قائمة الإرسال…')
                           : j.last_error || t('فشل — اضغط لإعادة المحاولة')}
                     </Text>
                   </View>

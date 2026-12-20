@@ -210,9 +210,15 @@ export const chatService = {
 
     const response = await apiClient.post('/crm/messages/send-media', formData, {
       headers: {
+        // Same keep-alive poison guard as status uploads: a retried multipart
+        // body must never reuse the socket a previous upload died half-way on.
         'Content-Type': 'multipart/form-data',
+        Connection: 'close',
       },
-      timeout: 180000,
+      // Large videos can legitimately need minutes on mobile uplinks; the
+      // durable outbox makes a long upload safe, while a short client timeout
+      // only creates ambiguous retries without making the network faster.
+      timeout: 600000,
       onUploadProgress: (progressEvent) => {
         if (!options.onUploadProgress) return;
         const total = progressEvent.total || 0;
@@ -631,9 +637,15 @@ export const chatService = {
      *  already-created row on a retried post instead of duplicating the
      *  story when an earlier attempt timed out after reaching the engine. */
     postRef?: string;
+    /** Multi-segment video statuses share one server-side master upload. */
+    sourceUploadToken?: string;
+    sourcePreserve?: boolean;
+    sourceFinal?: boolean;
+    /** true on follower segments: send the token WITHOUT the file bytes. */
+    useSharedSource?: boolean;
     onUploadProgress?: (percent: number) => void;
   }) {
-    if (opts.type === 'text' || !opts.file) {
+    if (opts.type === 'text') {
       const response = await apiClient.post('/crm/statuses', {
         type: 'text',
         text: opts.text ?? '',
@@ -660,6 +672,9 @@ export const chatService = {
     }
     for (const m of opts.mentions ?? []) formData.append('mentions[]', m);
     if (opts.postRef) formData.append('post_ref', opts.postRef);
+    if (opts.sourceUploadToken) formData.append('source_upload_token', opts.sourceUploadToken);
+    if (opts.sourcePreserve) formData.append('source_preserve', '1');
+    if (opts.sourceFinal) formData.append('source_final', '1');
     if (opts.music?.uri) {
       // @ts-ignore React Native file object
       formData.append('music', {
@@ -668,13 +683,15 @@ export const chatService = {
         type: opts.music.mimeType || 'audio/mpeg',
       });
     }
-    const filename = opts.file.name || opts.file.uri.split('/').pop() || 'status.bin';
-    // @ts-ignore React Native file object
-    formData.append('file', {
-      uri: opts.file.uri,
-      name: filename,
-      type: opts.file.mimeType || 'application/octet-stream',
-    });
+    if (opts.file && !opts.useSharedSource) {
+      const filename = opts.file.name || opts.file.uri.split('/').pop() || 'status.bin';
+      // @ts-ignore React Native file object
+      formData.append('file', {
+        uri: opts.file.uri,
+        name: filename,
+        type: opts.file.mimeType || 'application/octet-stream',
+      });
+    }
     const response = await apiClient.post('/crm/statuses', formData, {
       // 'Connection: close' — a retried upload must not reuse the keep-alive
       // socket a previous attempt died on (nginx 408 mid-upload leaves the

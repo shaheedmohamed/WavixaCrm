@@ -1502,6 +1502,59 @@ queued media ("cache-dir files can vanish"). Full media queue now shipped:
 - `absoluteFillObject` second usage in StatusViewer pendingOverlay also
   fixed (same pre-existing RN-types removal).
 
+## Upload pipeline — compression, transport 400s, segmented statuses (2026-12-20)
+
+Owner report: a video status stayed «جاري الرفع» for ~2 hours, leaving a chat
+mid-upload effectively cancelled media sends, and a long story appeared as two
+uploading items. Root causes were stacked, not one bug:
+
+- **nginx transport artifacts are not server verdicts.** A dead keep-alive
+  upload can make nginx return a bare 400 with an empty body (or 408 mid-
+  body). Laravel validation failures are JSON 422/JSON 400. Classify through
+  `mobile/src/services/uploadErrors.ts`: bare 400/no-response/timeout must
+  keep outbox rows retrying; only a real application verdict may remove them.
+  Both status and chat multipart posts send `Connection: close` so a retry
+  never reuses the poisoned socket.
+- **Durability order matters.** Media rows are enqueued BEFORE preparation,
+  then the RAW picker file is copied into `documentDirectory` and the row is
+  updated immediately, and only then video compression starts. Never compress
+  first and stage second — Android can kill the app during a minutes-long
+  transcode and the row would still point at a dead cache uri. Compressed
+  outputs are staged as `<ref>_c.mp4`; `videoCompressed`/status
+  `videoPrepared` prevent re-encoding on every retry. The orphan reapers know
+  the `_c` suffix, and status reaping also honors URIs shared by several
+  segment jobs.
+- **Local video compression is native.** `react-native-compressor` 2.0.6 +
+  `react-native-nitro-modules` 0.36.3 were added with the (no-op) Expo config
+  plugin. `videoCompression.ts` lazy-requires the module and falls back to
+  the raw file, so compression must never be a hard failure. Compression is
+  serialized globally and holds the module's partial wake lock while native
+  transcoding runs. Gradle configuration plus
+  `:react-native-compressor:assembleRelease` and
+  `:react-native-nitro-modules:assembleRelease` passed locally, but this is
+  still native code: it only reaches users in the NEXT APK. Camera capture
+  itself is capped at 720p/2.5Mbps (`videoQuality`/`videoBitrate`) so new
+  recordings do not start as multi-hundred-MB uploads.
+- **Long statuses are split, but must not upload once per segment.** Mobile
+  tags a multi-segment video with `segmentGroup/Index/Count`. Segment 0
+  uploads the compressed master once with `source_preserve`; followers send
+  only `source_upload_token` (no file bytes) and the server copies/trims the
+  preserved master per ≤30s story. `crm_status_source_uploads` (migration
+  `2026_12_21_000002`) stores tokens for 12h, the final segment deletes the
+  master after success, and `crm:prune-status-source-uploads` runs hourly
+  for abandoned groups. A 410 `SOURCE_UPLOAD_EXPIRED` flips the follower to
+  `sourceReupload` and re-uploads the local master once. The status pump
+  must keep the leader-dependency gate: followers cannot run while segment
+  zero still exists.
+- **Duration injection is mandatory for splitting.** `hasVideoChanges` only
+  honors `trimEnd` when `duration` exists. An unedited long video arrives
+  with `editSpec=null`, so `StatusesScreen.sendEdited` injects the source
+  duration into every segment spec — without it segment 0 posted the full
+  video while later segments were trimmed.
+- UI now labels split uploads «جزء 1 من 2» and shows «جاري التجهيز» during
+  compression/copy so the two rows are understood as WhatsApp segments, not
+  duplicate sends.
+
 ## CRM web frontend deploy — atomic build (2026-12-19)
 
 nginx (`/etc/nginx/sites-enabled/crm.wavixa.net`) serves the SPA straight from

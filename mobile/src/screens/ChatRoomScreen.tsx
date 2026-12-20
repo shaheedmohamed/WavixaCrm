@@ -61,6 +61,8 @@ import { TypingDots } from '../components/TypingDots';
 import { chatService } from '../services/chatService';
 import { chatCache } from '../services/chatCache';
 import { outboxService, OutboxPayload } from '../services/outboxService';
+import { isEmptyTransport400 } from '../services/uploadErrors';
+import { compressVideoForUpload } from '../services/videoCompression';
 import { chatPrefs } from '../services/chatPrefs';
 import { mediaSrc, isPlaceholderText } from '../services/media';
 import { getCachedMediaUri, prefetchMediaFiles } from '../services/mediaCache';
@@ -1874,25 +1876,94 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       // duplicate — the row is simply removed on the first definitive
       // outcome.
       let uploadFile = file;
+      const compressingVideo = mediaType === 'video';
+      let videoCompressed = false;
+      const outboxPayload: OutboxPayload = {
+        kind: 'media',
+        mediaType,
+        file: uploadFile,
+        caption,
+        replyToId: replyId,
+        editSpec,
+        mediaMeta: renderMeta,
+        sessionId: sessionIdRef.current,
+      };
+      // Enqueue BEFORE the staging copy starts. Large videos can take seconds
+      // just to copy; without this row a user who leaves/re-enters during that
+      // window sees the send vanish even though the upload promise is alive.
+      // markInFlight also has to cover the copy itself so the 60s flush can't
+      // race a half-written staged file.
+      outboxService.markInFlight(tempId);
+      outboxService.enqueue(tempId, initialConv.id, outboxPayload);
       try {
-        const staged = await outboxService.stageMedia(tempId, file);
-        if (staged) {
-          uploadFile = { ...file, uri: staged };
-          outboxService.enqueue(tempId, initialConv.id, {
-            kind: 'media',
-            mediaType,
-            file: uploadFile,
-            caption,
-            replyToId: replyId,
-            editSpec,
-            mediaMeta: renderMeta,
-            sessionId: sessionIdRef.current,
+        // Durability comes before compression. Copying the raw picker file is
+        // seconds; transcoding a long video can be minutes, and Android may
+        // kill the process in that window. The outbox row is switched to the
+        // durable raw copy first, so a kill can never mean "send cancelled".
+        const stagedOriginal = await outboxService.stageMedia(tempId, file);
+        if (stagedOriginal) {
+          uploadFile = { ...file, uri: stagedOriginal };
+          outboxService.updatePayload(tempId, { ...outboxPayload, file: uploadFile });
+        }
+
+        // Camera roll/picker clips routinely exceed 100MB because Android
+        // records at very high bitrates. Compress the durable copy locally —
+        // the same reason WhatsApp can upload on networks where the raw file
+        // times out. Failure simply keeps the durable raw upload.
+        if (compressingVideo) {
+          const compressionInput = uploadFile.uri;
+          const compressed = await compressVideoForUpload(compressionInput, {
+            hd: editSpec?.hd !== false,
+            onProgress: (pct) => {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.client_temp_id === tempId
+                    ? { ...m, upload_progress: Math.max(1, Math.min(34, Math.round(pct * 0.34))) }
+                    : m
+                )
+              );
+            },
           });
+          videoCompressed = true;
+          if (compressed && compressed !== compressionInput) {
+            const [beforeInfo, afterInfo] = await Promise.all([
+              FileSystemLegacy.getInfoAsync(compressionInput),
+              FileSystemLegacy.getInfoAsync(compressed),
+            ]);
+            const before = beforeInfo.exists ? (beforeInfo as { size?: number }).size || 0 : 0;
+            const after = afterInfo.exists ? (afterInfo as { size?: number }).size || 0 : 0;
+            if (after > 0 && (!before || after < before)) {
+              const baseName = (file.name || 'video.mp4').replace(/\.[^.]+$/, '');
+              const compressedFile = {
+                ...uploadFile,
+                uri: compressed,
+                name: `${baseName}.mp4`,
+                mimeType: 'video/mp4',
+              };
+              const stagedCompressed = await outboxService.stageMedia(tempId, compressedFile, '_c');
+              if (stagedCompressed) {
+                const rawStagedUri = uploadFile.uri;
+                uploadFile = { ...compressedFile, uri: stagedCompressed };
+                outboxService.updatePayload(tempId, { ...outboxPayload, file: uploadFile, videoCompressed: true });
+                FileSystemLegacy.deleteAsync(compressed, { idempotent: true }).catch(() => undefined);
+                if (rawStagedUri !== file.uri && rawStagedUri !== stagedCompressed) {
+                  FileSystemLegacy.deleteAsync(rawStagedUri, { idempotent: true }).catch(() => undefined);
+                }
+              } else {
+                FileSystemLegacy.deleteAsync(compressed, { idempotent: true }).catch(() => undefined);
+              }
+            } else {
+              FileSystemLegacy.deleteAsync(compressed, { idempotent: true }).catch(() => undefined);
+            }
+          }
+        }
+        if (videoCompressed) {
+          outboxService.updatePayload(tempId, { ...outboxPayload, file: uploadFile, videoCompressed: true });
         }
       } catch {
-        // staging is best-effort — the in-memory upload below still runs
+        // preparation/staging is best-effort — the row still points at the
+        // original file, which is strictly better than having no durable row.
       }
-      outboxService.markInFlight(tempId);
       try {
         const res = await chatService.sendMedia(
           initialConv.id,
@@ -1905,9 +1976,15 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             editSpec,
             clientRef: tempId,
             onUploadProgress: (pct) => {
+              // Videos reserve the first third of the bar for local
+              // compression; mixing the two raw percentages would make the
+              // bar jump backwards when the HTTP upload starts.
+              const shownPct = compressingVideo
+                ? Math.min(99, 35 + Math.round((pct / 100) * 64))
+                : pct;
               setMessages((prev) =>
                 prev.map((m) =>
-                  m.client_temp_id === tempId ? { ...m, upload_progress: pct } : m
+                  m.client_temp_id === tempId ? { ...m, upload_progress: shownPct } : m
                 )
               );
             },
@@ -1915,7 +1992,12 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         );
 
         if (res && res.success !== false) {
+          // The server accepted THIS upload — leaving the durable row behind
+          // makes the next flush upload the same large file again and then
+          // re-inflates a second queued bubble when the room reopens.
+          outboxService.remove(tempId);
           const serverMsg: Message | undefined = res.message;
+          outboxService.notifySent(tempId, initialConv.id, serverMsg);
           setMessages((prev) => {
             // Same realtime-beats-response race as executeTextSend — the
             // broadcast may have already morphed this temp row; dropping
@@ -2009,7 +2091,13 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           if (!isAmb && typeof res?.message === 'string') {
             Alert.alert(t('فشل الإرسال'), res.message);
           }
-          if (isAmb) fetchLatestWindow('poll');
+          if (isAmb) {
+            fetchLatestWindow('poll');
+          } else {
+            // A 200/{success:false} verdict is still definitive — leaving the
+            // durable row makes every future flush re-upload the same file.
+            outboxService.remove(tempId);
+          }
         }
       } catch (err: any) {
         const httpStatus = err?.response?.status;
@@ -2039,7 +2127,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         // The eager outbox row already holds the staged file — flip the
         // bubble to the queued clock and let the flush send it when the
         // network returns, even if the user leaves the chat or the app.
-        if (!err?.response && !isTimeout) {
+        // A bare nginx 400 is the same transport class (poisoned keep-alive),
+        // not a server verdict, so it must not delete the durable row either.
+        if ((!err?.response || isEmptyTransport400(err)) && !isTimeout) {
           setMessages((prev) =>
             prev.map((m) =>
               m.client_temp_id === tempId

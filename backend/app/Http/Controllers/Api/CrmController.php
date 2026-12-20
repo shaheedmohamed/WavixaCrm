@@ -6654,6 +6654,48 @@ class CrmController extends Controller
         }));
     }
 
+    /** Shared-source rows are server-generated paths only, but keep the
+     *  deletion guard narrow anyway — this code handles large user media. */
+    private function deleteStatusSourceUpload(object $row): void
+    {
+        $base = rtrim(public_path('storage/crm_media'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $path = (string) ($row->path ?? '');
+        if ($path !== '' && str_starts_with($path, $base) && is_file($path)) {
+            @unlink($path);
+        }
+        DB::table('crm_status_source_uploads')->where('id', $row->id)->delete();
+    }
+
+    private function purgeExpiredStatusSourceUploads(): void
+    {
+        $rows = DB::table('crm_status_source_uploads')
+            ->where('expires_at', '<', now())
+            ->orderBy('id')
+            ->limit(20)
+            ->get();
+        foreach ($rows as $row) {
+            $this->deleteStatusSourceUpload($row);
+        }
+    }
+
+    private function findStatusSourceUpload(int $userId, string $token): ?object
+    {
+        if ($token === '') return null;
+        $row = DB::table('crm_status_source_uploads')
+            ->where('user_id', $userId)
+            ->where('token', $token)
+            ->where('expires_at', '>=', now())
+            ->first();
+        // A row whose file was externally cleaned is not a usable master.
+        // Drop it so a retry carrying bytes can re-create the token instead
+        // of insertOrIgnore being blocked by the dead row forever.
+        if ($row && !is_file((string) $row->path)) {
+            DB::table('crm_status_source_uploads')->where('id', $row->id)->delete();
+            return null;
+        }
+        return $row;
+    }
+
     /**
      * Post a status update — text/photo/video/voice, exactly like WhatsApp's
      * composer. Uploads to crm_media, fans out through the engine's status
@@ -6679,6 +6721,12 @@ class CrmController extends Controller
             'mentions' => 'nullable|array|max:5',
             'mentions.*' => 'string|max:60',
             'post_ref' => 'nullable|string|max:64',
+            // Multi-segment stories share one uploaded master. The token is
+            // client-generated but only ever used as a random lookup key; the
+            // stored file name itself is server-generated.
+            'source_upload_token' => 'nullable|string|min:8|max:80|regex:/^[A-Za-z0-9_-]+$/',
+            'source_preserve' => 'nullable|boolean',
+            'source_final' => 'nullable|boolean',
         ]);
 
         $allowed = $this->getAllowedSessionIds();
@@ -6693,6 +6741,12 @@ class CrmController extends Controller
         // or a client timeout), the retry returns the created row instead of
         // fanning out a duplicate story — same cref_* semantics as chat.
         $postRef = trim((string) $request->input('post_ref', ''));
+        $sourceToken = trim((string) $request->input('source_upload_token', ''));
+        $sourceRow = null;
+        if ($sourceToken !== '') {
+            $this->purgeExpiredStatusSourceUploads();
+            $sourceRow = $this->findStatusSourceUpload((int) $session->user_id, $sourceToken);
+        }
         if ($postRef !== '') {
             $dupe = \App\Models\WhatsAppStatus::where('user_id', $session->user_id)
                 ->where('post_ref', $postRef)
@@ -6700,7 +6754,9 @@ class CrmController extends Controller
                 ->latest('id')
                 ->first();
             if ($dupe) {
-                return response()->json(['success' => true, 'status' => $dupe, 'deduped' => true]);
+                $response = ['success' => true, 'status' => $dupe, 'deduped' => true];
+                if ($sourceRow) $response['source_upload_token'] = $sourceToken;
+                return response()->json($response);
             }
         }
 
@@ -6722,7 +6778,16 @@ class CrmController extends Controller
             return response()->json(['success' => false, 'message' => 'نص الحالة فارغ'], 422);
         }
         if ($type !== 'text' && !$request->hasFile('file')) {
-            return response()->json(['success' => false, 'message' => 'ملف الحالة مطلوب'], 422);
+            if ($sourceToken !== '' && (!$sourceRow || !is_file((string) $sourceRow->path))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'انتهت صلاحية الملف المرفوع — تتم إعادة الرفع',
+                    'code' => 'SOURCE_UPLOAD_EXPIRED',
+                ], 410);
+            }
+            if (!$sourceRow) {
+                return response()->json(['success' => false, 'message' => 'ملف الحالة مطلوب'], 422);
+            }
         }
 
         // Persist the privacy setting the composer picked (or reuse stored).
@@ -6787,14 +6852,66 @@ class CrmController extends Controller
             }
         } else {
             $uploadedFile = $request->file('file');
-            $mimeType = $uploadedFile->getMimeType();
-            $fileSize = $uploadedFile->getSize();
-            $ext = $uploadedFile->getClientOriginalExtension()
-                ?: ($type === 'image' ? 'jpg' : ($type === 'video' ? 'mp4' : 'ogg'));
-            $storedName = 'crm_' . time() . '_' . Str::random(8) . '.' . $ext;
-            $uploadedFile->move(public_path('storage/crm_media'), $storedName);
-            $localFilePath = public_path('storage/crm_media/' . $storedName);
+            $useSharedSource = $sourceRow && is_file((string) $sourceRow->path);
+            $ext = $type === 'image' ? 'jpg' : ($type === 'video' ? 'mp4' : 'ogg');
+
+            if ($useSharedSource) {
+                // Segments after the first copy the preserved master instead
+                // of uploading the same large video again. The master itself
+                // stays untouched until the final segment succeeds.
+                $sourcePath = (string) $sourceRow->path;
+                $sourceExt = strtolower((string) pathinfo($sourcePath, PATHINFO_EXTENSION));
+                if ($sourceExt !== '' && preg_match('/^[a-z0-9]{2,5}$/', $sourceExt)) {
+                    $ext = $sourceExt;
+                }
+                $mimeType = $sourceRow->mime_type ?: (mime_content_type($sourcePath) ?: null);
+                $fileSize = (int) ($sourceRow->size ?: @filesize($sourcePath));
+                $storedName = 'crm_' . time() . '_' . Str::random(8) . '.' . $ext;
+                $localFilePath = public_path('storage/crm_media/' . $storedName);
+                if (!@copy($sourcePath, $localFilePath)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'تعذر تجهيز الملف المرفوع — تتم إعادة الرفع',
+                        'code' => 'SOURCE_UPLOAD_EXPIRED',
+                    ], 410);
+                }
+            } else {
+                if (!$uploadedFile) {
+                    return response()->json(['success' => false, 'message' => 'ملف الحالة مطلوب'], 422);
+                }
+                $mimeType = $uploadedFile->getMimeType();
+                $fileSize = $uploadedFile->getSize();
+                $ext = $uploadedFile->getClientOriginalExtension() ?: $ext;
+                $storedName = 'crm_' . time() . '_' . Str::random(8) . '.' . $ext;
+                $uploadedFile->move(public_path('storage/crm_media'), $storedName);
+                $localFilePath = public_path('storage/crm_media/' . $storedName);
+            }
             $mediaUrl = '/storage/crm_media/' . $storedName;
+
+            // First segment of a multi-part story: preserve one pristine copy
+            // of the uploaded master BEFORE trim/edit mutations. Later segments
+            // reference this token and only copy/trim locally on the server.
+            if ($uploadedFile && !$useSharedSource && $sourceToken !== '' && $request->boolean('source_preserve')) {
+                $masterExt = preg_replace('/[^a-zA-Z0-9]/', '', (string) $ext) ?: 'mp4';
+                $masterName = 'crm_src_' . Str::random(24) . '.' . strtolower($masterExt);
+                $masterPath = public_path('storage/crm_media/' . $masterName);
+                if (@copy($localFilePath, $masterPath)) {
+                    DB::table('crm_status_source_uploads')->insertOrIgnore([
+                        'user_id' => $session->user_id,
+                        'token' => $sourceToken,
+                        'path' => $masterPath,
+                        'mime_type' => $mimeType,
+                        'size' => (int) @filesize($masterPath),
+                        'expires_at' => now()->addHours(12),
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                    $sourceRow = $this->findStatusSourceUpload((int) $session->user_id, $sourceToken);
+                    if ($sourceRow && (string) $sourceRow->path !== $masterPath && is_file($masterPath)) {
+                        @unlink($masterPath);
+                    }
+                }
+            }
 
             $seconds = null;
             $waveformB64 = null;
@@ -6976,6 +7093,13 @@ class CrmController extends Controller
                 'post_ref' => $postRef !== '' ? $postRef : null,
             ]);
 
+            // The final segment owns cleanup. Deleting only AFTER the engine
+            // accepted and the row exists keeps a failed final segment fully
+            // retryable from the same shared master.
+            if ($sourceRow && $request->boolean('source_final')) {
+                $this->deleteStatusSourceUpload($sourceRow);
+            }
+
             try {
                 event(new \App\Events\CrmRealtimeEvent($session->user_id, 'status.new', [
                     'status' => $status->toArray(),
@@ -6984,7 +7108,9 @@ class CrmController extends Controller
                 Log::debug('CRM broadcast (status.new) failed: ' . $e->getMessage());
             }
 
-            return response()->json(['success' => true, 'status' => $status]);
+            $response = ['success' => true, 'status' => $status];
+            if ($sourceRow) $response['source_upload_token'] = $sourceToken;
+            return response()->json($response);
         } catch (\Throwable $e) {
             Log::error("CRM postStatus engine error: " . $e->getMessage());
             return response()->json(['success' => false, 'message' => 'فشل نشر الحالة'], 500);

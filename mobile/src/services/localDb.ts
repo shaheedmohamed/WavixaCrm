@@ -416,6 +416,13 @@ export const localDb = {
     return this.listOutbox().filter((r) => r.conv_id === convId);
   },
 
+  updateOutboxPayload(ref: string, payload: unknown) {
+    if (!db) return;
+    try {
+      db.runSync('UPDATE outbox SET payload = ? WHERE client_ref = ?', [JSON.stringify(payload), ref]);
+    } catch {}
+  },
+
   removeOutbox(ref: string) {
     if (!db) return;
     try {

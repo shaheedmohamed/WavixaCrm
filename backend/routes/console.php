@@ -46,3 +46,8 @@ Schedule::command('whatsapp:heal-stuck-sends --minutes=5')->everyMinute()->witho
 // two days this prune deletes both the media file and the row for any status
 // past the 48h retention window — without it the disk refills within weeks.
 Schedule::command('crm:prune-status-media --hours=48')->cron('0 4 */2 * *')->withoutOverlapping();
+
+// Temporary master uploads for multi-segment stories expire after 12h. The
+// final segment normally removes them; this hourly sweep covers abandoned
+// queues so a large video cannot leak on disk indefinitely.
+Schedule::command('crm:prune-status-source-uploads')->hourly()->withoutOverlapping();

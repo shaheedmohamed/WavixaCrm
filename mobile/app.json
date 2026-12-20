@@ -111,7 +111,8 @@
           ]
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      "react-native-compressor"
     ],
     "extra": {
       "router": {

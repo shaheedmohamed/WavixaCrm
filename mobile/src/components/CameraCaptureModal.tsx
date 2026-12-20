@@ -444,6 +444,11 @@ const CameraCaptureBody: React.FC<{
             facing={facing}
             mode={mode === 'video' ? 'video' : 'picture'}
             flash={flash}
+            // WhatsApp-style capture bitrate: phone-default 4K/max-bitrate
+            // recordings produce multi-hundred-MB files that cannot survive a
+            // mobile uplink. 720p/2.5Mbps keeps status/chat videos uploadable.
+            videoQuality="720p"
+            videoBitrate={2_500_000}
             mirror={facing === 'front'}
             enableTorch={flash === 'on' && mode === 'video'}
             onCameraReady={() => setCamReady(true)}

@@ -19,6 +19,8 @@ import { realtime } from './realtime';
 import { appEvents } from './appEvents';
 import { Message } from '../types/crm';
 import { t } from './i18n';
+import { isEmptyTransport400 } from './uploadErrors';
+import { compressVideoForUpload } from './videoCompression';
 
 export interface OutboxPayload {
   kind: 'text' | 'media';
@@ -34,6 +36,9 @@ export interface OutboxPayload {
   caption?: string;
   editSpec?: unknown;
   mediaMeta?: { fileName?: string; seconds?: number };
+  /** Internal: local video compression already completed/was skipped for
+   *  this payload. Prevents every offline retry from paying a full re-encode. */
+  videoCompressed?: boolean;
 }
 
 export interface OutboxEvent {
@@ -102,12 +107,13 @@ const extOf = (name?: string, mime?: string): string => {
  */
 const stageMediaFile = async (
   clientRef: string,
-  file: { uri: string; name?: string; mimeType?: string }
+  file: { uri: string; name?: string; mimeType?: string },
+  suffix = ''
 ): Promise<string | null> => {
   try {
     await ensureStageDir();
     const ext = extOf(file.name, file.mimeType);
-    const dest = `${STAGE_DIR}${clientRef}${ext}`;
+    const dest = `${STAGE_DIR}${clientRef}${suffix}${ext}`;
     if (file.uri.startsWith(STAGE_DIR)) return file.uri; // already staged
     await FileSystemLegacy.copyAsync({ from: file.uri, to: dest });
     return dest;
@@ -121,6 +127,54 @@ const deleteStagedFile = (uri?: string) => {
   FileSystemLegacy.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
 };
 
+const fileSizeOf = async (uri: string): Promise<number> => {
+  try {
+    const info = await FileSystemLegacy.getInfoAsync(uri);
+    return info.exists ? ((info as { size?: number }).size || 0) : 0;
+  } catch {
+    return 0;
+  }
+};
+
+/** Compress a queued video during background replay when the live path was
+ *  killed before preparation finished. The payload flag makes this a once-
+ *  only step; failures deliberately keep the durable raw file. */
+const prepareQueuedVideo = async (
+  clientRef: string,
+  p: OutboxPayload
+): Promise<{ uri: string; name?: string; mimeType?: string; size?: number } | undefined> => {
+  const file = p.file;
+  if (!file?.uri || p.mediaType !== 'video' || p.videoCompressed) return file;
+  const compressed = await compressVideoForUpload(file.uri, {
+    hd: (p.editSpec as { hd?: boolean } | undefined)?.hd !== false,
+  });
+  let nextFile = file;
+  if (compressed && compressed !== file.uri) {
+    const [before, after] = await Promise.all([fileSizeOf(file.uri), fileSizeOf(compressed)]);
+    if (after > 0 && (!before || after < before)) {
+      const baseName = (file.name || 'video.mp4').replace(/\.[^.]+$/, '');
+      const compressedFile = {
+        ...file,
+        uri: compressed,
+        name: `${baseName}.mp4`,
+        mimeType: 'video/mp4',
+      };
+      const stagedCompressed = await stageMediaFile(clientRef, compressedFile, '_c');
+      if (stagedCompressed) {
+        nextFile = { ...compressedFile, uri: stagedCompressed };
+        FileSystemLegacy.deleteAsync(compressed, { idempotent: true }).catch(() => undefined);
+        if (file.uri !== stagedCompressed) deleteStagedFile(file.uri);
+      } else {
+        FileSystemLegacy.deleteAsync(compressed, { idempotent: true }).catch(() => undefined);
+      }
+    } else {
+      FileSystemLegacy.deleteAsync(compressed, { idempotent: true }).catch(() => undefined);
+    }
+  }
+  localDb.updateOutboxPayload(clientRef, { ...p, file: nextFile, videoCompressed: true });
+  return nextFile;
+};
+
 /** Reap staged files whose outbox row vanished (dismissed bubbles, crashes
  *  mid-write) plus anything older than 7 days — the queue never legitimately
  *  holds a file that long. */
@@ -132,7 +186,7 @@ const reapOrphanStagedFiles = async () => {
     const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const names = await FileSystemLegacy.readDirectoryAsync(STAGE_DIR);
     for (const name of names) {
-      const ref = name.replace(/\.[^.]+$/, '');
+      const ref = name.replace(/\.[^.]+$/, '').replace(/_c$/, '');
       if (live.has(ref)) continue;
       try {
         const full = `${STAGE_DIR}${name}`;
@@ -173,9 +227,10 @@ export const outboxService = {
   /** Stage a media file into the durable outbox dir (see stageMediaFile). */
   async stageMedia(
     clientRef: string,
-    file: { uri: string; name?: string; mimeType?: string }
+    file: { uri: string; name?: string; mimeType?: string },
+    suffix = ''
   ): Promise<string | null> {
-    return stageMediaFile(clientRef, file);
+    return stageMediaFile(clientRef, file, suffix);
   },
 
   on(fn: (ev: OutboxEvent) => void): () => void {
@@ -188,6 +243,13 @@ export const outboxService = {
     emit({ type: 'queued', clientRef, convId });
   },
 
+  /** Replace a queued payload in place — used when the initial cache-file
+   *  row finishes copying into the durable staged location. Keeps the row's
+   *  original created_at/FIFO position and does not re-notify the room. */
+  updatePayload(clientRef: string, payload: OutboxPayload) {
+    localDb.updateOutboxPayload(clientRef, payload);
+  },
+
   remove(clientRef: string) {
     try {
       const row = localDb.listOutbox().find((r) => r.client_ref === clientRef);
@@ -195,6 +257,13 @@ export const outboxService = {
       deleteStagedFile(uri);
     } catch {}
     localDb.removeOutbox(clientRef);
+  },
+
+  /** Direct uploads own their HTTP request outside flush(). When they win
+   *  after the user left/re-entered the room, the new screen instance still
+   *  needs the same morph event a flush replay would have emitted. */
+  notifySent(clientRef: string, convId: number, message?: Message) {
+    emit({ type: 'sent', clientRef, convId, message });
   },
 
   forConv(convId: number) {
@@ -302,9 +371,10 @@ export const outboxService = {
     inFlight.add(row.client_ref);
     let res: any;
     try {
+      const uploadFile = (await prepareQueuedVideo(row.client_ref, p)) || p.file;
       res = await chatService.sendMedia(
         row.conv_id,
-        p.file,
+        uploadFile,
         p.mediaType,
         {
           caption: p.caption || undefined,
@@ -355,8 +425,10 @@ export const outboxService = {
         return 'offline';
       }
       // Timeouts are ambiguous — the server may hold the row in flight;
-      // keep queueing rather than risk a parallel duplicate upload.
-      if (err?.response?.status === 504 || err?.code === 'ECONNABORTED') {
+      // keep queueing rather than risk a parallel duplicate upload. A bare
+      // nginx 400 is the poisoned keep-alive socket artifact, not a verdict:
+      // it must never delete the only durable copy of the user's media.
+      if (err?.response?.status === 504 || err?.code === 'ECONNABORTED' || isEmptyTransport400(err)) {
         return 'offline';
       }
       this.remove(row.client_ref);
