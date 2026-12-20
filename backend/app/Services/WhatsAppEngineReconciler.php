@@ -289,7 +289,27 @@ class WhatsAppEngineReconciler
         }
         $conv = WhatsAppConversation::find($msg->conversation_id);
         if ($conv && $conv->last_message_at && $msg->timestamp && $conv->last_message_at->lte($msg->timestamp)) {
-            $conv->update(['last_message_status' => $msg->status]);
+            $patch = ['last_message_status' => $msg->status];
+            // Engine-side outgoing sends (auto-replies, scheduled/campaign
+            // messages) never echo back through the webhook, so nothing
+            // promoted them into the list preview — overnight auto-replied
+            // chats looked unanswered in the chat list even though the
+            // reply had actually gone out (owner-reported 2026-12-20).
+            // unread_count is deliberately untouched: a system send is
+            // not a human view of the thread.
+            if ($msg->direction === 'outgoing' && in_array($msg->status, [
+                WhatsAppMessage::STATUS_SENT,
+                WhatsAppMessage::STATUS_DELIVERED,
+                WhatsAppMessage::STATUS_READ,
+            ], true)) {
+                $patch['last_message'] = $msg->message_type === 'text'
+                    ? (string) $msg->message
+                    : ($msg->message ?: "[{$msg->message_type}]");
+                $patch['last_message_at'] = $msg->timestamp;
+                $patch['last_message_direction'] = 'outgoing';
+                $patch['last_message_type'] = $msg->message_type;
+            }
+            $conv->update($patch);
         }
         try {
             event(new \App\Events\CrmRealtimeEvent($msg->user_id, 'message.status', [
