@@ -256,6 +256,29 @@ publish manual artifacts; the only allowed flow is
 sha freshness gate exists precisely for this race. Do not build or publish
 without the owner's explicit «ارفع».
 
+## Overnight static auto-reply — timezone + once-per-night window (2026-12-20)
+
+The production server and Laravel app run in **UTC**, but `outside_hours`
+auto-replies mean local business time. `app/Services/AutoReplySchedule.php`
+now owns the window math and uses the session owner's `users.timezone`
+(falling back to app UTC only when invalid). Never compare `now()->format('H:i')`
+directly for these schedules. The owner account for the Talaat Pharmacies
+device (`whatsapp_sessions.id=32`, phone `201154465554`, user 158) is set to
+`Africa/Cairo`; the active static row is `whatsapp_auto_replies.id=2`.
+
+Configuration semantics are inverted on purpose: `work_hours_from=09:00` and
+`work_hours_to=02:00` describe the delivery/work window, so `outside_hours`
+fires exactly 02:00→09:00 Cairo. `reply_once` is FALSE — that legacy flag
+suppresses a conversation for 30 days and must not be enabled for a recurring
+nightly away message. Instead, a pure `outside_hours` static reply acquires
+an atomic `Cache::add` flood lock whose TTL ends at the next workday start:
+each customer gets ONE reply per overnight window even during a multi-message
+burst, but can receive it again the next night. Do not weaken this back to
+`has()+put()` — parallel PHP workers can otherwise double-send identical
+replies. Dev phpunit is not installed in production (`vendor/bin/phpunit`
+absent); verify the schedule with the small tinker/bootstrap assertion style
+used in this session.
+
 ## Mobile offline parity — localDb (expo-sqlite) under chatCache (2026-12-16)
 
 

@@ -10,6 +10,7 @@ use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppSession;
 use App\Jobs\SendDelayedAutoReplyJob;
 use App\Jobs\SendWhatsAppMessageJob;
+use App\Services\AutoReplySchedule;
 use App\Services\UserReputationService;
 use App\Services\MetaPixelService;
 use App\Services\WebhookDispatcher;
@@ -3286,6 +3287,9 @@ public function messageRevoked(Request $request)
             $triggers = array_values(array_filter(
                 explode(',', (string) ($autoReply->trigger_mode ?: 'all')),
             ));
+            $autoReplyTimezone = AutoReplySchedule::timezone($session->user?->timezone);
+            $whFrom = $autoReply->work_hours_from ? substr((string) $autoReply->work_hours_from, 0, 5) : null;
+            $whTo = $autoReply->work_hours_to ? substr((string) $autoReply->work_hours_to, 0, 5) : null;
             $fireNow = in_array('all', $triggers, true);
 
             if (!$fireNow && in_array('new_customer', $triggers, true)) {
@@ -3295,9 +3299,7 @@ public function messageRevoked(Request $request)
                 $fireNow = $incomingCount <= 1;
             }
             if (!$fireNow && in_array('outside_hours', $triggers, true)) {
-                $whFrom = $autoReply->work_hours_from ? substr((string) $autoReply->work_hours_from, 0, 5) : null;
-                $whTo = $autoReply->work_hours_to ? substr((string) $autoReply->work_hours_to, 0, 5) : null;
-                $fireNow = $whFrom && $whTo && !$this->isWithinWorkHours($whFrom, $whTo);
+                $fireNow = $whFrom && $whTo && !$this->isWithinWorkHours($whFrom, $whTo, $autoReplyTimezone);
             }
             if (in_array('delayed', $triggers, true)) {
                 // Defer: the reply goes out only if no agent answers within
@@ -3323,9 +3325,23 @@ public function messageRevoked(Request $request)
                 return response()->json(['success' => true, 'auto_replied' => false, 'reason' => 'duplicate']);
             }
 
-            // 3. Prevent rapid loop/flood: don't auto reply to same contact within 30 seconds
+            // 3. Prevent rapid loop/flood. Cache::add is atomic — rapid
+            // webhook bursts run on parallel PHP workers, so a has()+put()
+            // pair here could still queue two identical replies.
             $floodKey = "auto_reply_flood:{$session->id}:{$senderPhone}";
-            if ($autoReply->mode !== 'ai' && Cache::has($floodKey)) {
+            // A pure outside-hours reply gets one window-length lock instead
+            // of 30 seconds: a customer who sends several messages overnight
+            // receives one polite reply, then the lock expires before the
+            // next night's window starts.
+            $floodTtlSeconds = 30;
+            if (
+                in_array('outside_hours', $triggers, true)
+                && !in_array('all', $triggers, true)
+                && $whFrom
+            ) {
+                $floodTtlSeconds = AutoReplySchedule::secondsUntilWorkHoursStart($whFrom, $autoReplyTimezone);
+            }
+            if ($autoReply->mode !== 'ai' && !Cache::add($floodKey, true, $floodTtlSeconds)) {
                 Log::info("Auto reply suppressed for {$senderPhone} on session {$session->id} (loop/flood prevention)");
                 WhatsAppAutoReplyLog::create([
                     'user_id' => $session->user_id,
@@ -3429,8 +3445,8 @@ public function messageRevoked(Request $request)
                 'outgoing_message_id' => $replyMessage->id,
             ]);
 
-            // Set anti-flood lock (30s) and reply-once lock (30 days)
-            Cache::put($floodKey, true, 30);
+            // Set the reply-once lock when that stricter mode is enabled.
+            // The flood lock itself was already atomically acquired above.
             if ($autoReply->reply_once) {
                 Cache::put($onceKey, true, 86400 * 30);
             }
@@ -3588,13 +3604,9 @@ public function messageRevoked(Request $request)
      * Is "now" inside the configured working-hours window? Handles
      * overnight ranges (18:00 → 09:00) as well as normal ones.
      */
-    private function isWithinWorkHours(string $from, string $to): bool
+    private function isWithinWorkHours(string $from, string $to, string $timezone = 'UTC'): bool
     {
-        $now = now()->format('H:i');
-        if ($from <= $to) {
-            return $now >= $from && $now < $to;
-        }
-        return $now >= $from || $now < $to;
+        return AutoReplySchedule::isWithinWorkHours($from, $to, $timezone);
     }
 
     private function setTyping(?WhatsAppSession $session, string $contactJid, bool $composing): void
