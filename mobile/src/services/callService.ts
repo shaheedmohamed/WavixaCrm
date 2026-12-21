@@ -24,6 +24,7 @@ import { t } from './i18n';
 let RNAudioContext: any = null;
 let RNAudioRecorder: any = null;
 let RNAudioManager: any = null;
+let RNRecordingNotif: any = null;
 let RNAUDIO_AVAILABLE = false;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -31,6 +32,7 @@ try {
   RNAudioContext = m.AudioContext;
   RNAudioRecorder = m.AudioRecorder;
   RNAudioManager = m.AudioManager;
+  RNRecordingNotif = m.RecordingNotificationManager;
   RNAUDIO_AVAILABLE = !!(RNAudioContext && RNAudioRecorder);
 } catch {}
 
@@ -85,6 +87,18 @@ function b64ToU8(b64: string): Uint8Array {
   return out;
 }
 
+/**
+ * PCM16 view over a wire buffer that can NEVER throw. A torn/odd-length
+ * frame (proxy fragmentation, resampler edge, trailing byte) must cost one
+ * sample — not the whole app: `new Int16Array(buf)` throws a fatal RangeError
+ * on odd byte lengths, and because it fires inside the WS dispatch chain the
+ * exception used to escape as a js-fatal and kill the app mid-call (burned
+ * 2026-12-20 — MOBILE-APP-CRASH "buffer's size must be evenly divisible").
+ */
+function pcm16From(buf: ArrayBuffer | SharedArrayBuffer): Int16Array {
+  return new Int16Array(buf as ArrayBuffer, 0, buf.byteLength >> 1);
+}
+
 // ---------------------------------------------------------------------------
 // Audio plumbing
 // ---------------------------------------------------------------------------
@@ -107,31 +121,37 @@ class CallAudio {
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
     ws.onmessage = (ev) => {
-      const d = ev.data;
-      // binary downlink: [0x01|PCM16]; 0x02/0x03 are video — voice calls ignore
-      if (d instanceof ArrayBuffer) {
-        const u8 = new Uint8Array(d);
-        if (u8.length < 2) return;
-        if (u8[0] === 2 || u8[0] === 3) return;
-        const pcm = u8[0] === 1 ? d.slice(1) : d;
-        this.play(new Int16Array(pcm), 16000);
-        return;
-      }
-      // RN may hand us base64 strings for binary frames
-      if (typeof d === 'string' && d.length > 0 && d[0] !== '{') {
-        const u8 = b64ToU8(d);
-        if (u8.length > 1 && u8[0] === 1) {
-          this.play(new Int16Array(u8.slice(1).buffer), 16000);
+      // One bad frame must never kill the app — audio frames are droppable,
+      // a js-fatal is not (the engine applies the same rule socket-side).
+      try {
+        const d = ev.data;
+        // binary downlink: [0x01|PCM16]; 0x02/0x03 are video — voice calls ignore
+        if (d instanceof ArrayBuffer) {
+          const u8 = new Uint8Array(d);
+          if (u8.length < 2) return;
+          if (u8[0] === 2 || u8[0] === 3) return;
+          const pcm = u8[0] === 1 ? d.slice(1) : d;
+          this.play(pcm16From(pcm), 16000);
+          return;
         }
-        return;
-      }
-      let m: any;
-      try { m = JSON.parse(d as string); } catch { return; }
-      if (m.type === 'audio' && m.b64) {
-        const u8 = b64ToU8(m.b64);
-        this.play(new Int16Array(u8.buffer.slice(0)), m.sr || 16000);
-      } else if (m.type === 'event' || m.type === 'state' || m.type === 'ack' || m.type === 'error') {
-        this.onEvent?.(m);
+        // RN may hand us base64 strings for binary frames
+        if (typeof d === 'string' && d.length > 0 && d[0] !== '{') {
+          const u8 = b64ToU8(d);
+          if (u8.length > 1 && u8[0] === 1) {
+            this.play(pcm16From(u8.slice(1).buffer), 16000);
+          }
+          return;
+        }
+        let m: any;
+        try { m = JSON.parse(d as string); } catch { return; }
+        if (m.type === 'audio' && m.b64) {
+          const u8 = b64ToU8(m.b64);
+          this.play(pcm16From(u8.buffer.slice(0)), m.sr || 16000);
+        } else if (m.type === 'event' || m.type === 'state' || m.type === 'ack' || m.type === 'error') {
+          this.onEvent?.(m);
+        }
+      } catch {
+        /* drop the frame — never let audio I/O take down the app */
       }
     };
     return new Promise<void>((res, rej) => {
@@ -313,6 +333,42 @@ class CallService {
 
   constructor() {
     this.audio.onEvent = (m) => this.onBridgeEvent(m);
+    // The recording notification's stop action kills the mic natively even
+    // when JS is unreachable; when the app IS alive it also fires this
+    // event — treat it as a hangup so the peer doesn't hear dead air.
+    try {
+      RNRecordingNotif?.addEventListener?.('recordingNotificationStop', () => {
+        if (this.state.phase !== 'idle') void this.hangup();
+      });
+    } catch {}
+  }
+
+  /**
+   * Pin the ongoing-call notification — this is what keeps the call alive
+   * when the user leaves the app mid-call: showing the recording
+   * notification subscribes the library's CentralizedForegroundService,
+   * which then runs with the MICROPHONE foreground-service type, so Android
+   * keeps the process AND the mic capture alive in the background (exactly
+   * how WhatsApp survives backgrounding). Without it Android 9+ revokes mic
+   * access the moment the activity is no longer foreground and the call
+   * goes silently one-way/dead.
+   */
+  private async pinCallNotification() {
+    if (!RNRecordingNotif) return;
+    try {
+      await RNRecordingNotif.show({
+        title: this.state.peerLabel || t('مكالمة جارية'),
+        contentText: t('مكالمة جارية — اضغط للعودة إليها'),
+        showStopAction: true,
+        stopActionTitle: t('إنهاء المكالمة'),
+        dismissible: false,
+      });
+    } catch {}
+  }
+
+  private async unpinCallNotification() {
+    if (!RNRecordingNotif) return;
+    try { await RNRecordingNotif.hide(); } catch {}
   }
 
   subscribe(fn: Listener): () => void {
@@ -337,6 +393,7 @@ class CallService {
       await this.audio.connect();
       await this.audio.startMic();
       await RNAudioManager.setCommunicationDevice('earpiece').catch(() => {});
+      void this.pinCallNotification();
     } catch (e) {
       this.mediaStarted = false;
       throw e;
@@ -505,6 +562,7 @@ class CallService {
     this.mediaStarted = false;
     this.audio.muted = false;
     await this.audio.stop();
+    void this.unpinCallNotification();
     try { await RNAudioManager.setCommunicationDevice('systemDefault'); } catch {}
   }
 }

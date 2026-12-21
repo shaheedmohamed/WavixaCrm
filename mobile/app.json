@@ -81,7 +81,20 @@
       ],
       "expo-document-picker",
       "expo-status-bar",
-      "react-native-audio-api",
+      [
+        "react-native-audio-api",
+        {
+          "androidPermissions": [
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+          ],
+          "androidFSTypes": [
+            "mediaPlayback",
+            "microphone"
+          ]
+        }
+      ],
       "expo-sharing",
       "expo-image",
       "expo-sqlite",

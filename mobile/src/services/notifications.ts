@@ -247,8 +247,12 @@ try {
 
 /** Called once per app start after login. */
 export const setupPush = async () => {
-  const ok = await initNotifications();
-  if (ok) await registerPushToken();
+  await initNotifications();
+  // Register even when the notification permission was denied: the user can
+  // grant it later in system settings (no re-login would re-register), and
+  // data pushes still drive background sync either way. A denied permission
+  // must never leave the backend blind to this device.
+  await registerPushToken();
 };
 
 /** Drop this device's push token server-side — call on logout so a
