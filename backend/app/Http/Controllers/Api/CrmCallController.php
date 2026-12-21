@@ -332,13 +332,29 @@ class CrmCallController extends Controller
         if (!$ownerId) return response()->json(['ok' => true, 'skipped' => 'no owner']);
 
         try {
-            event(new CrmRealtimeEvent($ownerId, 'call.event', [
-                'event' => $request->input('event'),
-                'callState' => $request->input('callState'),
-                'peer' => $request->input('peer'),
-                'reason' => $request->input('reason'),
-                'video' => $request->boolean('video'),
-            ]));
+            // Owner AND the agent the peer's chat is assigned to — the push
+            // path already targets both, and an agent watching the CRM with
+            // the app open must see the incoming call pop live too, not just
+            // the session owner.
+            $rtTargets = collect([$ownerId]);
+            if ($request->filled('peer')) {
+                $rtPeer = preg_replace('/\D/', '', (string) $request->input('peer'));
+                $rtConv = \App\Models\WhatsAppConversation::where('session_id', $session->id)
+                    ->where(function ($q) use ($rtPeer) {
+                        $q->where('contact_phone', $rtPeer)
+                          ->orWhere('contact_jid', 'like', "%{$rtPeer}%");
+                    })->first();
+                if ($rtConv?->assigned_agent_id) $rtTargets->push($rtConv->assigned_agent_id);
+            }
+            foreach ($rtTargets->filter()->unique() as $rtUid) {
+                event(new CrmRealtimeEvent($rtUid, 'call.event', [
+                    'event' => $request->input('event'),
+                    'callState' => $request->input('callState'),
+                    'peer' => $request->input('peer'),
+                    'reason' => $request->input('reason'),
+                    'video' => $request->boolean('video'),
+                ]));
+            }
         } catch (\Throwable $e) {
             Log::debug('CRM broadcast (call.event) failed: ' . $e->getMessage());
         }

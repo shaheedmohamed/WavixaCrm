@@ -1688,3 +1688,54 @@ binary.
   Set.add) is trivially safe; dead wrapper methods stripped (no
   ReactNativeVersion hazard).
 - The ONLY v52↔v53 dex delta is notifee+taskmanager java code.
+
+## Call-audio js-fatal + background-call death — root causes + fixes (2026-12-21)
+
+Three production failures behind «المكالمة بتقفل التطبيق ومش بتشتغل بره»,
+all fixed in vc55 (1.0.54):
+
+**1. js-fatal RangeError mid-call (the instant-close).** Production crash
+reports (`MOBILE-APP-CRASH` ×3, two devices) showed
+`new TypedArray...buffer's size must be evenly divisible` at
+`Int16Array (native)` inside the WS dispatch chain. Any odd-length or torn
+PCM frame hitting `new Int16Array(buffer)` throws, and because it fires in
+`ws.onmessage` the exception escapes as a js-fatal that kills the app the
+moment call audio starts flowing — for BOTH caller and callee. The bug was
+latent since the feature was written; it only became reachable in v54, the
+first build where calls work at all (v52 lacked the native modules, v53
+died at boot). Fix in `callService.ts`: `pcm16From()` constructs with
+explicit element count (`new Int16Array(buf, 0, byteLength>>1)`) — never
+throws on any input — and the whole onmessage handler is try/catched so a
+malformed frame drops instead of dying. Never construct typed arrays over
+raw wire buffers anywhere in this codebase.
+
+**2. Calls died when backgrounded — missing microphone FGS type.**
+Android 9+ revokes mic capture the moment the activity leaves foreground
+unless a `microphone`-type foreground service runs. react-native-audio-api
+SHIPS one (`CentralizedForegroundService` + `RecordingNotificationManager`)
+but the plugin's defaults declare only `mediaPlayback` — and the runtime
+ANDs requested types with manifest-declared types, so the mic bit was
+masked out forever. Fix: app.json plugin entry is now the array form with
+`androidFSTypes: ['mediaPlayback','microphone']` and
+`FOREGROUND_SERVICE_MICROPHONE` in androidPermissions — AND the generated
+`android/app/src/main/AndroidManifest.xml` was patched directly (prebuild
+never runs here, so app.json alone changes nothing for the build — same
+lesson as the proguard rules). `callService` pins the library's recording
+notification for the call duration (`pinCallNotification` in ensureMedia,
+`unpinCallNotification` in teardown); its native stop action fires
+`recordingNotificationStop` → treated as hangup. While pinned, the process
++ mic + WS all survive backgrounding — WhatsApp's exact model.
+
+**3. Push tokens gated behind notification permission.**
+`setupPush` only registered the FCM token when the permission was granted —
+a user who denied it once stayed invisible to the backend forever, even
+after enabling it later in system settings. Registration now always runs.
+Separate production fact: user 158 (owner of pharmacy session 32) had ZERO
+registered tokens on 2026-12-21 — ring pushes target
+`[session owner, assigned agent]`, so calls to the pharmacy rang nobody.
+When diagnosing "no pushes", check `users.expo_push_tokens` FIRST.
+
+**Verification constraint**: the full ring→answer→background-audio chain
+needs a real device (emulator mic is hollow and FCM delivery to Xiaomi/Honor
+ROMs has OEM-specific suppression the lab can't reproduce). The owner
+validates on his fleet; the emulator only boot-smokes.
