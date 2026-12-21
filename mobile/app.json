@@ -92,7 +92,8 @@
           "androidFSTypes": [
             "mediaPlayback",
             "microphone"
-          ]
+          ],
+          "androidFSStopWithTask": false
         }
       ],
       "expo-sharing",
