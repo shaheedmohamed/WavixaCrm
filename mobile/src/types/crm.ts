@@ -476,6 +476,8 @@ export interface StatusPrivacy {
 export interface StatusViewerRow {
   viewer_phone: string;
   name: string;
+  /** 1:1 chat with this viewer when one exists — the sheet's reply icon. */
+  conversation_id?: number | null;
   avatar?: string | null;
   viewed_at?: string | null;
   liked_at?: string | null;

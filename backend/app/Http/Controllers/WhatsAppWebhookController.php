@@ -733,9 +733,30 @@ class WhatsAppWebhookController extends Controller
             }
 
             // participant = viewing device jid — strip :device, resolve LID.
+            // LID-era stanzas may carry the identity split as
+            // participant_lid (+participant_pn); prefer the PN form directly.
             $participant = (string) $request->input('participant', '');
+            $participantPn = (string) $request->input('participantPn', '');
+            $participantLid = (string) $request->input('participantLid', '');
             $viewerPhone = '';
-            if ($participant !== '') {
+            if ($participantPn !== '') {
+                $viewerPhone = preg_replace('/\D/', '', explode('@', $participantPn)[0]);
+                if ($participantLid !== '' && $viewerPhone !== '') {
+                    DB::table('whatsapp_lid_mappings')->upsert(
+                        ['lid' => preg_replace('/:\d+@/', '@', $participantLid),
+                         'pn' => $viewerPhone . '@s.whatsapp.net',
+                         'updated_at' => now(), 'created_at' => now()],
+                        ['lid'],
+                        ['pn', 'updated_at']
+                    );
+                }
+            }
+            if ($viewerPhone === '' && $participantLid !== '') {
+                $bare = preg_replace('/:\d+@/', '@', $participantLid);
+                $pn = DB::table('whatsapp_lid_mappings')->where('lid', $bare)->value('pn');
+                $viewerPhone = preg_replace('/\D/', '', explode('@', (string) $pn)[0]);
+            }
+            if ($viewerPhone === '' && $participant !== '') {
                 $bare = preg_replace('/:\d+@/', '@', $participant);
                 if (str_ends_with($bare, '@lid')) {
                     $pn = DB::table('whatsapp_lid_mappings')->where('lid', $bare)->value('pn');
@@ -753,6 +774,13 @@ class WhatsAppWebhookController extends Controller
                 ->where('is_mine', true)
                 ->whereIn('message_id', $ids)
                 ->get(['id', 'user_id', 'message_id', 'poster_phone']);
+            if (!$statuses->count()) {
+                Log::debug('status view receipt matched no own status', [
+                    'ids' => $ids,
+                    'viewer' => $viewerPhone,
+                    'session' => $session->id,
+                ]);
+            }
             foreach ($statuses as $st) {
                 \App\Models\WhatsAppStatusViewer::updateOrCreate(
                     ['status_id' => $st->id, 'viewer_phone' => $viewerPhone],
@@ -763,6 +791,8 @@ class WhatsAppWebhookController extends Controller
                         'status_id' => $st->id,
                         'viewer_phone' => $viewerPhone,
                         'viewed_at' => now()->toIso8601String(),
+                        'conversation_id' => \App\Models\WhatsAppConversation::where('user_id', $st->user_id)
+                            ->where('contact_phone', $viewerPhone)->value('id'),
                         // Repeat views re-fire this event — ship the exact
                         // count so the eye badge never double-counts.
                         'viewers_count' => \App\Models\WhatsAppStatusViewer::where('status_id', $st->id)->count(),
@@ -3530,6 +3560,15 @@ public function messageRevoked(Request $request)
         }
         if (!$posterPhone) return null;
 
+        // Own-phone story echoes arrive as ordinary skmsg stanzas — the wmi
+        // key (where key.fromMe lives) never reaches this layer — so the
+        // engine reports them as incoming contact posts. If the poster is the
+        // session's own number it IS our story, regardless of the wire flag.
+        $ownPhone = preg_replace('/\D/', '', (string) $session->phone_number);
+        if (!$fromMe && $posterPhone === $ownPhone) {
+            $fromMe = true;
+        }
+
         $posterJid = $fromMe
             ? $posterPhone . '@s.whatsapp.net'
             : (!empty($data['senderLid']) && empty($data['senderPhone'])
@@ -3551,7 +3590,7 @@ public function messageRevoked(Request $request)
             ? $contact->contact_name
             : null;
         $posterName = $fromMe
-            ? ($savedName ?: 'أنا')
+            ? 'أنا'
             : ($savedName ?: ($data['senderName'] ?? null) ?: '+' . $posterPhone);
 
         $values = [

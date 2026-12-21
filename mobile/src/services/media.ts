@@ -90,7 +90,22 @@ export const videoThumbSrc = (
   m: Pick<Message, 'id' | 'message_type'> | null | undefined,
   token?: string | null
 ): string | null =>
-  m?.id && token && m.message_type === 'video' ? Config.getVideoThumbUrl(m.id, token) : null;
+  m?.id && Number(m.id) > 0 && token && m.message_type === 'video'
+    ? Config.getVideoThumbUrl(m.id, token)
+    : null;
+
+export const replyQuoteThumbSrc = (
+  m: Message | null | undefined,
+  token?: string | null,
+  cachedUri?: string | null
+): string | null => {
+  if (!m) return null;
+  if (m.message_type === 'image' || m.message_type === 'sticker') {
+    return cachedUri || mediaSrc(m, token);
+  }
+  if (m.message_type === 'video') return videoThumbSrc(m, token);
+  return null;
+};
 
 // Documents picked under a loose button used to be stored as 'audio' with a
 // non-audio mime — same guard the web bubble uses.

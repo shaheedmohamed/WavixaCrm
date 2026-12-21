@@ -37,7 +37,7 @@ import ReAnimated, {
 /* eslint-disable react-hooks/immutability -- reanimated shared-value writes
    (progressSV.value / swipeX.value) are the UI-thread bridge, not render
    mutation; useSwipeDownDismiss suppresses the same rule for this reason. */
-import { StatusItem, StatusGroup } from '../types/crm';
+import { StatusItem, StatusGroup, StatusPrivacy } from '../types/crm';
 import { statusMediaSrc, resolveUrl } from '../services/media';
 import { chatService } from '../services/chatService';
 import { useSwipeDownDismiss } from '../hooks/useSwipeDownDismiss';
@@ -80,6 +80,13 @@ interface StatusViewerProps {
     font?: number;
     media?: PendingMedia;
   }) => void;
+  /** Session's status privacy — the viewers sheet prints it as the
+   *  audience label («جهات الاتصال» / «مشاركة مع N»). */
+  myPrivacy?: StatusPrivacy | null;
+  /** «+ Add status» inside the viewers sheet — parent opens the camera. */
+  onAddStatus?: () => void;
+  /** Viewers-sheet reply icon → open the 1:1 chat with that viewer. */
+  onOpenConversation?: (conversationId: number) => void;
   // Hard-pause from the parent while an overlay (reshare composer, media
   // editor) sits on top of the viewer — otherwise playback + auto-advance
   // keep running underneath and the ring moves on as if still watched.
@@ -278,6 +285,9 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   onRequestNext,
   onForward,
   onReshare,
+  myPrivacy,
+  onAddStatus,
+  onOpenConversation,
   suspended = false,
 }) => {
   // The active ring — swaps when a finished ring hands over to the next
@@ -324,9 +334,9 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   const pendingJob = current?.job_id ? outboxJobs.find((j) => j.id === current.job_id) : undefined;
   const isPendingItem = !!current?.pending && !!pendingJob;
 
-  // Pending stories don't "watch" — they upload. Halting freezes both the
-  // media players and the auto-advance timing until the job resolves.
-  const playbackHalted = paused || suspended || viewersOpen || isPendingItem;
+  // Pending stories play like posted ones — the media is local the moment
+  // the job is queued, so nothing about playback waits on the upload.
+  const playbackHalted = paused || suspended || viewersOpen;
 
   const markViewed = useCallback(
     (item?: StatusItem) => {
@@ -476,15 +486,6 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
   // Media progress lands on the shared value — zero React re-renders while
   // video/voice plays (the old setState-per-250ms was the "تقيلة" churn).
-  // While a pending story is on screen the top progress bar mirrors the
-  // UPLOAD percentage, not watch time — it fills as the story sends.
-  useEffect(() => {
-    if (isPendingItem && pendingJob) {
-      cancelAnimation(progressSV);
-      progressSV.value = Math.min(1, pendingJob.pct / 100);
-    }
-  }, [isPendingItem, pendingJob, progressSV]);
-
   const onMediaProgress = useCallback(
     (p: number) => {
       progressSV.value = p;
@@ -914,44 +915,6 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
           </View>
         ) : null}
 
-        {/* Sending-story overlay — WhatsApp keeps the uploading status on
-            screen with a live spinner/pct; a failed one offers retry. */}
-        {isPendingItem && pendingJob ? (
-          <View style={styles.pendingOverlay} pointerEvents="box-none">
-            <View style={styles.pendingPill}>
-              {pendingJob.state === 'failed' ? (
-                <>
-                  <Ionicons name="warning" size={16} color="#FFB020" />
-                  <Text style={styles.pendingText}>{t('فشل النشر')}</Text>
-                  <Pressable
-                    style={styles.pendingRetry}
-                    onPress={() => statusOutbox.retry(pendingJob.id)}
-                  >
-                    <Ionicons name="refresh" size={14} color="#FFFFFF" />
-                    <Text style={styles.pendingRetryText}>{t('إعادة')}</Text>
-                  </Pressable>
-                </>
-              ) : pendingJob.state === 'uploading' ? (
-                <>
-                  {pendingJob.pct >= 100 ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : null}
-                  <Text style={styles.pendingText}>
-                    {pendingJob.pct >= 100
-                      ? t('جاري النشر…')
-                      : tf('جاري الرفع… {}%', Math.round(pendingJob.pct))}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Ionicons name="cloud-upload-outline" size={16} color="#FFFFFF" />
-                  <Text style={styles.pendingText}>{t('في قائمة الإرسال…')}</Text>
-                </>
-              )}
-            </View>
-          </View>
-        ) : null}
-
         {/* Double-tap ❤️ burst — center-screen pop driven by heartSV. */}
         <ReAnimated.View pointerEvents="none" style={[styles.heartBurst, heartStyle]}>
           <Ionicons name="heart" size={110} color="#FFFFFF" />
@@ -1048,22 +1011,24 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
         {isMineRing ? (
           <View style={styles.bottomBar}>
             {isPendingItem && pendingJob ? (
-              <View style={styles.pendingBarRow}>
-                {pendingJob.state === 'failed' ? (
+              pendingJob.state === 'failed' ? (
+                // «تعذر الإرسال» — WhatsApp parks the failed story in the
+                // ring with a resend/discard affordance, nothing else.
+                <View style={styles.pendingBarRow}>
                   <Ionicons name="warning" size={18} color="#FFB020" />
-                ) : (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                )}
-                <Text style={styles.pendingBarText}>
-                  {pendingJob.state === 'failed'
-                    ? t('فشل النشر — اضغط إعادة من الحلقة')
-                    : pendingJob.state === 'uploading' && pendingJob.pct >= 100
-                      ? t('جاري النشر على واتساب…')
-                      : pendingJob.state === 'uploading'
-                        ? tf('جاري الرفع… {}%', Math.round(pendingJob.pct))
-                        : t('في قائمة الإرسال…')}
-                </Text>
-              </View>
+                  <Text style={styles.pendingBarText}>{t('تعذر الإرسال')}</Text>
+                  <Pressable
+                    style={styles.pendingRetry}
+                    onPress={() => statusOutbox.retry(pendingJob.id)}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                    <Text style={styles.pendingRetryText}>{t('إعادة')}</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <Text style={styles.mineHint}>{t('حالتي')}</Text>
+              )
             ) : (
               <>
                 <TouchableOpacity
@@ -1156,7 +1121,18 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
 
         <StatusViewersSheet
           visible={viewersOpen}
-          statusId={current?.is_mine ? current.id : null}
+          status={current?.is_mine && !isPendingItem ? current : null}
+          viewerCount={viewerCount}
+          privacy={myPrivacy}
+          onAddStatus={onAddStatus}
+          onOpenViewer={
+            onOpenConversation
+              ? (row) => {
+                  if (row.conversation_id) onOpenConversation(row.conversation_id);
+                }
+              : undefined
+          }
+          onDeleteStatus={confirmDeleteOwn}
           onClose={() => setViewersOpen(false)}
         />
         </ReAnimated.View>
@@ -1214,26 +1190,6 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pendingOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingBottom: 200,
-  },
-  pendingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  pendingText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
   pendingRetry: {
     flexDirection: 'row',
     alignItems: 'center',

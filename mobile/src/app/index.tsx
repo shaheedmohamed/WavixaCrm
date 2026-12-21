@@ -87,7 +87,6 @@ const CHROME_OVERLAYS = new Set<OverlayView>([
 
 const navTabFor = (v: OverlayView): BottomTabType | 'none' =>
   v === 'starred' ? 'starred'
-  : v === 'calls' ? 'calls'
   : v === 'statuses' ? 'statuses'
   : v === 'profile' ? 'settings'
   : 'none';
@@ -299,6 +298,10 @@ export default function IndexPage() {
     openOverlay('starred');
   }, [openOverlay]);
 
+  const handleOpenCalls = useCallback(() => {
+    openOverlay('calls');
+  }, [openOverlay]);
+
   const handleOpenScheduled = useCallback(() => {
     openOverlay('scheduled');
   }, [openOverlay]);
@@ -355,7 +358,6 @@ export default function IndexPage() {
         chats: 'none',
         statuses: 'statuses',
         starred: 'starred',
-        calls: 'calls',
         settings: 'profile',
       };
       const next = view[target];
@@ -420,6 +422,7 @@ export default function IndexPage() {
           onOpenProfile={handleOpenProfile}
           onOpenStats={handleOpenStats}
           onOpenStarred={handleOpenStarred}
+          onOpenCalls={handleOpenCalls}
           onOpenScheduled={handleOpenScheduled}
           onOpenStatuses={handleOpenStatuses}
           onOpenMediaLibrary={handleOpenMediaLibrary}
@@ -483,7 +486,10 @@ export default function IndexPage() {
             ) : overlayView === 'stats' ? (
               <StatsScreen onBack={closeOverlay} />
             ) : overlayView === 'statuses' ? (
-              <StatusesScreen onBack={closeOverlay} />
+              <StatusesScreen
+                onBack={closeOverlay}
+                onOpenConversation={openConversationById}
+              />
             ) : overlayView === 'media-library' ? (
               <MediaLibraryScreen
                 onBack={closeOverlay}

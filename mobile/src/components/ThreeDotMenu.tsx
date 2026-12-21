@@ -21,6 +21,7 @@ interface ThreeDotMenuProps {
   onOpenArchived?: () => void;
   onOpenProfile?: () => void;
   onOpenNewChat?: () => void;
+  onOpenCalls?: () => void;
   onOpenStarred?: () => void;
   onOpenScheduled?: () => void;
   onOpenMediaLibrary?: () => void;
@@ -40,6 +41,7 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
   onOpenArchived,
   onOpenProfile,
   onOpenNewChat,
+  onOpenCalls,
   onOpenStarred,
   onOpenScheduled,
   onOpenMediaLibrary,
@@ -100,6 +102,16 @@ export const ThreeDotMenu: React.FC<ThreeDotMenuProps> = ({
                 >
                   <MaterialCommunityIcons name="chat-plus-outline" size={20} color={itemIcon} />
                   <Text style={[styles.menuItemText, dark && dl.menuItemText]}>{t('محادثة جديدة')}</Text>
+                </TouchableOpacity>
+              )}
+
+              {onOpenCalls && (
+                <TouchableOpacity
+                  style={styles.menuItem}
+                  onPress={() => handleAction(onOpenCalls)}
+                >
+                  <Ionicons name="call-outline" size={20} color={itemIcon} />
+                  <Text style={[styles.menuItemText, dark && dl.menuItemText]}>{t('المكالمات')}</Text>
                 </TouchableOpacity>
               )}
 

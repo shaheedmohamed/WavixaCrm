@@ -64,7 +64,7 @@ import { outboxService, OutboxPayload } from '../services/outboxService';
 import { isEmptyTransport400 } from '../services/uploadErrors';
 import { compressVideoForUpload } from '../services/videoCompression';
 import { chatPrefs } from '../services/chatPrefs';
-import { mediaSrc, isPlaceholderText } from '../services/media';
+import { mediaSrc, isPlaceholderText, replyQuoteThumbSrc } from '../services/media';
 import { getCachedMediaUri, prefetchMediaFiles } from '../services/mediaCache';
 import { Config } from '../constants/config';
 import { playChatIncoming } from '../services/notifySound';
@@ -3928,11 +3928,11 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
               {replyTarget &&
                 (() => {
                   const rColor = replySenderColor(replyTarget);
-                  const thumbUri =
-                    replyTarget.message_type === 'image' ||
-                    replyTarget.message_type === 'video'
-                      ? mediaSrc(replyTarget, token)
-                      : null;
+                  const thumbUri = replyQuoteThumbSrc(
+                    replyTarget,
+                    token,
+                    getCachedMediaUri(replyTarget)
+                  );
                   const chipIcon =
                     replyTarget.message_type === 'audio' ||
                     replyTarget.message_type === 'voice' ||

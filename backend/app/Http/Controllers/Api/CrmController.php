@@ -7207,6 +7207,7 @@ class CrmController extends Controller
                     'name' => $saved
                         ?? ($pushnames[$v->viewer_phone . '@s.whatsapp.net'] ?? null)
                         ?? ('+' . $v->viewer_phone),
+                    'conversation_id' => $c?->id,
                     'avatar' => $c?->contact_avatar,
                     'viewed_at' => $v->viewed_at?->toIso8601String(),
                     'liked_at' => $v->liked_at?->toIso8601String(),

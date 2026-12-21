@@ -27,6 +27,7 @@ import {
   isDocMessage,
   isPlaceholderText,
   mediaSrc,
+  replyQuoteThumbSrc,
   resolveUrl,
   senderAvatarSrc,
   videoThumbSrc,
@@ -152,8 +153,8 @@ const formatTime = (ts: string) => {
 };
 
 const quotedLabel = (m: Message): string => {
-  const raw = (m.message || '').trim();
-  if (raw && !/^\[.+\]$/.test(raw)) return m.message!;
+  const raw = (m.media_caption || m.message || '').trim();
+  if (raw && !/^\[.+\]$/.test(raw)) return raw;
   const labels: Record<string, string> = {
     image: t('📷 صورة'),
     video: t('🎥 فيديو'),
@@ -292,7 +293,9 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
   // Background prefetch drops the file on disk ahead of the view — a file://
   // source renders/plays instantly where the remote URI would fetch first.
   const cachedMediaUri = useSyncExternalStore(subscribeMediaCache, () => getCachedMediaUri(message));
+  const quotedCachedMediaUri = useSyncExternalStore(subscribeMediaCache, () => getCachedMediaUri(quoted));
   const resolvedMediaUri = cachedMediaUri || mediaUri;
+  const quotedThumbUri = replyQuoteThumbSrc(quoted, token, quotedCachedMediaUri);
   const contactAvatarUri = avatarSrc(conversation, token);
 
   // Lazy media (/crm/media/{id}) resolves through a decrypt download — show a
@@ -625,14 +628,38 @@ const MessageBubbleComponent: React.FC<MessageBubbleProps> = ({
               >
                 {quoted ? (
                   <>
-                    <Text style={styles.quoteSender} numberOfLines={1}>
-                      {quoted.direction === 'outgoing'
-                        ? t('أنت')
-                        : quoted.sender_name || contactTitle || t('العميل')}
-                    </Text>
-                    <Text style={[styles.quoteText, dark && d.quoteText]} numberOfLines={1}>
-                      {quotedLabel(quoted)}
-                    </Text>
+                    <View style={styles.quoteTextCol}>
+                      <Text style={styles.quoteSender} numberOfLines={1}>
+                        {quoted.direction === 'outgoing'
+                          ? t('أنت')
+                          : quoted.sender_name || contactTitle || t('العميل')}
+                      </Text>
+                      <Text style={[styles.quoteText, dark && d.quoteText]} numberOfLines={1}>
+                        {quotedLabel(quoted)}
+                      </Text>
+                    </View>
+                    {quotedThumbUri || ['image', 'video', 'sticker'].includes(quoted.message_type) ? (
+                      <View style={[styles.quoteThumb, dark && d.quoteThumb]}>
+                        {quotedThumbUri ? (
+                          <ExpoImage
+                            source={{ uri: quotedThumbUri }}
+                            style={styles.quoteThumbImage}
+                            contentFit="cover"
+                          />
+                        ) : (
+                          <Ionicons
+                            name={quoted.message_type === 'video' ? 'videocam' : 'image'}
+                            size={16}
+                            color={dark ? ChatDark.meta : '#667781'}
+                          />
+                        )}
+                        {quoted.message_type === 'video' && quotedThumbUri ? (
+                          <View style={styles.quoteVideoBadge}>
+                            <Ionicons name="play" size={9} color="#FFFFFF" />
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : null}
                   </>
                 ) : (
                   <Text style={[styles.quoteText, dark && d.quoteText]}>{t('رد على رسالة')}</Text>
@@ -1141,6 +1168,8 @@ const baseStyles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4.5,
     marginBottom: 4,
+    flexDirection: 'row-reverse',
+    alignItems: 'center',
   },
   quoteSender: {
     fontSize: 11,
@@ -1153,6 +1182,34 @@ const baseStyles = StyleSheet.create({
     color: '#54656F',
     textAlign: 'right',
     marginTop: 1,
+  },
+  quoteTextCol: {
+    flex: 1,
+  },
+  quoteThumb: {
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    marginRight: 8,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(0,0,0,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quoteThumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  quoteVideoBadge: {
+    position: 'absolute',
+    top: 9,
+    left: 9,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   // Status-reply card: green "الحالة" title + story thumbnail at the end
   // edge — WhatsApp's exact layout for replies to a status.
@@ -1568,6 +1625,7 @@ const baseD = StyleSheet.create({
   bubbleIncoming: { backgroundColor: ChatDark.bubbleIn },
   quoteBox: { backgroundColor: ChatDark.inset },
   quoteText: { color: ChatDark.meta },
+  quoteThumb: { backgroundColor: ChatDark.surfaceAlt },
   timeText: { color: ChatDark.meta },
   pollQuestion: { color: ChatDark.text },
   pollOption: { backgroundColor: 'rgba(255,255,255,0.08)' },

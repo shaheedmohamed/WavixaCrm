@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
@@ -218,44 +218,23 @@ const RingFace: React.FC<{
         </View>
       ) : null}
       {pending ? (
-        <>
-          <View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                top: 5,
-                left: 5,
-                width: size,
-                height: size,
-                borderRadius: size / 2,
-                backgroundColor: 'rgba(0,0,0,0.34)',
-              },
-            ]}
-          />
-          <View
-            pointerEvents="none"
-            style={[
-              styles.pendingBadge,
-              { top: 5 + size / 2 - 12, left: 5 + size / 2 - 12 },
-              pending.state === 'failed' && { backgroundColor: RED },
-            ]}
-          >
-            {pending.state === 'failed' ? (
-              <Text style={styles.pendingBadgeText}>!</Text>
-            ) : pending.state === 'queued' ? (
-              <Ionicons name="time" size={13} color="#FFFFFF" />
-            ) : pending.pct >= 100 ? (
-              // 100% = bytes sent, server still posting — a spinner reads
-              // honest where a frozen "100%" reads stuck.
-              <ActivityIndicator size={14} color="#FFFFFF" />
-            ) : (
-              <Text style={styles.pendingBadgeText}>
-                {pending.pct > 0 ? `${pending.pct}%` : ''}
-              </Text>
-            )}
-          </View>
-        </>
+        // WhatsApp's uploading face stays UNDIMMED — the only marker is a
+        // small clock badge pinned to the avatar's bottom corner (red !
+        // when the post failed), plus «Adding…» under the row name.
+        <View
+          pointerEvents="none"
+          style={[
+            styles.pendingBadge,
+            { top: 5 + size - 22, left: 5 + size - 22 },
+            pending.state === 'failed' && { backgroundColor: RED },
+          ]}
+        >
+          {pending.state === 'failed' ? (
+            <Text style={styles.pendingBadgeText}>!</Text>
+          ) : (
+            <Ionicons name="time-outline" size={12} color="#FFFFFF" />
+          )}
+        </View>
       ) : null}
     </>
   );
@@ -483,14 +462,14 @@ const styles = StyleSheet.create({
   },
   pendingBadge: {
     position: 'absolute',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.7)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.85)',
   },
-  pendingBadgeText: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '800' },
+  pendingBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
 });
