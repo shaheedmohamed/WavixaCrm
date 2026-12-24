@@ -16,6 +16,7 @@ import {
   Platform,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { NavigationBar } from 'expo-navigation-bar';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { createAudioPlayer, setAudioModeAsync, AudioPlayer } from 'expo-audio';
@@ -353,10 +354,19 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   const prevStackRef = useRef<StatusGroup[]>([]);
 
   const swapRing = useCallback(
-    (next: StatusGroup, startAt = 0) => {
+    (next: StatusGroup, startAt?: number) => {
+      // Auto-advance opens the next ring at its first UNSEEN story — like
+      // WhatsApp, sliding into a contact never replays watched items.
+      const start =
+        startAt ??
+        (() => {
+          const seq = [...next.items].reverse();
+          const i = seq.findIndex((x) => !x.viewed_at && !x.deleted_at);
+          return i >= 0 ? i : 0;
+        })();
       progressSV.value = 0;
       setActiveGroup(next);
-      setIndex(startAt);
+      setIndex(start);
       setReplyText('');
       setViewerCount(null);
     },
@@ -364,13 +374,26 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   );
 
   const nextRing = useCallback(() => {
-    const next = activeGroup ? onRequestNext?.(activeGroup) : null;
-    if (next && next.items.length) {
-      if (activeGroup) prevStackRef.current.push(activeGroup);
-      swapRing(next);
-      return;
-    }
-    onClose();
+    void (async () => {
+      let next = activeGroup ? onRequestNext?.(activeGroup) : null;
+      // Queue groups can ship items: [] — the list API only embeds items
+      // for posters with live unseen stories, so every viewed/muted ring
+      // arrives empty. openGroup hydrates the same way on tap; do it here
+      // too or auto-advance dies at the end of every ring.
+      if (next && !next.items.length && next.count > 0) {
+        const res = await chatService
+          .getStatusItems({ poster_phone: next.poster_phone })
+          .catch(() => null);
+        const items = res?.items ?? [];
+        if (items.length) next = { ...next, items };
+      }
+      if (next && next.items.length) {
+        if (activeGroup) prevStackRef.current.push(activeGroup);
+        swapRing(next);
+        return;
+      }
+      onClose();
+    })();
   }, [activeGroup, onRequestNext, onClose, swapRing]);
 
   const prevRing = useCallback(() => {
@@ -399,6 +422,14 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
   const [wasVisible, setWasVisible] = useState(false);
   if (visible !== wasVisible) {
     setWasVisible(visible);
+    // Immersive like WhatsApp — hide system bars while a story plays. The
+    // Android Modal dialog copies the ACTIVITY's bar visibility at
+    // show-time (updateSystemAppearance), so the hide must land before the
+    // dialog mounts — during render, not in an effect.
+    if (Platform.OS === 'android') {
+      StatusBar.setHidden(visible, 'fade');
+      NavigationBar.setHidden(visible);
+    }
     if (visible) {
       setActiveGroup(group);
       // Index on the same REVERSED (oldest→newest) order `items` plays in —
@@ -424,6 +455,16 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
       resetDismiss();
     }
   }, [visible, resetDismiss]);
+
+  // Restore the system bars if the viewer unmounts while open.
+  useEffect(() => {
+    return () => {
+      if (Platform.OS === 'android') {
+        StatusBar.setHidden(false, 'fade');
+        NavigationBar.setHidden(false);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     markViewed(current);
@@ -855,7 +896,7 @@ export const StatusViewer: React.FC<StatusViewerProps> = ({
       <GestureHandlerRootView style={styles.gestureRoot}>
       <GestureDetector gesture={combinedGesture}>
       <ReAnimated.View style={[styles.root, isText && styles.rootText, dismissStyle]}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar hidden />
         <ReAnimated.View style={[styles.navContainer, navStyle]}>
 
         {/* Content layer — deleted statuses keep rendering (anti-delete):

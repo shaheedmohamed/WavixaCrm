@@ -809,6 +809,91 @@ class WhatsAppWebhookController extends Controller
     }
 
     /**
+     * Own-phone status views: the primary device syncs "I watched these"
+     * via read-self/played-self receipts on status@broadcast. Mark the rows
+     * viewed_at so the mobile viewer opens each ring at its first UNSEEN
+     * story — WhatsApp parity for statuses watched outside the CRM app.
+     */
+    public function statusSelfRead(Request $request)
+    {
+        try {
+            $data = $request->validate([
+                'userId' => 'required',
+                'messageIds' => 'required|array|min:1|max:200',
+                'messageIds.*' => 'string',
+                'participant' => 'nullable|string',
+                'participantPn' => 'nullable|string',
+                'participantLid' => 'nullable|string',
+                'timestamp' => 'required',
+            ]);
+
+            $session = $this->resolveSession((string) $data['userId']);
+            if (!$session) {
+                return response()->json(['success' => false, 'message' => 'Session not found'], 404);
+            }
+
+            $rows = \App\Models\WhatsAppStatus::where('session_id', $session->id)
+                ->where('is_mine', false)
+                ->whereIn('message_id', $data['messageIds'])
+                ->whereNull('viewed_at')
+                ->get(['id', 'user_id', 'message_id']);
+            if (!$rows->count()) {
+                return response()->json(['success' => true, 'matched' => 0]);
+            }
+
+            $stamp = now();
+            \App\Models\WhatsAppStatus::whereIn('id', $rows->pluck('id'))
+                ->update(['viewed_at' => $stamp]);
+
+            try {
+                event(new \App\Events\CrmRealtimeEvent($session->user_id, 'status.self_read', [
+                    'status_ids' => $rows->pluck('id')->values(),
+                ]));
+            } catch (\Throwable $e) {
+                Log::debug('CRM broadcast (status.self_read) failed: ' . $e->getMessage());
+            }
+
+            return response()->json(['success' => true, 'matched' => $rows->count()]);
+        } catch (\Throwable $e) {
+            Log::error('statusSelfRead failed: ' . $e->getMessage());
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * WhatsApp treats status@broadcast as ONE chat — a markChatAsRead with
+     * messageRange.lastMessageTimestamp means every status posted up to that
+     * moment was watched on the phone. Stamp viewed_at so the CRM viewer
+     * skips them like WhatsApp does.
+     */
+    private function markBroadcastStatusesRead(?WhatsAppSession $session, int $readTs): int
+    {
+        if (!$session) {
+            return 0;
+        }
+        $query = \App\Models\WhatsAppStatus::where('session_id', $session->id)
+            ->where('is_mine', false)
+            ->whereNull('viewed_at')
+            ->whereNull('deleted_at');
+        if ($readTs > 0) {
+            $query->where('posted_at', '<=', \Carbon\Carbon::createFromTimestamp($readTs));
+        }
+        $ids = $query->pluck('id');
+        if (!$ids->count()) {
+            return 0;
+        }
+        \App\Models\WhatsAppStatus::whereIn('id', $ids)->update(['viewed_at' => now()]);
+        try {
+            event(new \App\Events\CrmRealtimeEvent($session->user_id, 'status.self_read', [
+                'status_ids' => $ids->values(),
+            ]));
+        } catch (\Throwable $e) {
+            Log::debug('CRM broadcast (status.self_read) failed: ' . $e->getMessage());
+        }
+        return $ids->count();
+    }
+
+    /**
      * Media that finished downloading after the message row was created —
      * patch media_url and broadcast so the CRM can render it.
      */
@@ -1637,6 +1722,19 @@ class WhatsAppWebhookController extends Controller
                 if (empty($item['jid'])) {
                     continue;
                 }
+                // Phone marked the status thread read on another device —
+                // stamp viewed_at on unseen incoming statuses so the CRM
+                // viewer opens each ring at its first UNSEEN story.
+                if (str_ends_with((string) $item['jid'], '@broadcast')) {
+                    if (($item['read'] ?? true) !== false && $session) {
+                        $rts = (int) ($item['lastMessageTimestamp'] ?? 0);
+                        if ($rts > 100000000000) {
+                            $rts = intdiv($rts, 1000);
+                        }
+                        $updated += $this->markBroadcastStatusesRead($session, $rts);
+                    }
+                    continue;
+                }
                 $conv = $this->findConversationByJid($session, (string) $item['jid'], $item['lidJid'] ?? null);
                 if (!$conv) {
                     continue;
@@ -1686,6 +1784,16 @@ class WhatsAppWebhookController extends Controller
         }
 
         if (empty($data['jid'])) {
+            return response()->json(['success' => true]);
+        }
+
+        // Same broadcast-thread read via the live (non-reconcile) path.
+        if (str_ends_with($data['jid'], '@broadcast') && ($data['read'] ?? true)) {
+            $ts = (int) ($data['lastMessageTimestamp'] ?? 0);
+            if ($ts > 100000000000) {
+                $ts = intdiv($ts, 1000);
+            }
+            $this->markBroadcastStatusesRead($session, $ts);
             return response()->json(['success' => true]);
         }
 

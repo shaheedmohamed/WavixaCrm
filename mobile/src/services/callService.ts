@@ -327,6 +327,7 @@ type Listener = (s: CallState) => void;
 
 class CallService {
   state: CallState = INITIAL;
+  private endFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private audio = new CallAudio();
   private listeners = new Set<Listener>();
   private mediaStarted = false;
@@ -485,13 +486,13 @@ class CallService {
   private onBridgeEvent(m: any) {
     const s = m.callState;
     if (!s) return;
-    this.applyPhase(s, m.peer);
+    this.applyPhase(s, m.peer, m.reason);
   }
 
   /** Realtime broadcast (incoming calls while no WS is open). */
   handleRealtimeEvent(data: any) {
     if (!data?.callState) return;
-    this.applyPhase(data.callState, data.peer);
+    this.applyPhase(data.callState, data.peer, data.reason);
   }
 
   /**
@@ -517,7 +518,7 @@ class CallService {
     } catch {}
   }
 
-  private applyPhase(s: string, peer?: string | null) {
+  private applyPhase(s: string, peer?: string | null, reason?: string | null) {
     if (s === 'active') {
       stopTone();
       if (this.state.phase !== 'active') {
@@ -527,6 +528,28 @@ class CallService {
     }
     if (s === 'idle') {
       stopTone();
+      // The end of a call arrives TWICE here — once down the call-audio WS
+      // and again through the realtime broadcast. Without this guard the
+      // duplicate tore the decline flash down within milliseconds.
+      if (this.endFlashTimer) return;
+      // An outgoing ring that ends UNANSWERED used to vanish instantly —
+      // it felt like the call dropped on its own («ما بيقولى انه كنسل»).
+      // Flash the real outcome for a beat first, WhatsApp-style, then close.
+      const wasRingingOut = this.state.direction === 'out'
+        && (this.state.phase === 'dialing' || this.state.phase === 'ringing' || this.state.phase === 'connecting');
+      const endNote = reason === 'declined' ? t('تم رفض المكالمة')
+        : reason === 'busy' ? t('الخط مشغول')
+        : reason === 'timeout' ? t('لم يتم الرد')
+        : null;
+      if (endNote && wasRingingOut && !this.endFlashTimer) {
+        this.set({ error: endNote });
+        this.endFlashTimer = setTimeout(() => {
+          this.endFlashTimer = null;
+          this.teardown();
+          this.set({ ...INITIAL });
+        }, 2400);
+        return;
+      }
       // keep the error (if any) for the UI to flash
       this.teardown();
       this.set({ ...INITIAL, error: this.state.error });
@@ -558,6 +581,10 @@ class CallService {
   }
 
   private async teardown() {
+    if (this.endFlashTimer) {
+      clearTimeout(this.endFlashTimer);
+      this.endFlashTimer = null;
+    }
     stopTone();
     this.mediaStarted = false;
     this.audio.muted = false;

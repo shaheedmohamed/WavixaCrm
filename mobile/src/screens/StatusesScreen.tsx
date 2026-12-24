@@ -68,8 +68,8 @@ type Row =
   | { kind: 'mine'; items: StatusItem[] }
   | { kind: 'group'; group: StatusGroup; seen: boolean; muted: boolean };
 
-// WhatsApp splits long videos into 30s status segments.
-const STATUS_VIDEO_LIMIT = 30;
+// WhatsApp splits long videos into 90s status segments.
+const STATUS_VIDEO_LIMIT = 90;
 
 export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onOpenConversation }) => {
   const dl = useDirStyles(baseDl);
@@ -186,7 +186,7 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onOpenCo
   // a fresh story pops in without pulling the list.
   useEffect(() => {
     const off = realtime.on((ev) => {
-      if (ev.type === 'status.new' || ev.type === 'status.deleted' || ev.type === 'status.media') {
+      if (ev.type === 'status.new' || ev.type === 'status.deleted' || ev.type === 'status.media' || ev.type === 'status.self_read') {
         fetchStatuses(true);
       }
     });
@@ -414,8 +414,8 @@ export const StatusesScreen: React.FC<StatusesScreenProps> = ({ onBack, onOpenCo
   );
 
   // Edited media (caption/trim/crop) posts as OUR status — editSpec is
-  // applied server-side exactly like chat media edits. Videos over 30s
-  // auto-split into ≤30s segments like WhatsApp.
+  // applied server-side exactly like chat media edits. Videos over 90s
+  // auto-split into ≤90s segments like WhatsApp.
   const sendEdited = useCallback(
     (caption: string, editSpec: MediaEditSpec | null) => {
       const m = editMedia;

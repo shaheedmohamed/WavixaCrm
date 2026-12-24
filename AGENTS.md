@@ -1577,6 +1577,18 @@ uploading items. Root causes were stacked, not one bug:
 - UI now labels split uploads «جزء 1 من 2» and shows «جاري التجهيز» during
   compression/copy so the two rows are understood as WhatsApp segments, not
   duplicate sends.
+- **Segment length is 90s (2026-12-22), not 30s** — owner-requested WhatsApp
+  parity: `STATUS_VIDEO_LIMIT` in `StatusesScreen.tsx` = 90, and the
+  ImagePicker `videoMaxDuration: 30` cap was REMOVED so longer videos can be
+  picked and split instead of rejected at the gallery. Server-side the trim
+  transcode (`CrmMediaEditService::applyVideoEdits`) needed
+  `Process::timeout(150)` — the old 90s wall cap killed ~90s-segment encodes
+  (150 stays under nginx `fastcgi_read_timeout 180` for /api/crm/).
+- **Dead-leader follower stall fixed (2026-12-22).** A permanently-failed
+  segment 0 (`state:'failed'` + no `next_retry_at`) used to pin its
+  followers in «جاري النشر» forever — the shared-master wait gate never
+  released. The pump now fails followers whose leader died terminally, so
+  the whole segmented post surfaces «تعذر الإرسال» instead of hanging.
 
 ## CRM web frontend deploy — atomic build (2026-12-19)
 

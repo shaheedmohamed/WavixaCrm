@@ -399,7 +399,10 @@ class CrmMediaEditService
             $cmd[] = '+faststart';
             $cmd[] = $outPath;
 
-            Process::timeout(90)->run($cmd)->throw();
+            // 90s story segments need real encode headroom (veryfast CRF 25
+            // at 1280px ~ 1.5× realtime worst case). Stay under nginx's 180s
+            // fastcgi_read_timeout for /api/crm/ or the response dies anyway.
+            Process::timeout(150)->run($cmd)->throw();
 
             $seconds = null;
             $probe = Process::run([

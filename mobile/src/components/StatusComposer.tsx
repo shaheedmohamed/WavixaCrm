@@ -165,7 +165,6 @@ export const StatusComposer: React.FC<Props> = ({
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         quality: 0.9,
-        videoMaxDuration: 30,
       });
       if (res.canceled || !res.assets?.length) {
         onClose();

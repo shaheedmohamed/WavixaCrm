@@ -419,6 +419,23 @@ const pump = async (): Promise<{ sent: number; failed: number; dropped: number }
   try {
     for (;;) {
       const nowTs = Date.now();
+      // A segment leader that died for good (no retry scheduled) strands its
+      // followers on «جاري النشر» forever — the server-side shared master
+      // can never exist. Fail them so the queue drains like WhatsApp.
+      for (const f of jobs) {
+        if (!f.segmentGroup || (f.segmentIndex ?? 0) === 0) continue;
+        if (f.state !== 'queued' && !(f.state === 'failed' && f.next_retry_at)) continue;
+        const leader = jobs.find(
+          (x) => x.segmentGroup === f.segmentGroup && (x.segmentIndex ?? 0) === 0
+        );
+        if (leader && leader.state === 'failed' && !leader.next_retry_at) {
+          patch(f.id, {
+            state: 'failed',
+            last_error: f.last_error || 'segment leader failed',
+            next_retry_at: undefined,
+          });
+        }
+      }
       const next = jobs.find((j) => {
         if (j.staging) return false;
         const eligible =

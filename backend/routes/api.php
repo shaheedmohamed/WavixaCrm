@@ -53,6 +53,7 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         Route::post('/whatsapp/message-sent', [\App\Http\Controllers\WhatsAppWebhookController::class, 'messageSent']);
         Route::post('/whatsapp/message-delivered', [\App\Http\Controllers\WhatsAppWebhookController::class, 'messageDelivered']);
         Route::post('/whatsapp/message-read', [\App\Http\Controllers\WhatsAppWebhookController::class, 'messageRead']);
+        Route::post('/whatsapp/status-self-read', [\App\Http\Controllers\WhatsAppWebhookController::class, 'statusSelfRead']);
         Route::post('/whatsapp/qr-generated', [\App\Http\Controllers\WhatsAppWebhookController::class, 'qrGenerated']);
         Route::post('/whatsapp/connected', [\App\Http\Controllers\WhatsAppWebhookController::class, 'connected']);
         Route::post('/whatsapp/disconnected', [\App\Http\Controllers\WhatsAppWebhookController::class, 'disconnected']);
