@@ -1610,6 +1610,18 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
 
   const executeTextSend = useCallback(
     async (tempId: string, text: string, replyId: string | null, mentionJids?: string[]) => {
+      // Write the durable outbox row BEFORE the first network attempt, just
+      // like media. Otherwise airplane-mode sends stayed volatile for the
+      // whole 80s axios wait — leaving/killing the room in that window lost
+      // the bubble entirely instead of showing WhatsApp's queued clock.
+      outboxService.enqueue(tempId, initialConv.id, {
+        kind: 'text',
+        text,
+        replyToId: replyId,
+        mentions: mentionJids ?? null,
+        sessionId: sessionIdRef.current,
+      });
+      outboxService.markInFlight(tempId);
       try {
         const res = await chatService.sendMessage(
           initialConv.id,
@@ -1722,17 +1734,17 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           err?.code === 'ECONNABORTED' ||
           /timeout/i.test(String(err?.message || ''));
 
-        // No response at all = the request never left the device — park it
-        // in the outbox (same client_ref → cref_* dedupe makes the later
-        // flush replay impossible to duplicate) and show the clock icon.
-        if (!err?.response && !isTimeout) {
-          outboxService.enqueue(tempId, initialConv.id, {
-            kind: 'text',
-            text,
-            replyToId: replyId,
-            mentions: mentionJids ?? null,
-            sessionId: sessionIdRef.current,
-          });
+        // No server verdict at all (network error, client-side timeout, or
+        // a bare 504 gateway cutoff) = we don't know whether the request
+        // ever landed. SAME outcome matrix as media: the durable row was
+        // persisted before the first attempt, so keep it queued — the
+        // flush replay carries the same client_ref and cref_* dedupe makes
+        // the replay adopt the server row instead of duplicating. Before
+        // this, an ECONNABORTED on a hanging mobile connection DELETED the
+        // only copy and the message died as "ambiguous" even though nothing
+        // was ever sent.
+        const serverAmbiguous = code === 'SEND_AMBIGUOUS';
+        if ((!err?.response || (httpStatus === 504 && !serverRow)) && !serverAmbiguous) {
           setMessages((prev) =>
             prev.map((m) =>
               m.client_temp_id === tempId
@@ -1740,6 +1752,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
                 : m
             )
           );
+          if (isTimeout) fetchLatestWindow('poll');
           return;
         }
 
@@ -1773,6 +1786,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         if (isTimeout) {
           fetchLatestWindow('poll');
         }
+      } finally {
+        outboxService.unmarkInFlight(tempId);
       }
     },
     [initialConv.id, fetchLatestWindow, syncToCache]

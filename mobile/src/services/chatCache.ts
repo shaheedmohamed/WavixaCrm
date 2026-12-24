@@ -250,7 +250,22 @@ export const chatCache = {
   },
 
   getThread(conversationId: number): CachedThread | null {
-    return msgsMemory.get(conversationId) || null;
+    const mem = msgsMemory.get(conversationId);
+    if (mem) return mem;
+    // Cold start: memory is empty but SQLite still holds the last painted
+    // tail (push sync writes it immediately when a notification arrives).
+    // Reading it synchronously here is what lets a room paint INSTANTLY
+    // offline — before this, the room opened empty and the user stared at
+    // a spinner until the network fetch timed out, which read as
+    // "الرسائل محتاجة نت عشان تتحمل" even though they were on disk.
+    if (localDb.init()) {
+      const row = localDb.getThread(conversationId);
+      if (row) {
+        msgsMemory.set(conversationId, row);
+        return row;
+      }
+    }
+    return null;
   },
 
   /** Persist a conversation snapshot synchronously into SQLite. Existing

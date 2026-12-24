@@ -288,6 +288,12 @@ export const outboxService = {
           localDb.removeOutbox(row.client_ref);
           continue;
         }
+        // The direct send path now persists its row BEFORE the first
+        // attempt and marks it in-flight. Without this guard a flush tick
+        // firing mid-attempt would POST a concurrent copy, get back
+        // DUPLICATE_IN_FLIGHT, and DELETE the durable row — losing the
+        // message entirely if the original attempt then dies offline.
+        if (inFlight.has(row.client_ref)) continue;
         try {
           const res = await chatService.sendMessage(
             row.conv_id,
