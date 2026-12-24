@@ -322,6 +322,37 @@ the AsyncStorage snapshot and serves catch-path fallbacks.
   for incremental list sync, and queueing media sends once files are
   staged into the app's own documents dir.
 
+### Offline gaps closed (2026-12-24) — eager text outbox + cold-start paint
+
+Owner report: «لو النت مش شغال وبعت رسالة مبتظهرش إنها مستنية النت زي واتساب،
+ولما افتح من غير نت الرسائل اللي وصلتني إشعارات مبتظهرش». Two real bugs:
+
+- **Text outbox rows were written only AFTER the first attempt failed.**
+  The axios wait can run 80s; leaving/killing the room in that window lost
+  the send — no clock state, nothing queued. `executeTextSend` now
+  enqueues BEFORE the first attempt (media already did), marks the ref
+  in-flight, and `flush()` skips in-flight text rows — without that guard
+  a flush tick racing the original attempt POSTed a concurrent copy, got
+  DUPLICATE_IN_FLIGHT, and DELETED the durable row mid-flight.
+  Client-side timeouts (`ECONNABORTED` on hanging mobile networks) and
+  bare 504s now KEEP the row — same outcome matrix as media, because the
+  `cref_*` replay dedupe-adopts instead of duplicating. Only server
+  verdicts (SEND_AMBIGUOUS, real error responses, success) remove it.
+- **`chatCache.getThread` read memory only.** Cold-starting into a room
+  painted empty + spinner until the first fetch failed (up to 30s
+  offline), even though the headless push sync had already written the
+  tail into SQLite when the notification arrived. `getThread` now falls
+  back to `localDb.getThread` synchronously and hydrates memory — rooms
+  paint instantly online AND offline, exactly like the StatusesScreen
+  snapshot pattern. The catch-path `getRecentMessages` paint remains as
+  the safety net.
+- Cross-reference: the same day's app-wide slowness/statuses/calls
+  instability was server-side — the whatsapp-engine decrypt-retry
+  livelock (85% CPU for 20h). Root causes + fixes documented in
+  `/var/www/Wavixa/AGENTS.md` (2026-12-24 entry). NOTE: the engine has
+  only ONE tree — `/var/www/Wavixa/whatsapp-engine`; the historical
+  WavixaCRM copy no longer exists.
+
 ## Re-pair after WhatsApp logout produced no QR (2026-12-14)
 
 Symptom: «إعادة الاتصال» on a logged-out device sat on «جاري تهيئة جلسة الربط»
