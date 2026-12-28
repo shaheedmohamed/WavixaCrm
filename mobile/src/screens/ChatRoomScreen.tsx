@@ -2827,12 +2827,18 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         style: 'destructive',
         onPress: async () => {
           clearSelection();
+          let failed = 0;
           for (const m of sel) {
             try {
               await chatService.deleteMessage(m.id, conversation.id, true);
-            } catch {}
+            } catch {
+              failed++;
+            }
           }
           fetchLatestWindow('poll');
+          if (failed) {
+            Alert.alert(t('خطأ'), tf('تعذر الحذف لدى الجميع لـ {} رسالة — تأكد أن الجهاز متصل', failed));
+          }
         },
       });
     }

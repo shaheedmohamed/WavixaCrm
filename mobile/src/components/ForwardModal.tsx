@@ -163,7 +163,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
         .slice(2, 8)}`;
     }
     const batch = forwardBatchRef.current;
-    const okConvs = new Set<number>();
+    const successCounts = new Map<number, number>();
     const errors = new Map<number, string>();
     try {
       for (const m of list) {
@@ -174,8 +174,9 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
             `${batch}_${m.id ?? m.message_id}`
           );
           for (const r of res.results || []) {
-            if (r.success) okConvs.add(r.conversation_id);
-            else if (!errors.has(r.conversation_id)) {
+            if (r.success) {
+              successCounts.set(r.conversation_id, (successCounts.get(r.conversation_id) || 0) + 1);
+            } else if (!errors.has(r.conversation_id)) {
               errors.set(r.conversation_id, r.error || t('خطأ غير معروف'));
             }
           }
@@ -187,6 +188,15 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
           for (const id of ids) errors.set(id, msg);
         }
       }
+
+      // A conversation is "fully forwarded" only when EVERY selected message
+      // landed there — counting any single success as success used to hide
+      // the failed siblings in multi-message forwards.
+      const okConvs = new Set<number>(
+        [...successCounts.entries()]
+          .filter(([, count]) => count === list.length)
+          .map(([id]) => id)
+      );
 
       // Optional note rides after the forwards — the agent types the order
       // code once and it lands as a normal text message in every target chat.

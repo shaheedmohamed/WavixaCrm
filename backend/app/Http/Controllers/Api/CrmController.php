@@ -3479,6 +3479,7 @@ class CrmController extends Controller
                     'message' => (string) $msgRecord->message,
                     'type' => 'text',
                     'clientMessageId' => $idemKey,
+                    'forwarded' => (bool) $msgRecord->is_forwarded,
                     ...$this->peerLidParams($dest),
                 ];
                 if (!empty($msgRecord->mentioned_jids)) {
@@ -3515,6 +3516,7 @@ class CrmController extends Controller
                     'localFilePath' => $localPath,
                     'content' => $localPath ? null : $mediaUrl,
                     'clientMessageId' => $idemKey,
+                    'forwarded' => (bool) $msgRecord->is_forwarded,
                     ...$this->peerLidParams($dest),
                 ], fn ($v) => $v !== null);
                 $res = $this->engineClient()->post("{$this->engineUrl}/api/whatsapp/send-media", $enginePayload);
@@ -4684,21 +4686,84 @@ class CrmController extends Controller
             'results' => $results,
             'message' => $ok ? "تم تحويل {$ok} رسالة" : 'فشل التحويل',
         ];
-        if ($fwdRefKey) {
+        // Cache only accepted/partially-accepted batches. A failed response
+        // must not be replayed for 2 minutes — that used to swallow the user's
+        // immediate retry even after WhatsApp reconnected. Same-client-ref
+        // retries are still safe without the cache because every target row
+        // and engine stanza carries the derived fwd_* idempotency key.
+        if ($fwdRefKey && $ok > 0) {
             try { Cache::put($fwdRefKey, $body, 120); } catch (\Throwable $e) {}
         }
         return response()->json($body);
     }
 
     /**
-     * Re-send a stored message's content to another conversation as a forward.
+     * Queue a capped retry chain for a forward that WhatsApp rejected before
+     * the send started (the engine's pre-dispatch SESSION_NOT_CONNECTED 409).
+     * The count lives on the row payload so retries cannot chain forever even
+     * if the user also retries manually; every hop reuses the same row and
+     * fwd_* idempotency key.
      */
-    private function forwardToConversation(WhatsAppMessage $source, WhatsAppConversation $conv, User $sender, ?string $clientRef = null): WhatsAppMessage
+    public function scheduleForwardRetry(
+        WhatsAppMessage $source,
+        WhatsAppConversation $conv,
+        User $sender,
+        ?string $clientRef,
+        WhatsAppMessage $msgRecord
+    ): bool {
+        $payload = is_array($msgRecord->payload) ? $msgRecord->payload : [];
+        $count = (int) ($payload['forward_retry_count'] ?? 0);
+        if ($count >= 6) {
+            return false;
+        }
+
+        $cacheKey = \App\Jobs\RetryCrmForwardJob::scheduledCacheKey($msgRecord->id);
+        if (!Cache::add($cacheKey, time(), now()->addMinutes(15))) {
+            // A retry is already queued/running — from the caller's perspective
+            // the forward is still accepted and in progress.
+            return true;
+        }
+
+        $next = $count + 1;
+        try {
+            $msgRecord->update([
+                'payload' => array_merge($payload, [
+                    'forward_retry_count' => $next,
+                    'forward_retry_reason' => 'session_reconnecting',
+                ]),
+            ]);
+            $delaySeconds = min(60, 8 + ($next * 7));
+            \App\Jobs\RetryCrmForwardJob::dispatch(
+                $msgRecord->id,
+                $source->id,
+                $conv->id,
+                $sender->id,
+                $clientRef,
+            )->delay(now()->addSeconds($delaySeconds));
+            return true;
+        } catch (\Throwable $e) {
+            Cache::forget($cacheKey);
+            Log::warning('CRM forward retry scheduling failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Re-send a stored message's content to another conversation as a forward.
+     * Public only so RetryCrmForwardJob can re-enter this exact same-row/
+     * same-idempotency-key path; Laravel never auto-exposes controller methods.
+     */
+    public function forwardToConversation(WhatsAppMessage $source, WhatsAppConversation $conv, User $sender, ?string $clientRef = null): WhatsAppMessage
     {
         $session = $conv->session;
-        if (!$session || !$this->sessionIsLive($session)) {
+        if (!$session) {
             throw new \RuntimeException('الجهاز غير متصل');
         }
+        // Do not hard-stop on the DB status here: it lags socket flaps, and a
+        // CONNECTING/RECONNECTING engine 409 is exactly the pre-send failure
+        // the capped same-row retry chain below can absorb. The engine remains
+        // the authority — truly offline sessions still fail immediately there.
+        $this->sessionIsLive($session);
 
         $token = $session->session_token ?: (string) $session->id;
         $dest = $this->resolveDestJid($conv);
@@ -4764,11 +4829,12 @@ class CrmController extends Controller
                 'timestamp' => now(),
             ]);
         } else {
-            $msgRecord->update(['status' => WhatsAppMessage::STATUS_PENDING, 'error_message' => null]);
+            $msgRecord->update(['status' => WhatsAppMessage::STATUS_PENDING, 'error_message' => null, 'failed_at' => null]);
         }
 
         $attempt = WhatsAppSendAttempt::start($msgRecord->id, 'crm_forward', $idemToken);
         $alreadyPromoted = false;
+        $retryScheduled = false;
 
         try {
             if ($isTextForward) {
@@ -4854,13 +4920,33 @@ class CrmController extends Controller
                         throw new \RuntimeException('انتهت مهلة الاستجابة — جاري التأكد من التحويل');
                     }
                 } else {
-                    $msgRecord->update(['status' => WhatsAppMessage::STATUS_FAILED, 'failed_at' => now(), 'error_message' => mb_substr($err, 0, 500)]);
-                    $attempt?->finish($kind === 'transient' ? 'failed_transient' : 'failed_definite', ['http_status' => $res->status(), 'error_message' => $err]);
-                    throw new \RuntimeException($err);
+                    $engineCode = strtoupper((string) ($engineData['code'] ?? ''));
+                    // HTTP 409 SESSION_NOT_CONNECTED is emitted by the engine
+                    // before it even acquires the idempotency token, so this is
+                    // the one failure class that is safe to retry automatically.
+                    // Timeouts/connection-loss-after-write stay ambiguous and
+                    // are never auto-retried.
+                    $preSendSessionDown = $res->status() === 409 && (
+                        $engineCode === 'SESSION_NOT_CONNECTED' ||
+                        str_starts_with($err, 'Session is not connected to WhatsApp')
+                    ) && preg_match('/state:\\s*(CONNECTING|RECONNECTING|AUTHENTICATING)/i', $err) === 1;
+                    if ($kind === 'transient' && $preSendSessionDown && $this->scheduleForwardRetry($source, $conv, $sender, $clientRef, $msgRecord)) {
+                        $msgRecord->update([
+                            'status' => WhatsAppMessage::STATUS_RETRYING,
+                            'error_message' => null,
+                            'failed_at' => null,
+                        ]);
+                        $attempt?->finish('failed_transient', ['http_status' => $res->status(), 'error_message' => $err]);
+                        $retryScheduled = true;
+                    } else {
+                        $msgRecord->update(['status' => WhatsAppMessage::STATUS_FAILED, 'failed_at' => now(), 'error_message' => mb_substr($err, 0, 500)]);
+                        $attempt?->finish($kind === 'transient' ? 'failed_transient' : 'failed_definite', ['http_status' => $res->status(), 'error_message' => $err]);
+                        throw new \RuntimeException($err);
+                    }
                 }
             }
 
-            if (!$alreadyPromoted) {
+            if (!$alreadyPromoted && !$retryScheduled) {
                 $messageId = $engineData['messageId'] ?? ('fwd_' . uniqid());
                 $msgRecord = $reconciler->promoteSentRow($msgRecord, $messageId, [
                     'conversation_id' => $conv->id,
@@ -4903,7 +4989,7 @@ class CrmController extends Controller
             'last_message' => $label ?: "[{$type}]",
             'last_message_type' => $type,
             'last_message_direction' => 'outgoing',
-            'last_message_status' => 'sent',
+            'last_message_status' => $retryScheduled ? WhatsAppMessage::STATUS_RETRYING : 'sent',
             'last_message_at' => now(),
             'last_outgoing_user_id' => $sender->id,
             'unread_count' => 0,

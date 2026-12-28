@@ -678,6 +678,33 @@ touching any send/status code:
 Post-deploy numbers: stuck-on-sent dropped from ~35–55% to 0 (one still-
 `sent` row is a genuine in-flight echo); 76% delivered ≤10s vs 48% before.
 
+## Group revokes/edits + forward reconnect retries (2026-12-28)
+
+- **Group protocol stanzas need the top-level `edit` attribute too.** Pairwise
+  revokes/edits already carried `edit='7'/'1'`; the sender-key group path did
+  not, so phones decrypted the protocolMessage but ignored it — «حذف عند
+  الجميع» in groups showed the CRM anti-delete banner while the original
+  bubble stayed visible in real WhatsApp. `protocolEditAttribute()` in
+  `WaClient.ts` now feeds BOTH paths; keep the unit assertions in
+  `whatsapp-engine/tests/unit/api.test.ts` intact.
+- **Forward retries are allowed only for a proven pre-send rejection.**
+  Engine send now returns `code=SESSION_NOT_CONNECTED` on its early 409
+  (before idempotency acquisition). `forwardToConversation` auto-queues
+  `RetryCrmForwardJob` ONLY when that 409 says CONNECTING/RECONNECTING/
+  AUTHENTICATING; every hop reuses the same row and `fwd_*` key, capped at 6
+  delayed hops (`payload.forward_retry_count`). Timeouts, `CONNECTION_LOST`,
+  and ambiguous rows are NEVER auto-retried. The row shows `retrying` (clock)
+  until the replay succeeds or the cap marks it failed.
+- Manual `POST /messages/{id}/retry` now preserves `is_forwarded` as the
+  engine `forwarded` flag — otherwise a retried forward lost WhatsApp's
+  «Forwarded» label.
+- Mobile forward success accounting is per (message,target) pair: one
+  successful sibling no longer hides other failed messages in a multi-select
+  forward. Server-side `client_ref` responses are cached only when at least
+  one target was accepted — caching a total failure used to swallow the
+  user's immediate retry for 120s even though the fwd_* row/key dedupe already
+  made that retry safe.
+
 ## Cross-account send bug — heal clones leaked via owner's number (2026-12-12)
 
 Symptom: owner's own WhatsApp (01024520482, session 19) emitted dozens of
