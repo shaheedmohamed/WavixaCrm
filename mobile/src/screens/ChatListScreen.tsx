@@ -41,6 +41,7 @@ import { statusCache } from '../services/statusCache';
 import { chatCache } from '../services/chatCache';
 import { chatPrefs, FAVORITES_LIST_NAME } from '../services/chatPrefs';
 import { drafts } from '../services/drafts';
+import { purgeLocalConversations } from '../services/chatPurge';
 import { BatteryOptimizationPrompt } from '../components/BatteryOptimizationPrompt';
 import { initNotifications } from '../services/notifications';
 import { realtime } from '../services/realtime';
@@ -126,6 +127,8 @@ const convRowChanged = (a: Conversation, b: Conversation): boolean =>
   a.archived_at !== b.archived_at ||
   a.resolved_at !== b.resolved_at ||
   a.snoozed_until !== b.snoozed_until ||
+  a.cleared_at !== b.cleared_at ||
+  a.cleared_before !== b.cleared_before ||
   a.contact_name !== b.contact_name ||
   a.contact_phone !== b.contact_phone ||
   a.assigned_agent_id !== b.assigned_agent_id ||
@@ -230,7 +233,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 }) => {
   const dl = useDirStyles(baseDl);
   const styles = useDirStyles(baseStyles);
-  const { user, token, refreshUser } = useAuth();
+  const { user, token, refreshUser, isAdmin, isOwner } = useAuth();
   // «الوضع الداكن» — same pref the chat wallpaper reads; subscribed so a
   // settings flip restyles the list live, no remount.
   const darkMode = useDarkMode();
@@ -298,8 +301,10 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
   const [myChatsVisible, setMyChatsVisible] = useState(false);
   // Bumped after a successful snooze so the "my chats" sheet drops that row.
   const [snoozedSheetConvId, setSnoozedSheetConvId] = useState<number | null>(null);
+  const canPermanentlyDelete = isOwner || isAdmin;
 
   const reqSeq = useRef(0);
+  const permanentDeletePending = useRef(false);
   const suspendedRef = useRef(!!suspended);
   const dirtyWhileSuspendedRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
@@ -462,6 +467,31 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
         const res = await chatService.getConversations(params);
         if (curSeq === reqSeq.current && res.success && res.conversations) {
+          const clearPurgeIds = Array.from(
+            new Set([
+              ...(res.cleared_conversation_ids || []),
+              ...res.conversations
+                .filter((conv) => chatCache.needsClearPurge(conv))
+                .map((conv) => conv.id),
+            ])
+          );
+          if (clearPurgeIds.length) {
+            await purgeLocalConversations(clearPurgeIds);
+            setSelectionMode(false);
+            setSelectedIds(new Set());
+            setContextConvs(null);
+            setChatLists((prev) => {
+              const idSet = new Set(clearPurgeIds);
+              const next = prev.map((list) => ({
+                ...list,
+                conversation_ids: (list.conversation_ids || []).filter((id) => !idSet.has(id)),
+              }));
+              chatCache.setChatLists(next);
+              return next;
+            });
+          }
+          if (curSeq !== reqSeq.current) return;
+
           // Manager waiting-room counter — one tiny page-1 request rides each
           // refresh cycle; the banner only shows for owner/admin.
           if (!isAgent) {
@@ -644,9 +674,43 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
 
     const off = realtime.on((ev) => {
       const d = ev.data || {};
+      if (ev.type === 'conversation.cleared') {
+        const ids: number[] = Array.from(
+          new Set<number>(
+            (Array.isArray(d.conversation_ids) ? d.conversation_ids : [])
+              .map((id: unknown) => Number(id))
+              .filter((id: number) => Number.isFinite(id) && id > 0)
+          )
+        );
+        if (!ids.length) return;
+
+        reqSeq.current += 1;
+        const idSet = new Set(ids);
+        setConversations((prev) => prev.filter((conv) => !idSet.has(conv.id)));
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+        setContextConvs(null);
+        setChatLists((prev) => {
+          const next = prev.map((list) => ({
+            ...list,
+            conversation_ids: (list.conversation_ids || []).filter((id) => !idSet.has(id)),
+          }));
+          chatCache.setChatLists(next);
+          return next;
+        });
+        void purgeLocalConversations(ids);
+        scheduleRefetch();
+        return;
+      }
       if (ev.type === 'message.new') {
         if (!d.conversation_id) return;
         const patchConv = d.conversation;
+        if (patchConv && chatCache.needsClearPurge(patchConv)) {
+          void purgeLocalConversations([d.conversation_id]).then(() => {
+            chatCache._persistConversationNow(patchConv);
+            fetchConversations('silent');
+          });
+        }
         const found = conversationsRef.current.some((c) => c.id === d.conversation_id);
         setConversations((prev) => {
           if (!found) return prev;
@@ -900,6 +964,73 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
     setSelectionMode(false);
     setSelectedIds(new Set());
   }, []);
+
+  const handlePermanentlyDelete = useCallback(
+    (convs: Conversation[]) => {
+      if (!canPermanentlyDelete || !convs.length || permanentDeletePending.current) return;
+      const requestedIds = convs.map((conv) => conv.id);
+      const count = requestedIds.length;
+      const description =
+        count === 1
+          ? t('المحادثة ورسائلها ستختفي نهائيًا من التطبيق عند كل أعضاء الفريق. لن تُحذف من قاعدة البيانات، ولن يمكن استرجاعها من التطبيق.')
+          : tf('سيتم إخفاء {} محادثات ورسائلها نهائيًا عن كل أعضاء الفريق. ستبقى في قاعدة البيانات ولا يمكن استرجاعها من التطبيق.', count);
+
+      Alert.alert(t('حذف نهائي من التطبيق'), description, [
+        { text: t('إلغاء'), style: 'cancel' },
+        {
+          text: t('حذف نهائيًا'),
+          style: 'destructive',
+          onPress: () => {
+            if (permanentDeletePending.current) return;
+            permanentDeletePending.current = true;
+            void (async () => {
+              try {
+                const res = await chatService.permanentlyDeleteConversations(requestedIds);
+                if (!res?.success) {
+                  throw new Error(res?.message || t('تعذر حذف المحادثة'));
+                }
+                const removedIds = Array.from(
+                  new Set((res.conversation_ids?.length ? res.conversation_ids : requestedIds).map(Number))
+                );
+                const removedSet = new Set(removedIds);
+
+                reqSeq.current += 1;
+                conversationsRef.current = conversationsRef.current.filter(
+                  (conv) => !removedSet.has(conv.id)
+                );
+                setConversations((prev) => prev.filter((conv) => !removedSet.has(conv.id)));
+                setSelectionMode(false);
+                setSelectedIds(new Set());
+                setContextConvs(null);
+                setChatLists((prev) => {
+                  const next = prev.map((list) => ({
+                    ...list,
+                    conversation_ids: (list.conversation_ids || []).filter(
+                      (id) => !removedSet.has(id)
+                    ),
+                  }));
+                  chatCache.setChatLists(next);
+                  return next;
+                });
+
+                await purgeLocalConversations(removedIds);
+                await loadChatLists();
+                fetchConversations('silent');
+              } catch (err: any) {
+                Alert.alert(
+                  t('خطأ'),
+                  err?.response?.data?.message || err?.message || t('تعذر حذف المحادثة')
+                );
+              } finally {
+                permanentDeletePending.current = false;
+              }
+            })();
+          },
+        },
+      ]);
+    },
+    [canPermanentlyDelete, loadChatLists, fetchConversations]
+  );
 
   // «تميّز بصورة» — one picked image replaces the avatar of EVERY selected
   // chat for me only; the backend normalizes once and shares the file.
@@ -1710,6 +1841,17 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
               />
             </TouchableOpacity>
           )}
+          {canPermanentlyDelete && (
+            <TouchableOpacity
+              style={styles.topBarBtn}
+              onPress={() => handlePermanentlyDelete(selectedConversations)}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={t('حذف المحدد نهائيًا')}
+            >
+              <MaterialCommunityIcons name="delete-outline" size={20} color="#FFFFFF" />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             style={styles.topBarBtn}
             onPress={() => setContextConvs(selectedConversations)}
@@ -1923,6 +2065,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
             (c) => chatPrefs.isMarkedUnread(c.id) || !!c.marked_unread
           )}
           canArchive={!isAgent}
+          canPermanentlyDelete={canPermanentlyDelete}
           currentUserId={user?.id}
           isAgent={isAgent}
           onClose={() => setContextConvs(null)}
@@ -1933,6 +2076,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({
           onMute={handleBulkMute}
           onToggleFavorite={handleBulkFavorite}
           onToggleUnread={handleBulkUnread}
+          onPermanentlyDelete={handlePermanentlyDelete}
           onOpenAddToList={(convs) =>
             setListModalState({ visible: true, convs, createOnly: false })
           }

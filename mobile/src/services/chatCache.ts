@@ -15,6 +15,7 @@ const CONVS_STORAGE_KEY = 'wavixa_cache_convs_v1';
 const MSGS_STORAGE_KEY = 'wavixa_cache_msgs_v1';
 const LISTS_STORAGE_KEY = 'wavixa_cache_lists_v1';
 const OWNER_STORAGE_KEY = 'wavixa_cache_owner_v1';
+const CLEARED_STORAGE_KEY = 'wavixa_cache_cleared_convs_v1';
 
 export interface CachedThread {
   messages: Message[];
@@ -37,6 +38,87 @@ let saveMsgsTimer: ReturnType<typeof setTimeout> | null = null;
 const inFlightPushSyncs = new Map<number, Promise<boolean>>();
 const LIVE_THREAD_MEMORY_CAP = 120;
 const DEFAULT_SCOPE_KEY = 'chats||all';
+const clearEpochs = new Map<number, number>();
+const locallyClearedConvIds = new Set<number>();
+
+const clearEpochFor = (convId: number) => clearEpochs.get(convId) || 0;
+
+const parseClearedIds = (raw: string | null): number[] => {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.map(Number).filter((id: number) => Number.isFinite(id) && id > 0)
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+const persistClearedIds = () => {
+  const raw = JSON.stringify(Array.from(locallyClearedConvIds));
+  if (localDb.init()) localDb.kvSet(CLEARED_STORAGE_KEY, raw);
+  AsyncStorage.setItem(CLEARED_STORAGE_KEY, raw).catch(() => {});
+};
+
+const isFreshAfterClear = (conversation: Conversation): boolean => {
+  if (!conversation.cleared_at || !conversation.cleared_before) return false;
+  const clearedBefore = Date.parse(conversation.cleared_before);
+  const lastMessageAt = Date.parse(conversation.last_message_at || '');
+  return Number.isFinite(clearedBefore) && Number.isFinite(lastMessageAt) && lastMessageAt >= clearedBefore;
+};
+
+const isClearedInactive = (conversation: Conversation): boolean => {
+  if (!conversation.cleared_at) return false;
+  if (!conversation.cleared_before) return !conversation.last_message_at;
+  return !isFreshAfterClear(conversation);
+};
+
+const forgetTombstoneIfFresh = (conversation?: Conversation | null) => {
+  if (!conversation?.id || !locallyClearedConvIds.has(conversation.id)) return;
+  if (isFreshAfterClear(conversation)) {
+    locallyClearedConvIds.delete(conversation.id);
+    persistClearedIds();
+  }
+};
+
+const cleanLegacyAsyncStorage = async (ids: number[]) => {
+  const idSet = new Set(ids);
+  if (!idSet.size) return;
+  try {
+    const [rawConvs, rawMsgs, rawLists] = await AsyncStorage.multiGet([
+      CONVS_STORAGE_KEY,
+      MSGS_STORAGE_KEY,
+      LISTS_STORAGE_KEY,
+    ]);
+    if (rawConvs[1]) {
+      const parsed = JSON.parse(rawConvs[1]) as Record<string, Conversation[]>;
+      for (const [scope, rows] of Object.entries(parsed)) {
+        parsed[scope] = Array.isArray(rows) ? rows.filter((conv) => !idSet.has(conv.id)) : [];
+      }
+      await AsyncStorage.setItem(CONVS_STORAGE_KEY, JSON.stringify(parsed));
+    }
+    if (rawMsgs[1]) {
+      const parsed = JSON.parse(rawMsgs[1]) as Record<string, CachedThread>;
+      for (const id of ids) delete parsed[String(id)];
+      await AsyncStorage.setItem(MSGS_STORAGE_KEY, JSON.stringify(parsed));
+    }
+    if (rawLists[1]) {
+      const parsed = JSON.parse(rawLists[1]) as ChatList[];
+      if (Array.isArray(parsed)) {
+        await AsyncStorage.setItem(
+          LISTS_STORAGE_KEY,
+          JSON.stringify(
+            parsed.map((list) => ({
+              ...list,
+              conversation_ids: (list.conversation_ids || []).filter((id) => !idSet.has(id)),
+            }))
+          )
+        );
+      }
+    }
+  } catch {}
+};
 
 const durableMessageKey = (m: Message): string | null => {
   if (m.client_temp_id) return null;
@@ -81,6 +163,13 @@ export const chatCache = {
       let seedDb = false;
       try {
         const dbReady = localDb.init();
+        let rawCleared = dbReady ? localDb.kvGet(CLEARED_STORAGE_KEY) : null;
+        if (!rawCleared) {
+          try {
+            rawCleared = await AsyncStorage.getItem(CLEARED_STORAGE_KEY);
+          } catch {}
+        }
+        for (const id of parseClearedIds(rawCleared)) locallyClearedConvIds.add(id);
         if (dbReady) {
           for (const [k, v] of localDb.getAllConvs()) {
             if (Array.isArray(v) && v.length && !convsMemory.has(k)) {
@@ -130,6 +219,42 @@ export const chatCache = {
             }
           }
           seedDb = dbReady && (convsMemory.size > 0 || msgsMemory.size > 0);
+        }
+
+        const staleTombstones = new Set<number>();
+        for (const id of Array.from(locallyClearedConvIds)) {
+          let fresh = false;
+          for (const list of convsMemory.values()) {
+            const conv = list.find((c) => c.id === id);
+            if (conv && isFreshAfterClear(conv)) {
+              fresh = true;
+              break;
+            }
+          }
+          if (fresh) {
+            locallyClearedConvIds.delete(id);
+          } else {
+            staleTombstones.add(id);
+          }
+        }
+        if (staleTombstones.size) {
+          persistClearedIds();
+          const staleIds = Array.from(staleTombstones);
+          const staleSet = new Set(staleIds);
+          for (const [scope, list] of convsMemory.entries()) {
+            const next = list.filter((conv) => !staleSet.has(conv.id));
+            if (next.length !== list.length) convsMemory.set(scope, next);
+          }
+          for (const id of staleIds) msgsMemory.delete(id);
+          listsMemory = listsMemory.map((list) => ({
+            ...list,
+            conversation_ids: (list.conversation_ids || []).filter((id) => !staleSet.has(id)),
+          }));
+          if (dbReady) {
+            localDb.removeConversations(staleIds);
+            localDb.setLists(listsMemory);
+          }
+          await cleanLegacyAsyncStorage(staleIds);
         }
       } catch {
       } finally {
@@ -186,6 +311,7 @@ export const chatCache = {
     msgsMemory.clear();
     listsMemory = [];
     prefetchQueue = [];
+    locallyClearedConvIds.clear();
     // init() first — clear() can run pre-hydrate (owner mismatch), and the
     // sqlite rows must be wiped too or the next hydrate reads them back.
     if (localDb.init()) localDb.clearAll();
@@ -195,6 +321,7 @@ export const chatCache = {
         MSGS_STORAGE_KEY,
         LISTS_STORAGE_KEY,
         OWNER_STORAGE_KEY,
+        CLEARED_STORAGE_KEY,
         // Statuses snapshot — account-scoped data, must not survive a switch.
         'wavixa_statuses_v1',
       ]);
@@ -202,11 +329,19 @@ export const chatCache = {
   },
 
   getConversations(scopeKey: string): Conversation[] | null {
-    return convsMemory.get(scopeKey) || null;
+    const list = convsMemory.get(scopeKey);
+    if (!list) return null;
+    return list.filter(
+      (conv) => !locallyClearedConvIds.has(conv.id) && !isClearedInactive(conv)
+    );
   },
 
   setConversations(scopeKey: string, list: Conversation[]) {
-    convsMemory.set(scopeKey, list);
+    const clean = list.filter((conv) => {
+      forgetTombstoneIfFresh(conv);
+      return !locallyClearedConvIds.has(conv.id) && !isClearedInactive(conv);
+    });
+    convsMemory.set(scopeKey, clean);
     if (saveConvsTimer) clearTimeout(saveConvsTimer);
     saveConvsTimer = setTimeout(() => {
       deferPersist(() => {
@@ -228,7 +363,49 @@ export const chatCache = {
     }, 1500);
   },
 
+  /** True when the server has a clear watermark this device has not cached. */
+  needsClearPurge(conversation: Conversation): boolean {
+    if (!conversation?.cleared_at) return false;
+    if (locallyClearedConvIds.has(conversation.id)) return true;
+    const cached = this.findConversation(conversation.id);
+    return !!cached && cached.cleared_at !== conversation.cleared_at;
+  },
+
+  /** Purge every local representation of the selected chats. This is an
+   *  app-cache operation only; the server retains the complete DB history. */
+  async removeConversations(conversationIds: number[]): Promise<void> {
+    const ids = Array.from(new Set(conversationIds.map(Number).filter((id) => id > 0)));
+    if (!ids.length) return;
+    await this.hydrate();
+
+    const idSet = new Set(ids);
+    for (const id of ids) locallyClearedConvIds.add(id);
+    persistClearedIds();
+    for (const id of ids) clearEpochs.set(id, clearEpochFor(id) + 1);
+    prefetchQueue = prefetchQueue.filter((id) => !idSet.has(id));
+    for (const [scope, list] of convsMemory.entries()) {
+      const next = list.filter((conv) => !idSet.has(conv.id));
+      if (next.length !== list.length) convsMemory.set(scope, next);
+    }
+    for (const id of ids) msgsMemory.delete(id);
+
+    listsMemory = listsMemory.map((list) => ({
+      ...list,
+      conversation_ids: (list.conversation_ids || []).filter((id) => !idSet.has(id)),
+    }));
+
+    if (localDb.init()) {
+      localDb.removeConversations(ids);
+      localDb.setLists(listsMemory);
+    }
+
+    // Keep the legacy AsyncStorage fallback clean too. It can still be
+    // authoritative on binaries where expo-sqlite is unavailable.
+    await cleanLegacyAsyncStorage(ids);
+  },
+
   patchConversationEverywhere(convId: number, patch: Partial<Conversation>) {
+    if (locallyClearedConvIds.has(convId)) return;
     for (const [k, list] of convsMemory.entries()) {
       const idx = list.findIndex((c) => c.id === convId);
       if (idx !== -1) {
@@ -250,6 +427,7 @@ export const chatCache = {
   },
 
   getThread(conversationId: number): CachedThread | null {
+    if (locallyClearedConvIds.has(conversationId)) return null;
     const mem = msgsMemory.get(conversationId);
     if (mem) return mem;
     // Cold start: memory is empty but SQLite still holds the last painted
@@ -273,6 +451,8 @@ export const chatCache = {
    *  the default cold-start bucket so the list is not empty after a push. */
   _persistConversationNow(conv?: Conversation | null) {
     if (!conv?.id) return;
+    forgetTombstoneIfFresh(conv);
+    if (locallyClearedConvIds.has(conv.id) || isClearedInactive(conv)) return;
     // Keep the warm in-memory snapshots fresh too — otherwise findConversation
     // prefers them over sqlite and a notification tap can open a stale header
     // even though the push sync just wrote the newer row.
@@ -308,6 +488,8 @@ export const chatCache = {
   ) {
     const convId = Number(conversationId);
     if (!convId) return;
+    if (conversation) forgetTombstoneIfFresh(conversation);
+    if (locallyClearedConvIds.has(convId) || (conversation && isClearedInactive(conversation))) return;
     const fresh = (Array.isArray(incoming) ? incoming : incoming ? [incoming] : [])
       .filter((m): m is Message => !!m && !m.client_temp_id && ((m.id as number) > 0 || !!m.message_id));
     const dbReady = localDb.init();
@@ -368,10 +550,17 @@ export const chatCache = {
       return this.syncThreadNow(convId, { ...options, retriedAfterInFlight: true });
     }
 
+    let requestEpoch = clearEpochFor(convId);
     const promise = (async () => {
       try {
         const res = await chatService.getMessages(convId, { limit, peek: true });
         if (!res?.success || !Array.isArray(res.messages)) return false;
+        if (res.conversation && this.needsClearPurge(res.conversation)) {
+          await this.removeConversations([convId]);
+          if (isClearedInactive(res.conversation)) return false;
+          requestEpoch = clearEpochFor(convId);
+        }
+        if (clearEpochFor(convId) !== requestEpoch) return false;
         const dbReady = localDb.init();
         const existing = msgsMemory.get(convId) || (dbReady ? localDb.getThread(convId) : null);
         const merged = mergeServerMessages(existing?.messages || [], res.messages);
@@ -455,10 +644,12 @@ export const chatCache = {
   /** Offline paging — rows accumulated from every window the room ever
    *  fetched. Empty on binaries without the sqlite native module. */
   getOlderMessages(conversationId: number, beforeId: number, limit = 45): Message[] {
+    if (locallyClearedConvIds.has(conversationId)) return [];
     return localDb.getOlderMsgs(conversationId, beforeId, limit);
   },
 
   getRecentMessages(conversationId: number, limit = 80): Message[] {
+    if (locallyClearedConvIds.has(conversationId)) return [];
     return localDb.getRecentMsgs(conversationId, limit);
   },
 
@@ -467,6 +658,7 @@ export const chatCache = {
     options?: { force?: boolean }
   ): Promise<CachedThread | null> {
     if (!conversationId) return null;
+    let requestEpoch = clearEpochFor(conversationId);
     const existing = msgsMemory.get(conversationId);
     const now = Date.now();
     // Return cached thread if fresh (within 90s) unless forced
@@ -481,11 +673,18 @@ export const chatCache = {
       try {
         const res = await chatService.getMessages(conversationId, { limit: 30, peek: true });
         if (res?.success && Array.isArray(res.messages)) {
+          if (res.conversation && this.needsClearPurge(res.conversation)) {
+            await this.removeConversations([conversationId]);
+            if (isClearedInactive(res.conversation)) return null;
+            requestEpoch = clearEpochFor(conversationId);
+          }
+          if (clearEpochFor(conversationId) !== requestEpoch) return null;
           chatCache.setThread(conversationId, {
             messages: res.messages,
             pinned: res.pinned ?? null,
             hasMore: Boolean(res.has_more),
           });
+          if (res.conversation) chatCache._persistConversationNow(res.conversation);
           return msgsMemory.get(conversationId) || null;
         }
       } catch {

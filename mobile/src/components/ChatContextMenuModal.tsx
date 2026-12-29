@@ -22,6 +22,7 @@ interface ChatContextMenuModalProps {
   isFavorite: boolean;
   isMarkedUnread: boolean;
   canArchive: boolean;
+  canPermanentlyDelete: boolean;
   currentUserId?: number;
   isAgent?: boolean;
   onClose: () => void;
@@ -32,6 +33,7 @@ interface ChatContextMenuModalProps {
   onMute: (convs: Conversation[], duration: number | 'forever' | null) => void;
   onToggleFavorite: (convs: Conversation[]) => void;
   onToggleUnread: (convs: Conversation[]) => void;
+  onPermanentlyDelete: (convs: Conversation[]) => void;
   onOpenAddToList: (convs: Conversation[]) => void;
   onEnterSelectMode: (conv: Conversation) => void;
   onClaim?: (conv: Conversation) => void;
@@ -47,6 +49,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   isFavorite,
   isMarkedUnread,
   canArchive,
+  canPermanentlyDelete,
   onClose,
   onTogglePin,
   onPickCustomAvatar,
@@ -55,6 +58,7 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
   onMute,
   onToggleFavorite,
   onToggleUnread,
+  onPermanentlyDelete,
   onOpenAddToList,
   onEnterSelectMode,
   onClaim,
@@ -339,6 +343,25 @@ export const ChatContextMenuModal: React.FC<ChatContextMenuModalProps> = ({
                     {isArchived
                       ? single ? t('إلغاء الأرشفة') : t('إلغاء أرشفة المحددة')
                       : single ? t('أرشفة المحادثة') : t('أرشفة المحددة')}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {canPermanentlyDelete && (
+                <TouchableOpacity
+                  style={styles.actionRow}
+                  onPress={() => {
+                    onClose();
+                    onPermanentlyDelete(conversations);
+                  }}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <View style={[styles.iconBox, { backgroundColor: dark ? 'rgba(225,29,72,0.16)' : '#FFF1F2' }]}>
+                    <MaterialCommunityIcons name="delete-outline" size={20} color="#E11D48" />
+                  </View>
+                  <Text style={[styles.actionLabel, dark && dl.actionLabel]}>
+                    {single ? t('حذف المحادثة نهائيًا') : t('حذف المحادثات المحددة نهائيًا')}
                   </Text>
                 </TouchableOpacity>
               )}

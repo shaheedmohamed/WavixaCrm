@@ -60,6 +60,7 @@ import { ReactionDetailsSheet } from '../components/ReactionDetailsSheet';
 import { TypingDots } from '../components/TypingDots';
 import { chatService } from '../services/chatService';
 import { chatCache } from '../services/chatCache';
+import { purgeLocalConversations } from '../services/chatPurge';
 import { outboxService, OutboxPayload } from '../services/outboxService';
 import { isEmptyTransport400 } from '../services/uploadErrors';
 import { compressVideoForUpload } from '../services/videoCompression';
@@ -314,7 +315,11 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   const { user, token, isAgent } = useAuth();
   const insets = useSafeAreaInsets();
 
-  const cachedThread = useMemo(() => chatCache.getThread(initialConv.id), [initialConv.id]);
+  const hasUnseenClear = chatCache.needsClearPurge(initialConv);
+  const cachedThread = useMemo(
+    () => (hasUnseenClear ? null : chatCache.getThread(initialConv.id)),
+    [initialConv.id, hasUnseenClear]
+  );
 
   const [conversation, setConversation] = useState<Conversation>(initialConv);
   const sessionIdRef = useRef(conversation.session_id);
@@ -333,6 +338,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
     chatPrefs.setServerMuted([{ id: convMuteId, contact_jid: convJid, is_muted: convMuted }]);
   }, [convMuteId, convMuted, convJid]);
   const [messages, setMessages] = useState<Message[]>(() => {
+    if (hasUnseenClear) return [];
     if (cachedThread?.messages && cachedThread.messages.length > 0) {
       return cachedThread.messages;
     }
@@ -361,7 +367,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   // Live "يكتب الآن…" flag — the messages poll carries it on every response.
   const [typing, setTyping] = useState<{ by?: string | null } | null>(null);
   const [initialLoading, setInitialLoading] = useState(
-    () => !cachedThread?.messages?.length && !initialConv.last_message
+    () => hasUnseenClear || (!cachedThread?.messages?.length && !initialConv.last_message)
   );
 
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
@@ -999,6 +1005,23 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           return;
         }
 
+        const clearedIds = Array.isArray(res.cleared_conversation_ids)
+          ? res.cleared_conversation_ids.map(Number).filter((id) => id > 0)
+          : [];
+        if (clearedIds.length) await purgeLocalConversations(clearedIds);
+        const clearWatermarkChanged = Boolean(
+          res.conversation && chatCache.needsClearPurge(res.conversation)
+        );
+        if (clearWatermarkChanged) {
+          await purgeLocalConversations([initialConv.id]);
+          knownIncomingIds.current.clear();
+          freshAnimKeys.current.clear();
+          initialUnreadAnchorIdRef.current = null;
+          capturedInitialUnreadRef.current = 0;
+          setNewBelowCount(0);
+        }
+        if (seq !== msgLoadSeq.current) return;
+
         if (initialLoadDone.current) {
           const freshIncoming = res.messages.filter(
             (m) =>
@@ -1039,8 +1062,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         }
 
         setMessages((prev) => {
+          const source = clearWatermarkChanged ? [] : prev;
           const merged = mergeChronologicalMessages(
-            prev,
+            source,
             res.messages,
             mode === 'initial' ? 'replace_window' : 'append_newer'
           );
@@ -1049,7 +1073,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
           // entry — the initial window and older pages must not animate.
           if (mode === 'poll' && initialLoadDone.current) {
             const prevKeys = new Set(
-              prev.map((m) => String(m.client_temp_id || m.id || m.message_id))
+              source.map((m) => String(m.client_temp_id || m.id || m.message_id))
             );
             for (const m of merged) {
               const k = String(m.client_temp_id || m.id || m.message_id);
@@ -1057,7 +1081,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
             }
           }
 
-          if (merged.length === prev.length) {
+          if (!clearWatermarkChanged && merged.length === prev.length) {
             let identical = true;
             for (let i = 0; i < merged.length; i++) {
               if (!msgSame(prev[i], merged[i])) {
@@ -1091,6 +1115,7 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
         if (res.conversation) {
           const nextConv = res.conversation;
           setConversation((prev) => (convHeaderSame(prev, nextConv) ? prev : nextConv));
+          chatCache._persistConversationNow(nextConv);
           // Keep the local sound gate honest: a mute set on another device
           // arrives as is_muted on the conv payload — mirror it into
           // chatPrefs so the incoming ding and push card stay silent.
@@ -1099,6 +1124,9 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
       } catch (err: any) {
         const status = err?.response?.status;
         if (status === 404 || status === 409 || status === 423) {
+          if (status === 404 && err?.response?.data?.code === 'CHAT_CLEARED') {
+            await purgeLocalConversations([initialConv.id]);
+          }
           setIsDeadConversation(true);
           Alert.alert(
             t('تنبيه'),
@@ -1133,6 +1161,8 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
   );
 
   useEffect(() => {
+    // This async fetch owns its post-response state updates.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchLatestWindow('initial');
   }, [fetchLatestWindow]);
 
@@ -1251,8 +1281,46 @@ export const ChatRoomScreen: React.FC<ChatRoomScreenProps> = ({
 
     const off = realtime.on((ev) => {
       const d = ev.data || {};
+      if (ev.type === 'conversation.cleared') {
+        const ids = Array.isArray(d.conversation_ids)
+          ? d.conversation_ids.map((id: unknown) => Number(id)).filter((id: number) => id > 0)
+          : [];
+        if (!ids.includes(initialConv.id)) return;
+
+        msgLoadSeq.current += 1;
+        if (reconcileTimer) clearTimeout(reconcileTimer);
+        messagesRef.current = [];
+        setMessages([]);
+        setPinnedMsg(null);
+        setReplyTarget(null);
+        setIsDeadConversation(true);
+        void purgeLocalConversations(ids);
+        Alert.alert(t('تنبيه'), t('تم حذف هذه المحادثة من التطبيق'), [
+          {
+            text: t('العودة للمحادثات'),
+            onPress: () => onBackRef.current(),
+          },
+        ]);
+        return;
+      }
       if (ev.type === 'message.new') {
         if (d.conversation_id !== initialConv.id) return;
+        if (d.conversation && chatCache.needsClearPurge(d.conversation)) {
+          msgLoadSeq.current += 1;
+          messagesRef.current = [];
+          knownIncomingIds.current.clear();
+          freshAnimKeys.current.clear();
+          initialUnreadAnchorIdRef.current = null;
+          capturedInitialUnreadRef.current = 0;
+          setMessages([]);
+          setPinnedMsg(null);
+          setHasMoreOlder(false);
+          setHasNewerTail(false);
+          setNewBelowCount(0);
+          void purgeLocalConversations([initialConv.id]).then(() => {
+            if (d.conversation) chatCache._persistConversationNow(d.conversation);
+          });
+        }
         const m: Message | undefined = d.message;
         if (!m) {
           scheduleReconcile();

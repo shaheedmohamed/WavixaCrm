@@ -12,6 +12,7 @@ use App\Models\WhatsAppConversation;
 use App\Models\WhatsAppMessage;
 use App\Models\WhatsAppSendAttempt;
 use App\Models\WhatsAppSession;
+use App\Services\CrmConversationPrivacy;
 use App\Services\CrmSubscriptionService;
 use App\Services\WhatsAppEngineReconciler;
 use Illuminate\Database\QueryException;
@@ -1838,6 +1839,11 @@ class CrmController extends Controller
             });
         }
 
+        // Permanently cleared chats are invisible in EVERY scope (including
+        // global search and archive/resolved drawers) until genuinely new
+        // traffic crosses the clear watermark and starts the fresh thread.
+        CrmConversationPrivacy::applyVisibleConversationScope($query);
+
         if ($request->filled('search')) {
             $search = trim($request->search);
             $query->where(function ($q) use ($search) {
@@ -1860,6 +1866,15 @@ class CrmController extends Controller
             ->when($scope === 'snoozed', fn ($q) => $q->orderBy('snoozed_until', 'asc')->orderBy('last_message_at', 'desc'))
             ->paginate($request->input('per_page', 40));
 
+        // Let mobile clients purge cold-start SQLite copies even when the
+        // realtime clear event was missed while the app was killed. Only
+        // still-inactive clears belong here — a thread with post-watermark
+        // traffic is legitimately visible again and must not be purged.
+        $clearedConversationIds = $this->inactiveClearedConversationIds(
+            $allowedSessionIds,
+            (int) $this->resolveOwnerFor($user)->id,
+        );
+
         // Live "يكتب الآن…" flags for the mobile pollers.
         $typingMap = $this->typingMap((int) $this->resolveOwner()->id);
         foreach ($conversations->items() as $conv) {
@@ -1876,6 +1891,7 @@ class CrmController extends Controller
         return response()->json([
             'success' => true,
             'conversations' => $conversations->items(),
+            'cleared_conversation_ids' => $clearedConversationIds,
             'pagination' => [
                 'current_page' => $conversations->currentPage(),
                 'last_page' => $conversations->lastPage(),
@@ -1895,6 +1911,14 @@ class CrmController extends Controller
             ->whereIn('session_id', $allowedSessionIds)
             ->where('id', $conversationId)
             ->firstOrFail();
+
+        if (CrmConversationPrivacy::isClearedInactive($conversation)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CHAT_CLEARED',
+                'message' => 'تم حذف هذه المحادثة من التطبيق',
+            ], 404);
+        }
 
         // A `peek` fetch (mobile background prefetch for instant chat opening)
         // must be side-effect free: no auto-claim, no unread reset, no read
@@ -2049,17 +2073,20 @@ class CrmController extends Controller
                         ->whereNull('conversation_id')
                         ->whereIn('from', $selfForms)
                         ->whereIn('to', $selfForms)
+                        ->when($conversation->cleared_before, fn ($q) => $q->where('timestamp', '>=', $conversation->cleared_before))
                         ->pluck('id')
                         ->all();
                 } else {
                     $fromNull = WhatsAppMessage::where('session_id', $conversation->session_id)
                         ->where('from', $conversation->contact_phone)
                         ->whereNull('conversation_id')
+                        ->when($conversation->cleared_before, fn ($q) => $q->where('timestamp', '>=', $conversation->cleared_before))
                         ->pluck('id')
                         ->all();
                     $toNull = WhatsAppMessage::where('session_id', $conversation->session_id)
                         ->where('to', $conversation->contact_phone)
                         ->whereNull('conversation_id')
+                        ->when($conversation->cleared_before, fn ($q) => $q->where('timestamp', '>=', $conversation->cleared_before))
                         ->pluck('id')
                         ->all();
                     $nullMsgIds = array_values(array_unique(array_merge($fromNull, $toNull)));
@@ -2067,7 +2094,8 @@ class CrmController extends Controller
             }
         }
 
-        $query = WhatsAppMessage::with('sentBy:id,name');
+        $query = WhatsAppMessage::with('sentBy:id,name')
+            ->whereNull('crm_hidden_at');
         if ($nullMsgIds) {
             $query->where(function ($q) use ($convIds, $nullMsgIds) {
                 $q->whereIn('conversation_id', $convIds)
@@ -2246,9 +2274,15 @@ class CrmController extends Controller
 
         $typing = $this->typingMap((int) $conversation->user_id)[$conversation->id] ?? null;
 
+        $clearedConversationIds = $this->inactiveClearedConversationIds(
+            $allowedSessionIds,
+            (int) $this->resolveOwnerFor($caller)->id,
+        );
+
         return response()->json([
             'success' => true,
             'conversation' => $conversation,
+            'cleared_conversation_ids' => $clearedConversationIds,
             'pinned' => $this->pinnedPreview($conversation),
             'typing' => $typing ? ['by' => $typing['by'] ?? null] : null,
             'messages' => $messages,
@@ -2672,6 +2706,13 @@ class CrmController extends Controller
             ->orderByRaw("CASE WHEN contact_phone = ? OR contact_jid = ? THEN 0 ELSE 1 END", [$cleanPhone, "{$cleanPhone}@s.whatsapp.net"])
             ->first();
 
+        if ($conv && CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'تم حذف هذه المحادثة من التطبيق. انتظر رسالة جديدة من العميل لبدء محادثة جديدة.',
+            ], 404);
+        }
+
         if (!$conv) {
             // Local Egyptian mobile (01x xx xxx xxxx) → international form;
             // a 00-prefix is already an intl number without the +.
@@ -3015,6 +3056,7 @@ class CrmController extends Controller
             return null;
         }
         return WhatsAppMessage::where('conversation_id', $conversation->id)
+            ->whereNull('crm_hidden_at')
             ->where(function ($q) use ($replyToId) {
                 $q->where('message_id', $replyToId)->orWhere('id', $replyToId);
             })
@@ -3043,6 +3085,10 @@ class CrmController extends Controller
         $conversation = WhatsAppConversation::whereIn('session_id', $allowedSessionIds)
             ->where('id', $request->conversation_id)
             ->firstOrFail();
+
+        if (CrmConversationPrivacy::isClearedInactive($conversation)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
 
         if ($locker = $this->conversationLocker($conversation, $request->user())) {
             return $this->lockedResponse($locker);
@@ -3424,6 +3470,9 @@ class CrmController extends Controller
             ->where('id', (int) $id)
             ->where('direction', 'outgoing')
             ->firstOrFail();
+        if ($msgRecord->crm_hidden_at) {
+            return response()->json(['success' => false, 'message' => 'الرسالة غير متاحة في التطبيق'], 404);
+        }
 
         $conversation = WhatsAppConversation::findOrFail($msgRecord->conversation_id);
         if ($locker = $this->conversationLocker($conversation, $request->user())) {
@@ -3659,6 +3708,10 @@ class CrmController extends Controller
         $conversation = WhatsAppConversation::whereIn('session_id', $allowedSessionIds)
             ->where('id', $request->conversation_id)
             ->firstOrFail();
+
+        if (CrmConversationPrivacy::isClearedInactive($conversation)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
 
         if ($locker = $this->conversationLocker($conversation, $request->user())) {
             return $this->lockedResponse($locker);
@@ -4283,6 +4336,7 @@ class CrmController extends Controller
                 $q->where('message_id', $request->message_id)
                   ->orWhere('id', $request->message_id);
             })
+            ->whereNull('crm_hidden_at')
             ->firstOrFail();
 
         $token = $session->session_token ?: (string) $session->id;
@@ -4410,6 +4464,7 @@ class CrmController extends Controller
                     $q->orWhere('id', (int) $mid);
                 }
             })
+            ->whereNull('crm_hidden_at')
             ->firstOrFail();
 
         if ($request->boolean('for_everyone')) {
@@ -4537,6 +4592,7 @@ class CrmController extends Controller
                     $q->orWhere('id', (int) $mid);
                 }
             })
+            ->whereNull('crm_hidden_at')
             ->firstOrFail();
 
         if ($locker = $this->conversationLocker($conversation, $request->user())) {
@@ -4630,6 +4686,7 @@ class CrmController extends Controller
         $sources = WhatsAppMessage::where(function ($q) use ($ids) {
                 $q->whereIn('id', $ids)->orWhereIn('message_id', $ids);
             })
+            ->whereNull('crm_hidden_at')
             ->whereHas('conversation', fn ($q) => $q->whereIn('session_id', $allowed))
             ->orderBy('id')
             ->get();
@@ -4755,6 +4812,9 @@ class CrmController extends Controller
      */
     public function forwardToConversation(WhatsAppMessage $source, WhatsAppConversation $conv, User $sender, ?string $clientRef = null): WhatsAppMessage
     {
+        if ($source->crm_hidden_at || CrmConversationPrivacy::isClearedInactive($conv)) {
+            throw new \RuntimeException('المحادثة أو الرسالة غير متاحة في التطبيق');
+        }
         $session = $conv->session;
         if (!$session) {
             throw new \RuntimeException('الجهاز غير متصل');
@@ -5895,6 +5955,9 @@ class CrmController extends Controller
         $conversation = WhatsAppConversation::whereIn('session_id', $allowed)
             ->where('id', $id)
             ->firstOrFail();
+        if (CrmConversationPrivacy::isClearedInactive($conversation)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
         if ($locker = $this->conversationLocker($conversation, $request->user())) {
             return $this->lockedResponse($locker);
         }
@@ -5904,6 +5967,7 @@ class CrmController extends Controller
             // URL-bearing rows — file-name-only documents excluded by the
             // LIKE match naturally (no scheme present).
             $rows = WhatsAppMessage::where('conversation_id', $conversation->id)
+                ->whereNull('crm_hidden_at')
                 ->where(function ($w) {
                     $w->where('message', 'like', '%http://%')
                       ->orWhere('message', 'like', '%https://%')
@@ -5917,6 +5981,7 @@ class CrmController extends Controller
         }
 
         $rows = WhatsAppMessage::where('conversation_id', $conversation->id)
+            ->whereNull('crm_hidden_at')
             ->whereIn('message_type', ['image', 'video', 'document', 'audio', 'voice', 'sticker'])
             ->orderBy('timestamp', 'desc')->orderBy('id', 'desc')
             ->limit(min(300, max(1, (int) $request->input('limit', 30))))
@@ -6141,6 +6206,9 @@ class CrmController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
         $msg = WhatsAppMessage::findOrFail($id);
+        if ($msg->crm_hidden_at) {
+            return response()->json(['success' => false, 'message' => 'No media for this message'], 404);
+        }
         if ($msg->session_id
             && $user->crm_role !== 'admin'
             && !in_array($msg->session_id, $this->getAllowedSessionIds($user))) {
@@ -6205,6 +6273,9 @@ class CrmController extends Controller
         }
 
         $message = WhatsAppMessage::findOrFail($id);
+        if ($message->crm_hidden_at) {
+            return response()->json(['success' => false, 'message' => 'No media for this message'], 404);
+        }
 
         if ($message->session_id
             && $user->crm_role !== 'admin'
@@ -7633,7 +7704,11 @@ class CrmController extends Controller
     {
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::whereIn('session_id', $allowed)->findOrFail($id);
+        if (CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
         $notes = \App\Models\CrmConversationNote::where('conversation_id', $conv->id)
+            ->whereNull('crm_hidden_at')
             ->with('author:id,name')
             ->orderBy('id')
             ->get()
@@ -7651,6 +7726,9 @@ class CrmController extends Controller
         $data = $request->validate(['body' => 'required|string|max:2000']);
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::whereIn('session_id', $allowed)->findOrFail($id);
+        if (CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
         $note = \App\Models\CrmConversationNote::create([
             'conversation_id' => $conv->id,
             'user_id' => $request->user()->id,
@@ -7702,6 +7780,9 @@ class CrmController extends Controller
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::whereIn('session_id', $allowed)
             ->findOrFail($message->conversation_id);
+        if ($message->crm_hidden_at || CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json(['success' => false, 'message' => 'الرسالة غير متاحة في التطبيق'], 404);
+        }
 
         $note = trim((string) ($data['note'] ?? ''));
         $message->update([
@@ -7739,6 +7820,9 @@ class CrmController extends Controller
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::whereIn('session_id', $allowed)
             ->findOrFail($data['conversation_id']);
+        if (CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
         if ($locker = $this->conversationLocker($conv, $request->user())) {
             return $this->lockedResponse($locker);
         }
@@ -7765,6 +7849,9 @@ class CrmController extends Controller
     {
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::whereIn('session_id', $allowed)->findOrFail($id);
+        if (CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
         $rows = \App\Models\CrmScheduledMessage::where('conversation_id', $conv->id)
             ->where('status', 'pending')
             ->with('user:id,name')
@@ -8182,6 +8269,9 @@ class CrmController extends Controller
     {
         $allowed = $this->getAllowedSessionIds($request->user());
         $message = WhatsAppMessage::where('id', $id)->firstOrFail();
+        if ($message->crm_hidden_at) {
+            return response()->json(['success' => false, 'message' => 'الرسالة غير متاحة في التطبيق'], 404);
+        }
         $conv = WhatsAppConversation::where('id', $message->conversation_id)
             ->whereIn('session_id', $allowed)->firstOrFail();
         $message->starred_at = $message->starred_at ? null : now();
@@ -8205,6 +8295,7 @@ class CrmController extends Controller
 
         $messages = WhatsAppMessage::query()
             ->whereNotNull('starred_at')
+            ->whereNull('crm_hidden_at')
             ->whereHas('conversation', function ($q) use ($allowed, $user) {
                 $q->whereIn('session_id', $allowed);
                 $this->applyAgentVisibility($q, $user);
@@ -8363,6 +8454,7 @@ class CrmController extends Controller
 
         $query = WhatsAppMessage::query()
             ->whereNotNull('conversation_id')
+            ->whereNull('crm_hidden_at')
             ->with([
                 'sentBy:id,name',
                 'conversation:id,session_id,user_id,contact_jid,contact_name,contact_username,contact_phone,contact_avatar,assigned_agent_id,last_message_at,unread_count,archived_at,is_pinned',
@@ -8483,6 +8575,7 @@ class CrmController extends Controller
         $convFilter = (int) $request->query('conversation_id', 0);
         $messages = WhatsAppMessage::query()
             ->whereNull('revoked_at')
+            ->whereNull('crm_hidden_at')
             ->when($convFilter > 0, fn ($w) => $w->where('conversation_id', $convFilter))
             ->where(function ($w) use ($q) {
                 $w->where('message', 'like', "%{$q}%")
@@ -8545,10 +8638,14 @@ class CrmController extends Controller
         $allowed = $this->getAllowedSessionIds($request->user());
         $conv = WhatsAppConversation::where('id', $conversationId)
             ->whereIn('session_id', $allowed)->firstOrFail();
+        if (CrmConversationPrivacy::isClearedInactive($conv)) {
+            return response()->json(['success' => false, 'message' => 'تم حذف هذه المحادثة من التطبيق'], 404);
+        }
         if ($locker = $this->conversationLocker($conv, $request->user())) {
             return $this->lockedResponse($locker);
         }
         $messages = WhatsAppMessage::where('conversation_id', $conv->id)
+            ->whereNull('crm_hidden_at')
             ->whereNotNull('starred_at')
             ->orderBy('starred_at', 'desc')->orderBy('id', 'desc')
             ->limit(500)->get();
@@ -8631,6 +8728,9 @@ class CrmController extends Controller
         $duration = (int) ($data['duration'] ?? 604800); // 7 days default
         $allowed = $this->getAllowedSessionIds($request->user());
         $message = WhatsAppMessage::findOrFail($id);
+        if ($message->crm_hidden_at) {
+            return response()->json(['success' => false, 'message' => 'الرسالة غير متاحة في التطبيق'], 404);
+        }
         $conv = WhatsAppConversation::where('id', $message->conversation_id)
             ->whereIn('session_id', $allowed)->firstOrFail();
         $session = WhatsAppSession::findOrFail($conv->session_id);
@@ -8697,7 +8797,7 @@ class CrmController extends Controller
             return null;
         }
         $m = WhatsAppMessage::find($conv->pinned_message_id);
-        if (!$m || (int) $m->conversation_id !== (int) $conv->id) {
+        if (!$m || $m->crm_hidden_at || (int) $m->conversation_id !== (int) $conv->id) {
             $conv->update(['pinned_message_id' => null, 'pin_expires_at' => null]);
             return null;
         }
@@ -8893,6 +8993,265 @@ class CrmController extends Controller
             Cache::put($cacheKey, null, now()->addMinutes(15));
             return response()->json(['success' => true, 'preview' => null]);
         }
+    }
+
+    /**
+     * Only CRM owners/admins may permanently clear a chat from every CRM
+     * surface while preserving the database rows. Agents are always excluded.
+     * crm@crm.com is the seeded CRM owner account.
+     */
+    private function canPermanentlyClearConversations(User $user): bool
+    {
+        return CrmConversationPrivacy::canPermanentlyClear($user);
+    }
+
+    /** IDs that need an offline device's local cache purged on next sync. */
+    private function inactiveClearedConversationIds(array $allowedSessionIds, int $ownerId)
+    {
+        return WhatsAppConversation::where('user_id', $ownerId)
+            ->whereNotNull('cleared_at')
+            ->where(function ($q) {
+                $q->whereNull('last_message_at')
+                  ->orWhereColumn('last_message_at', '<', 'cleared_before');
+            })
+            ->where(function ($q) use ($allowedSessionIds, $ownerId) {
+                if ($allowedSessionIds) {
+                    $q->whereIn('session_id', $allowedSessionIds)
+                      ->orWhere(fn ($orphan) => $orphan
+                          ->whereNull('session_id')
+                          ->where('user_id', $ownerId));
+                } else {
+                    $q->whereNull('session_id')->where('user_id', $ownerId);
+                }
+            })
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->values();
+    }
+
+    /**
+     * Expand the selected rows to every same-account representation of the
+     * same contact: PN/LID twins, re-paired sessions of the same device
+     * number, and same-number orphans waiting for adoption. Without this a
+     * hidden chat could survive through its duplicate row.
+     */
+    private function expandPermanentClearSet($baseConvs, User $owner)
+    {
+        $expanded = collect();
+
+        foreach ($baseConvs as $conv) {
+            $sessionPhone = preg_replace('/\D/', '', (string) ($conv->session?->phone_number ?? ''));
+            $sessionIds = array_filter([$conv->session_id]);
+            if ($sessionPhone) {
+                $sessionIds = array_merge(
+                    $sessionIds,
+                    WhatsAppSession::where('user_id', $owner->id)
+                        ->whereRaw("REGEXP_REPLACE(COALESCE(phone_number,''), '[^0-9]', '') = ?", [$sessionPhone])
+                        ->pluck('id')
+                        ->all()
+                );
+            }
+            $sessionIds = array_values(array_unique(array_filter(array_map('intval', $sessionIds))));
+
+            $jid = preg_replace('/:\d+@/', '@', (string) $conv->contact_jid);
+            $isGroup = str_ends_with($jid, '@g.us');
+            $jids = array_filter([$jid]);
+            $phones = array_filter([preg_replace('/\D/', '', (string) $conv->contact_phone)]);
+
+            if (!$isGroup && $jid) {
+                if (str_ends_with($jid, '@lid')) {
+                    $alias = DB::table('whatsapp_lid_mappings')->where('lid', $jid)->value('pn');
+                    if ($alias) $jids[] = $alias;
+                } elseif (str_ends_with($jid, '@s.whatsapp.net')) {
+                    $alias = DB::table('whatsapp_lid_mappings')->where('pn', $jid)->value('lid');
+                    if ($alias) $jids[] = $alias;
+                }
+                foreach ($jids as $j) {
+                    if (!str_ends_with((string) $j, '@s.whatsapp.net')) {
+                        continue;
+                    }
+                    $digits = preg_replace('/\D/', '', explode('@', (string) $j)[0]);
+                    if ($digits) $phones[] = $digits;
+                }
+                $phones = array_values(array_unique(array_filter($phones)));
+                foreach ($phones as $phone) {
+                    // Historic rows exist in both forms even before a LID
+                    // mapping is known; matching both is what keeps a twin
+                    // from resurrecting the cleared thread.
+                    $jids[] = $phone . '@s.whatsapp.net';
+                    $jids[] = $phone . '@lid';
+                }
+            }
+            $jids = array_values(array_unique(array_filter($jids)));
+            $phones = array_values(array_unique(array_filter($phones)));
+
+            $matches = WhatsAppConversation::where('user_id', $owner->id)
+                ->where(function ($scope) use ($sessionIds, $sessionPhone) {
+                    $scope->whereIn('session_id', $sessionIds);
+                    if ($sessionPhone) {
+                        $scope->orWhere(function ($orphan) use ($sessionPhone) {
+                            $orphan->whereNull('session_id')
+                                ->where(function ($device) use ($sessionPhone) {
+                                    $device->whereNull('archived_device_phone')
+                                        ->orWhere('archived_device_phone', $sessionPhone);
+                                });
+                        });
+                    }
+                })
+                ->where(function ($identity) use ($isGroup, $jid, $jids, $phones) {
+                    if ($isGroup) {
+                        $identity->where('contact_jid', $jid);
+                        return;
+                    }
+                    if ($jids) {
+                        $identity->whereIn('contact_jid', $jids);
+                    }
+                    if ($phones) {
+                        $identity->{$jids ? 'orWhereIn' : 'whereIn'}('contact_phone', $phones);
+                    }
+                    if (!$jids && !$phones) {
+                        $identity->whereRaw('1 = 0');
+                    }
+                })
+                ->get();
+
+            $expanded = $expanded->merge($matches);
+        }
+
+        return $expanded->unique('id')->values();
+    }
+
+    /**
+     * Team-wide permanent in-app deletion. This intentionally does NOT delete
+     * whatsapp_conversations / whatsapp_messages rows: it writes a clear
+     * watermark on the thread and marks every pre-watermark message hidden.
+     * New traffic after the watermark starts a fresh visible chat.
+     */
+    public function permanentlyDeleteConversations(Request $request)
+    {
+        $data = $request->validate([
+            'conversation_ids' => 'required|array|min:1|max:100',
+            'conversation_ids.*' => 'integer|min:1',
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        if (!$this->canPermanentlyClearConversations($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'حذف المحادثات نهائيًا متاح للأدمن فقط',
+            ], 403);
+        }
+
+        $owner = $this->resolveOwnerFor($user);
+        $allowed = $this->getAllowedSessionIds($user);
+        $ids = array_values(array_unique(array_map('intval', $data['conversation_ids'])));
+        $base = WhatsAppConversation::with('session:id,phone_number')
+            ->whereIn('id', $ids)
+            ->whereIn('session_id', $allowed)
+            ->get();
+        if ($base->count() !== count($ids)) {
+            return response()->json(['success' => false, 'message' => 'المحادثة غير موجودة'], 404);
+        }
+
+        $conversations = $this->expandPermanentClearSet($base, $owner);
+        $conversationIds = $conversations->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+        if (!$conversationIds) {
+            return response()->json(['success' => false, 'message' => 'المحادثة غير موجودة'], 404);
+        }
+
+        $maxExistingId = (int) (WhatsAppMessage::whereIn('conversation_id', $conversationIds)->max('id') ?? 0);
+        $now = now();
+        // WhatsApp timestamps are second-resolution. The cutoff is the next
+        // whole second, so rows already present cannot share it, while a
+        // genuinely new message can cross it almost immediately. A live
+        // customer message in the clear's same second is promoted explicitly
+        // by messageReceived; history-sync replays remain hidden.
+        $cutoff = $now->copy()->addSecond()->setMicrosecond(0);
+        $hiddenMessages = 0;
+
+        DB::transaction(function () use ($conversationIds, $now, $cutoff, $maxExistingId, $user, &$hiddenMessages) {
+            $hiddenMessages = WhatsAppMessage::whereIn('conversation_id', $conversationIds)
+                ->whereNull('crm_hidden_at')
+                ->where(function ($q) use ($maxExistingId, $now, $cutoff) {
+                    $q->where('id', '<=', $maxExistingId)
+                      ->orWhere('created_at', '<=', $now);
+                })
+                ->update(['crm_hidden_at' => $now]);
+
+            WhatsAppConversation::whereIn('id', $conversationIds)->update([
+                'cleared_at' => $now,
+                'cleared_before' => $cutoff,
+                'cleared_by' => $user->id,
+                'last_message_at' => null,
+                'last_message' => null,
+                // These two columns are NOT NULL in production; keep their
+                // schema defaults while clearing the visible preview.
+                'last_message_type' => 'text',
+                'last_message_direction' => 'incoming',
+                'last_message_status' => null,
+                'unread_count' => 0,
+                // Fresh traffic must resurface as a NEW working chat, not as
+                // a pinned/archived/completed/claimed artifact of the thread
+                // the admin just removed. These are state resets, not row
+                // deletion — the underlying conversation/message data stays.
+                'archived_at' => null,
+                'resolved_at' => null,
+                'resolved_by' => null,
+                'assigned_agent_id' => null,
+                'assigned_at' => null,
+                'transferred_by' => null,
+                'transferred_at' => null,
+                'is_pinned' => false,
+                'pinned_at' => null,
+                'pinned_message_id' => null,
+                'pin_expires_at' => null,
+                'snoozed_until' => null,
+                'snoozed_by' => null,
+                'updated_at' => $now,
+            ]);
+
+            // Preserve note/schedule rows. Old notes are logically hidden and
+            // pending sends are canceled so they cannot revive the cleared
+            // chat or send after the admin removes it.
+            if (\Schema::hasTable('crm_conversation_notes')) {
+                DB::table('crm_conversation_notes')
+                    ->whereIn('conversation_id', $conversationIds)
+                    ->whereNull('crm_hidden_at')
+                    ->update(['crm_hidden_at' => $now]);
+            }
+            if (\Schema::hasTable('crm_scheduled_messages')) {
+                DB::table('crm_scheduled_messages')
+                    ->whereIn('conversation_id', $conversationIds)
+                    ->where('status', 'pending')
+                    ->update(['status' => 'canceled', 'updated_at' => $now]);
+            }
+        });
+
+        $this->audit('conversation.permanent_delete', [
+            'conversation_ids' => $conversationIds,
+            'selected_ids' => $ids,
+            'conversation_count' => count($conversationIds),
+            'hidden_messages' => $hiddenMessages,
+        ], $conversationIds[0] ?? null, $conversations->first()?->session_id);
+
+        try {
+            event(new \App\Events\CrmRealtimeEvent($owner->id, 'conversation.cleared', [
+                'conversation_ids' => $conversationIds,
+                'cleared_at' => $now->toIso8601String(),
+                'cleared_before' => $cutoff->toIso8601String(),
+            ]));
+        } catch (\Throwable $e) {
+            Log::debug('CRM broadcast (conversation.cleared) failed: ' . $e->getMessage());
+        }
+
+        return response()->json([
+            'success' => true,
+            'conversation_ids' => $conversationIds,
+            'conversation_count' => count($conversationIds),
+            'hidden_messages' => $hiddenMessages,
+            'message' => 'تم حذف المحادثة من التطبيق مع الاحتفاظ بالبيانات في قاعدة البيانات',
+        ]);
     }
 
     /** Local archive flag — the WhatsApp-side patch rides app-state, synced

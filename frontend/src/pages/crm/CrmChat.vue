@@ -5284,6 +5284,23 @@ const handleRealtimeEvent = (evt) => {
 
   if (type === 'message.new' && data.message) {
     const m = data.message;
+    const incomingClearAt = data.conversation?.cleared_at;
+    const activeClearChanged = Boolean(
+      activeConv.value &&
+      data.conversation?.id === activeConv.value.id &&
+      incomingClearAt &&
+      incomingClearAt !== activeConv.value.cleared_at
+    );
+    if (activeClearChanged) {
+      msgLoadSeq++;
+      messages.value = [];
+      hasMoreMessages.value = false;
+      hasNewerMessages.value = false;
+      pinnedMsg.value = null;
+      notesCount.value = 0;
+      scheduledPending.value = [];
+      replyTarget.value = null;
+    }
     if (activeConv.value && data.conversation_id === activeConv.value.id) {
       const dup = messages.value.some(
         (x) => x.id === m.id || (m.message_id && x.message_id === m.message_id)
@@ -5370,6 +5387,26 @@ const handleRealtimeEvent = (evt) => {
     }
   } else if (type === 'conversation.note') {
     if (data.conversation_id === activeConv.value?.id) notesCount.value += 1;
+  } else if (type === 'conversation.cleared') {
+    const ids = new Set(
+      (Array.isArray(data.conversation_ids) ? data.conversation_ids : [])
+        .map((id) => Number(id))
+        .filter((id) => id > 0)
+    );
+    if (!ids.size) return;
+    conversations.value = conversations.value.filter((conv) => !ids.has(conv.id));
+    if (activeConv.value && ids.has(activeConv.value.id)) {
+      msgLoadSeq++;
+      messages.value = [];
+      activeConv.value = null;
+      notesCount.value = 0;
+      scheduledPending.value = [];
+      pinnedMsg.value = null;
+      replyTarget.value = null;
+      backToList();
+      alert('تم حذف هذه المحادثة من التطبيق');
+    }
+    loadConversations();
   } else if (type === 'typing') {
     if (data.conversation_id) {
       if (data.state === 'composing') {

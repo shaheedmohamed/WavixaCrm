@@ -35,6 +35,7 @@ export interface MessagesResponse {
   success: boolean;
   conversation: Conversation;
   messages: Message[];
+  cleared_conversation_ids?: number[];
   pinned?: PinnedPreview | null;
   // Live "يكتب الآن…" flag — `by` carries the typer's name in groups.
   typing?: { by?: string | null } | null;
@@ -77,9 +78,22 @@ export const chatService = {
     const response = await apiClient.get<{
       success: boolean;
       conversations: Conversation[];
+      cleared_conversation_ids?: number[];
       pagination: { current_page: number; last_page: number; total: number };
     }>('/crm/conversations', { params: queryParams });
 
+    return response.data;
+  },
+
+  async permanentlyDeleteConversations(conversationIds: number[]) {
+    const response = await apiClient.post<{
+      success: boolean;
+      conversation_ids: number[];
+      conversation_count: number;
+      message?: string;
+    }>('/crm/conversations/delete-permanent', {
+      conversation_ids: conversationIds,
+    });
     return response.data;
   },
 

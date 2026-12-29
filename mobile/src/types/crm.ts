@@ -76,6 +76,11 @@ export interface Conversation {
   // Snoozed chats hide from normal tabs until this timestamp passes.
   snoozed_until?: string | null;
   snoozed_by?: number | null;
+  // Team-wide in-app clear watermark. Old messages stay in the database but
+  // are never returned to the client; later traffic starts a fresh thread.
+  cleared_at?: string | null;
+  cleared_before?: string | null;
+  cleared_by?: number | null;
   // Server-side mute mirror (1/0 from a subquery) — syncs the mute across
   // devices; local chatPrefs still covers the same-device fast path.
   is_muted?: number | null;

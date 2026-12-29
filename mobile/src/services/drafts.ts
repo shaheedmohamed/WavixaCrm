@@ -82,6 +82,22 @@ export const drafts = {
     void persistAll();
   },
 
+  async removeConversations(conversationIds: number[]): Promise<void> {
+    this.ensureLoaded();
+    if (loadPromise) await loadPromise;
+    let changed = false;
+    for (const id of conversationIds) {
+      if (cache.delete(id)) changed = true;
+      const timer = writeTimers.get(id);
+      if (timer) clearTimeout(timer);
+      writeTimers.delete(id);
+    }
+    if (changed) {
+      notify();
+      await persistAll();
+    }
+  },
+
   subscribe(cb: Listener): () => void {
     listeners.add(cb);
     return () => listeners.delete(cb);

@@ -259,6 +259,7 @@ Route::middleware(['api', HandleCors::class])->group(function () {
         // Conversations & Chat
         Route::get('/conversations', [\App\Http\Controllers\Api\CrmController::class, 'getConversations']);
         Route::post('/conversations/new', [\App\Http\Controllers\Api\CrmController::class, 'startConversation']);
+        Route::post('/conversations/delete-permanent', [\App\Http\Controllers\Api\CrmController::class, 'permanentlyDeleteConversations']);
         Route::post('/conversations/new-group', [\App\Http\Controllers\Api\CrmController::class, 'createWhatsAppGroup']);
         Route::post('/conversations/{id}/group-update', [\App\Http\Controllers\Api\CrmController::class, 'updateWhatsAppGroup']);
         Route::get('/conversations/{id}/messages', [\App\Http\Controllers\Api\CrmController::class, 'getMessages']);

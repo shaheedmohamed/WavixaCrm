@@ -52,6 +52,9 @@ class WhatsAppConversation extends Model
         'last_seen_at',
         'snoozed_until',
         'snoozed_by',
+        'cleared_at',
+        'cleared_before',
+        'cleared_by',
     ];
 
     protected $casts = [
@@ -79,6 +82,9 @@ class WhatsAppConversation extends Model
         'last_seen_at' => 'datetime',
         'snoozed_until' => 'datetime',
         'snoozed_by' => 'integer',
+        'cleared_at' => 'datetime',
+        'cleared_before' => 'datetime',
+        'cleared_by' => 'integer',
     ];
 
     public function user(): BelongsTo

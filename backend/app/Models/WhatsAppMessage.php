@@ -59,6 +59,7 @@ class WhatsAppMessage extends Model
         'payload',
         'internal_note',
         'internal_note_by',
+        'crm_hidden_at',
     ];
 
     protected $casts = [
@@ -80,6 +81,7 @@ class WhatsAppMessage extends Model
         'edited_at' => 'datetime',
         'is_view_once' => 'boolean',
         'is_forwarded' => 'boolean',
+        'crm_hidden_at' => 'datetime',
         'latitude' => 'float',
         'longitude' => 'float',
     ];

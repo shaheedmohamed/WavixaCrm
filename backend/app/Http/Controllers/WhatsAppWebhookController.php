@@ -11,6 +11,7 @@ use App\Models\WhatsAppSession;
 use App\Jobs\SendDelayedAutoReplyJob;
 use App\Jobs\SendWhatsAppMessageJob;
 use App\Services\AutoReplySchedule;
+use App\Services\CrmConversationPrivacy;
 use App\Services\UserReputationService;
 use App\Services\MetaPixelService;
 use App\Services\WebhookDispatcher;
@@ -475,6 +476,20 @@ class WhatsAppWebhookController extends Controller
                 if ($locked) {
                     DB::select('SELECT RELEASE_LOCK(?)', [$lockName]);
                 }
+            }
+
+            if ($conversation && (
+                CrmConversationPrivacy::isClearedInactive($conversation)
+                || CrmConversationPrivacy::messageHiddenByClear(
+                    $conversation,
+                    $message->timestamp,
+                    $message->created_at
+                )
+            )) {
+                if (!$message->crm_hidden_at) {
+                    $message->update(['crm_hidden_at' => $conversation->cleared_at ?: now()]);
+                }
+                return response()->json(['success' => true, 'message' => 'Message recorded in retained history']);
             }
 
             if ($priorStatus !== null && in_array($priorStatus, [
@@ -1334,6 +1349,7 @@ class WhatsAppWebhookController extends Controller
                 // messages — same card WhatsApp raises («فلان تفاعل 👍 مع…»).
                 // Own echoes (fromMe) and un-reacts stay silent.
                 if (!$fromMe && trim((string) ($data['emoji'] ?? '')) !== ''
+                    && !$message->crm_hidden_at
                     && ($message->direction ?? '') === 'outgoing') {
                     try {
                         $conv = \App\Models\WhatsAppConversation::find($message->conversation_id);
@@ -1875,15 +1891,17 @@ public function messageRevoked(Request $request)
 
             if (!$message->revoked_at) {
                 $message->update(['revoked_at' => now()]);
-                try {
-                    event(new \App\Events\CrmRealtimeEvent($message->user_id, 'message.revoked', [
-                        'message_id' => $message->id,
-                        'external_message_id' => $message->message_id,
-                        'conversation_id' => $message->conversation_id,
-                        'revoked_at' => $message->revoked_at?->toISOString(),
-                    ]));
-                } catch (\Throwable $e) {
-                    Log::debug('CRM broadcast (revoked) failed: ' . $e->getMessage());
+                if (!$message->crm_hidden_at) {
+                    try {
+                        event(new \App\Events\CrmRealtimeEvent($message->user_id, 'message.revoked', [
+                            'message_id' => $message->id,
+                            'external_message_id' => $message->message_id,
+                            'conversation_id' => $message->conversation_id,
+                            'revoked_at' => $message->revoked_at?->toISOString(),
+                        ]));
+                    } catch (\Throwable $e) {
+                        Log::debug('CRM broadcast (revoked) failed: ' . $e->getMessage());
+                    }
                 }
             }
 
@@ -2249,7 +2267,9 @@ public function messageRevoked(Request $request)
                     $fallbackTs = intdiv((int) $fallbackTs, 1000);
                 }
                 $newestTs = $lastMsg['timestamp'] ?? $fallbackTs;
-                if ($newestTs) {
+                $preClearHistoryReplay = (bool) ($conversation->cleared_before
+                    && (!$newestTs || \Carbon\Carbon::createFromTimestamp((int) $newestTs)->lt($conversation->cleared_before)));
+                if ($newestTs && !$preClearHistoryReplay) {
                     $newest = \Carbon\Carbon::createFromTimestamp((int) $newestTs);
                     if (!$conversation->last_message_at || $newest->gt($conversation->last_message_at)) {
                         $convUpdates['last_message_at'] = $newest;
@@ -2281,7 +2301,7 @@ public function messageRevoked(Request $request)
                 // per-chat reconcile pull fix badges read long ago (whose
                 // markChatAsRead mutations WhatsApp already garbage-collected).
                 $isOnDemandChunk = (int) ($data['syncType'] ?? -1) === 6;
-                if (isset($conv['unreadCount'])) {
+                if (!$preClearHistoryReplay && isset($conv['unreadCount'])) {
                     $syncUnread = (int) $conv['unreadCount'];
                     $storedUnread = (int) ($conversation->unread_count ?? 0);
                     $chunkIsFresh = $isOnDemandChunk
@@ -2302,7 +2322,7 @@ public function messageRevoked(Request $request)
                 // was down stay hidden in the completed tab forever. Comparing
                 // against resolved_at (not now()) keeps replayed chunks safe:
                 // pre-resolve timestamps never reopen a finished chat.
-                if ($conversation->resolved_at && $newestTs
+                if (!$preClearHistoryReplay && $conversation->resolved_at && $newestTs
                     && \Carbon\Carbon::createFromTimestamp((int) $newestTs)->gt($conversation->resolved_at)) {
                     $convUpdates['resolved_at'] = null;
                     $convUpdates['resolved_by'] = null;
@@ -2317,7 +2337,7 @@ public function messageRevoked(Request $request)
                 // syncs down, but an absent flag can't unarchive a CRM-side
                 // archive — the real unarchive signal is the app-state
                 // mutation event (chatArchived).
-                if (!empty($conv['archived'])) {
+                if (!$preClearHistoryReplay && !empty($conv['archived'])) {
                     $convUpdates['archived_at'] = now();
                 }
                 // Phone-truth "pinned" floats the chat up — but an absent
@@ -2326,7 +2346,7 @@ public function messageRevoked(Request $request)
                 // reconcile chunk (ReconcileSessionUnreadJob) or full resync
                 // would otherwise wipe it. A real phone-side UNPIN still
                 // arrives as a pinAction app-state mutation via chatPinned.
-                if (!empty($conv['pinned'])) {
+                if (!$preClearHistoryReplay && !empty($conv['pinned'])) {
                     $convUpdates['is_pinned'] = true;
                     // First time we learn of the pin — anchor its slot in
                     // the pinned block (replayed chunks must not re-stamp).
@@ -2435,6 +2455,10 @@ public function messageRevoked(Request $request)
                         'sent_at' => $ts,
                         'timestamp' => $ts,
                     ];
+
+                    if (CrmConversationPrivacy::messageHiddenByClear($conversation, $ts, null)) {
+                        $values['crm_hidden_at'] = $conversation->cleared_at;
+                    }
 
                     // Reply-to-a-status: the quoted stanza id is a status row,
                     // not a chat message — the bubble needs the status card
@@ -2936,6 +2960,27 @@ public function messageRevoked(Request $request)
                 $lidResolver->mergeLidConversation($session, $senderLidJid, $conversation);
             }
             $lidResolver->mergeTwinsFor($session, $conversation->fresh() ?? $conversation);
+            $conversation = $conversation->fresh() ?? $conversation;
+
+            $existingMessage = null;
+            if ($messageId && $conversation->cleared_at) {
+                $existingQuery = WhatsAppMessage::where('user_id', $session->user_id)
+                    ->where('message_id', $messageId);
+                $this->scopeToAccount($existingQuery, $session);
+                $existingMessage = $existingQuery->first();
+            }
+            $isNewCustomerMessageInClearSecond = false;
+            if (!$fromMe && !$existingMessage && $conversation->cleared_at && $conversation->cleared_before) {
+                $clearedAt = \Carbon\Carbon::parse($conversation->cleared_at);
+                $clearSecond = $clearedAt->copy()->startOfSecond();
+                $isNewCustomerMessageInClearSecond = $msgTime->gte($clearSecond)
+                    && $msgTime->lt($conversation->cleared_before)
+                    && now()->gte($clearedAt)
+                    && now()->lte($clearedAt->copy()->addSeconds(5));
+            }
+            $isClearedHistoryReplay = !$isNewCustomerMessageInClearSecond
+                && !($existingMessage && !$existingMessage->crm_hidden_at)
+                && CrmConversationPrivacy::messageHiddenByClear($conversation, $msgTime, null);
 
             $convUpdate = [
                 'last_message_at' => $msgTime->gt($conversation->last_message_at ?? now()->subSecond())
@@ -2951,6 +2996,9 @@ public function messageRevoked(Request $request)
                     ? WhatsAppMessage::STATUS_SENT
                     : WhatsAppMessage::STATUS_DELIVERED,
             ];
+            if ($isNewCustomerMessageInClearSecond) {
+                $convUpdate['last_message_at'] = $conversation->cleared_before;
+            }
             if (!$fromMe) {
                 $convUpdate['unread_count'] = ($conversation->unread_count ?? 0) + 1;
                 // A resolved chat that gets a fresh customer reply reopens —
@@ -3029,7 +3077,20 @@ public function messageRevoked(Request $request)
                     $convUpdate['contact_country'] = $contactCountry;
                 }
             }
-            $conversation->update($convUpdate);
+            if ($isClearedHistoryReplay) {
+                // A delayed retry of pre-delete traffic must never repaint the
+                // cleared preview, revive unread badges, or reopen workflow state.
+                foreach ([
+                    'last_message_at', 'last_message', 'last_message_type',
+                    'last_message_direction', 'last_message_status', 'unread_count',
+                    'resolved_at', 'resolved_by', 'assigned_agent_id', 'assigned_at',
+                ] as $clearedReplayKey) {
+                    unset($convUpdate[$clearedReplayKey]);
+                }
+            }
+            if ($convUpdate) {
+                $conversation->update($convUpdate);
+            }
 
             // Business accounts publish an address + map pin in their
             // profile — the only exact sender location WhatsApp exposes
@@ -3127,6 +3188,9 @@ public function messageRevoked(Request $request)
                     'delivered_at' => $fromMe ? null : $msgTime,
                     'timestamp' => $msgTime,
                 ];
+                if ($isClearedHistoryReplay) {
+                    $msgValues['crm_hidden_at'] = $conversation->cleared_at;
+                }
                 // Rich structured content (poll options, event details,
                 // group-invite data) rides in the payload column so the
                 // bubble can render a real card instead of an empty row.
@@ -3204,6 +3268,10 @@ public function messageRevoked(Request $request)
                 }
             }
 
+            if ($isClearedHistoryReplay) {
+                return response()->json(['success' => true, 'hidden_history_replay' => true]);
+            }
+
             // Push to the CRM realtime channel so every open agent browser
             // sees the new message instantly — no polling wait.
             $broadcastMessage = $incomingMessage?->toArray();
@@ -3242,6 +3310,7 @@ public function messageRevoked(Request $request)
                             'assigned_agent_id', 'assigned_at', 'resolved_at', 'resolved_by',
                             'rating', 'rating_note', 'last_outgoing_user_id',
                             'transferred_by', 'transferred_at', 'transfer_count',
+                            'cleared_at', 'cleared_before',
                         ]),
                         [
                             'assigned_agent' => $freshConv->assignedAgent ? [

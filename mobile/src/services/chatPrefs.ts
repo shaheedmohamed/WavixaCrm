@@ -158,6 +158,22 @@ export const chatPrefs = {
     emit();
   },
 
+  /** Forget every device-local preference attached to chats cleared from the
+   *  app, so a later fresh thread does not inherit stale flags. */
+  async removeConversations(conversationIds: number[], contactJids: string[] = []) {
+    await this.init();
+    const ids = new Set(conversationIds.map((id) => String(id)));
+    const jids = new Set(contactJids.filter(Boolean));
+    for (const key of ids) delete state.mutedUntil[key];
+    for (const jid of jids) delete state.mutedJids[jid];
+    state.markedUnread = state.markedUnread.filter((id) => !ids.has(String(id)));
+    state.favoriteIds = state.favoriteIds.filter((id) => !ids.has(String(id)));
+    for (const key of ids) delete serverMuted[key];
+    for (const jid of jids) delete serverMuted[jid];
+    persist();
+    emit();
+  },
+
   isGroupsInChats(): boolean {
     return state.groupsInChats === true;
   },

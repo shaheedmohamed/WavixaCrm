@@ -259,6 +259,19 @@ export const outboxService = {
     localDb.removeOutbox(clientRef);
   },
 
+  /** Drop queued sends and their staged files for chats removed from the app.
+   *  Any already-running request is left in flight; server-side clear guards
+   *  keep it from reopening an inactive thread. */
+  removeConversations(conversationIds: number[]) {
+    for (const convId of new Set(conversationIds)) {
+      for (const row of localDb.outboxForConv(convId)) {
+        const uri = (row.payload as OutboxPayload | undefined)?.file?.uri;
+        deleteStagedFile(uri);
+        localDb.removeOutbox(row.client_ref);
+      }
+    }
+  },
+
   /** Direct uploads own their HTTP request outside flush(). When they win
    *  after the user left/re-entered the room, the new screen instance still
    *  needs the same morph event a flush replay would have emitted. */

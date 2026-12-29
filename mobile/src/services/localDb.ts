@@ -218,6 +218,24 @@ export const localDb = {
     } catch {}
   },
 
+  /** Permanently drop every local copy of cleared conversations — all scope
+   *  buckets, room tails, offline message pages and queued sends. This is a
+   *  LOCAL-ONLY purge: the server database rows are deliberately preserved. */
+  removeConversations(convIds: number[]) {
+    if (!db) return;
+    const ids = Array.from(new Set(convIds.map((id) => Number(id)).filter((id) => id > 0)));
+    if (!ids.length) return;
+    const marks = ids.map(() => '?').join(',');
+    try {
+      db.withTransactionSync(() => {
+        db!.runSync(`DELETE FROM convs WHERE id IN (${marks})`, ids);
+        db!.runSync(`DELETE FROM threads WHERE conv_id IN (${marks})`, ids);
+        db!.runSync(`DELETE FROM msgs WHERE conv_id IN (${marks})`, ids);
+        db!.runSync(`DELETE FROM outbox WHERE conv_id IN (${marks})`, ids);
+      });
+    } catch {}
+  },
+
   /** Patch every scoped copy of one conversation. Returns how many cached
    *  rows were updated; callers use 0 to decide whether to insert a new row. */
   patchConv(convId: number, patch: Partial<Conversation>): number {

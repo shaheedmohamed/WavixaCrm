@@ -139,8 +139,54 @@ class WhatsAppLidResolver
             $keep->handle_seconds ??= $twin->handle_seconds;
         }
 
+        // Permanent in-app clearing is a property of the CONTACT, not of
+        // whichever twin happened to be visible when the admin pressed
+        // delete. Keep the newest watermark pair as one unit; messages carry
+        // their own crm_hidden_at markers, and the sweep below covers rows
+        // moved from a twin whose import finished after the clear.
+        if ($twin->cleared_at
+            && (!$keep->cleared_at || $twin->cleared_at->gt($keep->cleared_at))) {
+            $keep->cleared_at = $twin->cleared_at;
+            $keep->cleared_before = $twin->cleared_before;
+            $keep->cleared_by = $twin->cleared_by;
+        }
+
         $keep->unread_count = ($keep->unread_count ?? 0) + ($twin->unread_count ?? 0);
         $keep->save();
+
+        if ($keep->cleared_at && $keep->cleared_before) {
+            WhatsAppMessage::where('conversation_id', $keep->id)
+                ->whereNull('crm_hidden_at')
+                ->where(function ($q) use ($keep) {
+                    $q->where('timestamp', '<', $keep->cleared_before)
+                      ->orWhere('created_at', '<=', $keep->cleared_at);
+                })
+                ->update(['crm_hidden_at' => $keep->cleared_at]);
+
+            $freshMessage = WhatsAppMessage::where('conversation_id', $keep->id)
+                ->whereNull('crm_hidden_at')
+                ->where('created_at', '>', $keep->cleared_at)
+                ->where('timestamp', '>=', $keep->cleared_before)
+                ->orderByDesc('timestamp')
+                ->orderByDesc('id')
+                ->first();
+            if ($freshMessage) {
+                $keep->last_message_at = $freshMessage->timestamp ?? $freshMessage->created_at;
+                $keep->last_message = $freshMessage->message;
+                $keep->last_message_type = $freshMessage->message_type;
+                $keep->last_message_direction = $freshMessage->direction;
+                $keep->last_message_status = $freshMessage->status;
+            } else {
+                $keep->last_message_at = null;
+                $keep->last_message = null;
+                $keep->last_message_type = 'text';
+                $keep->last_message_direction = 'incoming';
+                $keep->last_message_status = null;
+                $keep->unread_count = 0;
+            }
+            $keep->save();
+        }
+
         $twin->delete();
     }
 
