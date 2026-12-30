@@ -1,5 +1,54 @@
 # WavixaCRM — Project Notes
 
+## «No reachable devices» + connection-drop send failures — root causes (2026-12-30)
+
+Owner-reported red banners in the app: «No reachable devices for recipient …»,
+«Connection Closed», «Session is not connected (state: RECONNECTING)». Three
+stacked causes, all fixed at the source (engine + CRM):
+
+- **A silent socket blacklisted contacts.** The engine keepalive tears the
+  socket down after ~35s without inbound data (`Connection was lost`). While
+  the socket was dying, every usync device query timed out (15s chunk → 10s
+  per-jid isolation), and `getDeviceList` cached each timed-out jid in
+  `deadDeviceJids` for **10 minutes**. After reconnect, every send to those
+  contacts failed with «No reachable devices» even though they were chatting
+  with us. Now: `markDeviceJidDead` only records a jid when the socket looks
+  healthy (`isOpen` + recent data), TTL is 60s (`DEVICE_DEAD_TTL_MS`), and
+  `deadDeviceJids` is cleared on `onLoginSuccess` (reconnect).
+- **Transport errors masqueraded as a recipient verdict.** `getDeviceList`
+  swallowed `Connection was lost` / `Connection Closed` and returned `[]`, so
+  `sendWAMessage` threw «No reachable devices» (HTTP 422
+  `NO_REACHABLE_DEVICES`, classified **definite** → the agent had to retry by
+  hand). Now `isTransportError` is rethrown from `getDeviceList` and the
+  pre-stanza phase of `sendWAMessage` tags it `preSend = true`; the route
+  answers **503 `SESSION_NOT_CONNECTED`** (safe same-row retry). A drop AFTER
+  the stanza was written (ack never arrived) answers **504 `SEND_AMBIGUOUS`**
+  — the CRM reconciles instead of re-sending blindly (frozen state machine
+  rule: never mark an ambiguous send failed). `query()` tags `sendNode`
+  failures `preSend` (nothing written); `pendingQueries` rejections from
+  `end()` stay post-write.
+- **One empty device list = permanent failure.** `sendWAMessage` now re-queries
+  once (dropping `deviceListCache` + dead entries, 400ms apart) before
+  throwing, and logs `no reachable devices for recipient after re-query` with
+  the queried forms so a genuine no-devices case is diagnosable.
+
+**CRM side (`CrmController` + `RetryCrmMessageJob`).**
+- `WhatsAppEngineReconciler::classifyError` maps `SEND_AMBIGUOUS` (and 504) →
+  `ambiguous`.
+- `sendMessage` / `sendMedia` / `performStoredMessageRetry` (the extracted core
+  of `POST /crm/messages/{id}/retry`, shared with the job) now call
+  `maybeScheduleMessageRetry` before marking a row failed. Pre-send session
+  down (`isPreSendSessionDown`: 409/503 `SESSION_NOT_CONNECTED`) → capped
+  same-row retry chain (6 hops, 6→60s backoff); `NO_REACHABLE_DEVICES` → same
+  chain, cap 2. The response is `{success:true, queued:true, message:<row
+  status=retrying>}` so mobile/web show 🕐 instead of a red failure, and the
+  retry job re-enters `performStoredMessageRetry` with the SAME row +
+  idempotency key (`cref_*` / `crm_*`), never minting a second stanza.
+  Post-write `SEND_AMBIGUOUS` and all other failures behave as before.
+- Deploy note: engine changes need `npm run build` + `systemctl restart
+  wavixa-engine`; the new job class needs the three `wavixa-crm-queue*`
+  workers restarted (long-running workers keep old classes in memory).
+
 ## Sticker system — picker, auto-library, engine send (2026-12-19)
 
 WhatsApp-parity stickers end-to-end. Three layers, read before touching any:

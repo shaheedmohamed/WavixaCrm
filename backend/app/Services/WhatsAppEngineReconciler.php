@@ -54,7 +54,7 @@ class WhatsAppEngineReconciler
         if ($code === 'DUPLICATE_IN_FLIGHT') {
             return 'in_flight';
         }
-        if ($code === 'ENGINE_TIMEOUT' || $httpStatus === 504) {
+        if ($code === 'ENGINE_TIMEOUT' || $code === 'SEND_AMBIGUOUS' || $httpStatus === 504) {
             return 'ambiguous';
         }
         if (in_array($code, [
